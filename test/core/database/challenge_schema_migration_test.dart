@@ -34,6 +34,28 @@ const _createAppSettingsV15 = '''
   )
 ''';
 
+// DB nyata v15 SELALU punya tabel transactions. Sejak schemaVersion 17 (A3),
+// membuka fixture v15 juga menjalankan blok from < 17 yang menambah kolom di
+// tabel itu — tanpa tabelnya migrasi gagal "no such table: transactions".
+// Bentuk minimal: hanya kolom yang dibaca blok migrasi itu.
+const _createTransactionsV15 = '''
+  CREATE TABLE transactions (
+    tx_id TEXT NOT NULL PRIMARY KEY,
+    amount INTEGER NOT NULL,
+    category TEXT NOT NULL,
+    type TEXT NOT NULL,
+    note TEXT,
+    date INTEGER NOT NULL,
+    is_fixed INTEGER NOT NULL DEFAULT 0,
+    is_synced INTEGER NOT NULL DEFAULT 0,
+    synced_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    goal_id INTEGER,
+    source_bill_id INTEGER
+  )
+''';
+
 void main() {
   late Database raw;
   // NULLABLE dengan sengaja: test converter di bawah murni sinkron dan tidak
@@ -44,6 +66,7 @@ void main() {
   setUp(() {
     raw = sqlite3.openInMemory();
     raw.execute(_createAppSettingsV15);
+    raw.execute(_createTransactionsV15);
     // Baris settings milik user lama — WAJIB selamat melewati migrasi.
     raw.execute(
       "INSERT INTO app_settings (id, monthly_income) VALUES (1, 3500000)",

@@ -1882,6 +1882,17 @@ class $TransactionsTable extends Transactions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _sourceSplitIdMeta = const VerificationMeta(
+    'sourceSplitId',
+  );
+  @override
+  late final GeneratedColumn<String> sourceSplitId = GeneratedColumn<String>(
+    'source_split_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     txId,
@@ -1897,6 +1908,7 @@ class $TransactionsTable extends Transactions
     updatedAt,
     goalId,
     sourceBillId,
+    sourceSplitId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2005,6 +2017,15 @@ class $TransactionsTable extends Transactions
         ),
       );
     }
+    if (data.containsKey('source_split_id')) {
+      context.handle(
+        _sourceSplitIdMeta,
+        sourceSplitId.isAcceptableOrUnknown(
+          data['source_split_id']!,
+          _sourceSplitIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2066,6 +2087,10 @@ class $TransactionsTable extends Transactions
         DriftSqlType.int,
         data['${effectivePrefix}source_bill_id'],
       ),
+      sourceSplitId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_split_id'],
+      ),
     );
   }
 
@@ -2089,6 +2114,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
   final DateTime updatedAt;
   final int? goalId;
   final int? sourceBillId;
+  final String? sourceSplitId;
   const Transaction({
     required this.txId,
     required this.amount,
@@ -2103,6 +2129,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     required this.updatedAt,
     this.goalId,
     this.sourceBillId,
+    this.sourceSplitId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2128,6 +2155,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     if (!nullToAbsent || sourceBillId != null) {
       map['source_bill_id'] = Variable<int>(sourceBillId);
     }
+    if (!nullToAbsent || sourceSplitId != null) {
+      map['source_split_id'] = Variable<String>(sourceSplitId);
+    }
     return map;
   }
 
@@ -2152,6 +2182,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       sourceBillId: sourceBillId == null && nullToAbsent
           ? const Value.absent()
           : Value(sourceBillId),
+      sourceSplitId: sourceSplitId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceSplitId),
     );
   }
 
@@ -2174,6 +2207,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       goalId: serializer.fromJson<int?>(json['goalId']),
       sourceBillId: serializer.fromJson<int?>(json['sourceBillId']),
+      sourceSplitId: serializer.fromJson<String?>(json['sourceSplitId']),
     );
   }
   @override
@@ -2193,6 +2227,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'goalId': serializer.toJson<int?>(goalId),
       'sourceBillId': serializer.toJson<int?>(sourceBillId),
+      'sourceSplitId': serializer.toJson<String?>(sourceSplitId),
     };
   }
 
@@ -2210,6 +2245,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     DateTime? updatedAt,
     Value<int?> goalId = const Value.absent(),
     Value<int?> sourceBillId = const Value.absent(),
+    Value<String?> sourceSplitId = const Value.absent(),
   }) => Transaction(
     txId: txId ?? this.txId,
     amount: amount ?? this.amount,
@@ -2224,6 +2260,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     updatedAt: updatedAt ?? this.updatedAt,
     goalId: goalId.present ? goalId.value : this.goalId,
     sourceBillId: sourceBillId.present ? sourceBillId.value : this.sourceBillId,
+    sourceSplitId: sourceSplitId.present
+        ? sourceSplitId.value
+        : this.sourceSplitId,
   );
   Transaction copyWithCompanion(TransactionsCompanion data) {
     return Transaction(
@@ -2242,6 +2281,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       sourceBillId: data.sourceBillId.present
           ? data.sourceBillId.value
           : this.sourceBillId,
+      sourceSplitId: data.sourceSplitId.present
+          ? data.sourceSplitId.value
+          : this.sourceSplitId,
     );
   }
 
@@ -2260,7 +2302,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('goalId: $goalId, ')
-          ..write('sourceBillId: $sourceBillId')
+          ..write('sourceBillId: $sourceBillId, ')
+          ..write('sourceSplitId: $sourceSplitId')
           ..write(')'))
         .toString();
   }
@@ -2280,6 +2323,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     updatedAt,
     goalId,
     sourceBillId,
+    sourceSplitId,
   );
   @override
   bool operator ==(Object other) =>
@@ -2297,7 +2341,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.goalId == this.goalId &&
-          other.sourceBillId == this.sourceBillId);
+          other.sourceBillId == this.sourceBillId &&
+          other.sourceSplitId == this.sourceSplitId);
 }
 
 class TransactionsCompanion extends UpdateCompanion<Transaction> {
@@ -2314,6 +2359,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<DateTime> updatedAt;
   final Value<int?> goalId;
   final Value<int?> sourceBillId;
+  final Value<String?> sourceSplitId;
   final Value<int> rowid;
   const TransactionsCompanion({
     this.txId = const Value.absent(),
@@ -2329,6 +2375,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.updatedAt = const Value.absent(),
     this.goalId = const Value.absent(),
     this.sourceBillId = const Value.absent(),
+    this.sourceSplitId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TransactionsCompanion.insert({
@@ -2345,6 +2392,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     required DateTime updatedAt,
     this.goalId = const Value.absent(),
     this.sourceBillId = const Value.absent(),
+    this.sourceSplitId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : txId = Value(txId),
        amount = Value(amount),
@@ -2367,6 +2415,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<DateTime>? updatedAt,
     Expression<int>? goalId,
     Expression<int>? sourceBillId,
+    Expression<String>? sourceSplitId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2383,6 +2432,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (goalId != null) 'goal_id': goalId,
       if (sourceBillId != null) 'source_bill_id': sourceBillId,
+      if (sourceSplitId != null) 'source_split_id': sourceSplitId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2401,6 +2451,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<DateTime>? updatedAt,
     Value<int?>? goalId,
     Value<int?>? sourceBillId,
+    Value<String?>? sourceSplitId,
     Value<int>? rowid,
   }) {
     return TransactionsCompanion(
@@ -2417,6 +2468,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       updatedAt: updatedAt ?? this.updatedAt,
       goalId: goalId ?? this.goalId,
       sourceBillId: sourceBillId ?? this.sourceBillId,
+      sourceSplitId: sourceSplitId ?? this.sourceSplitId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2463,6 +2515,9 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     if (sourceBillId.present) {
       map['source_bill_id'] = Variable<int>(sourceBillId.value);
     }
+    if (sourceSplitId.present) {
+      map['source_split_id'] = Variable<String>(sourceSplitId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2485,6 +2540,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('updatedAt: $updatedAt, ')
           ..write('goalId: $goalId, ')
           ..write('sourceBillId: $sourceBillId, ')
+          ..write('sourceSplitId: $sourceSplitId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7423,6 +7479,876 @@ class WeeklyChallengesCompanion extends UpdateCompanion<WeeklyChallenge> {
   }
 }
 
+class $SplitsTable extends Splits with TableInfo<$SplitsTable, Split> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SplitsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dayKeyMeta = const VerificationMeta('dayKey');
+  @override
+  late final GeneratedColumn<int> dayKey = GeneratedColumn<int>(
+    'day_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modeMeta = const VerificationMeta('mode');
+  @override
+  late final GeneratedColumn<String> mode = GeneratedColumn<String>(
+    'mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _totalMeta = const VerificationMeta('total');
+  @override
+  late final GeneratedColumn<int> total = GeneratedColumn<int>(
+    'total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _myShareMeta = const VerificationMeta(
+    'myShare',
+  );
+  @override
+  late final GeneratedColumn<int> myShare = GeneratedColumn<int>(
+    'my_share',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _paidByMeMeta = const VerificationMeta(
+    'paidByMe',
+  );
+  @override
+  late final GeneratedColumn<bool> paidByMe = GeneratedColumn<bool>(
+    'paid_by_me',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("paid_by_me" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  @override
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadStateMeta = const VerificationMeta(
+    'payloadState',
+  );
+  @override
+  late final GeneratedColumn<int> payloadState = GeneratedColumn<int>(
+    'payload_state',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    dayKey,
+    mode,
+    total,
+    myShare,
+    paidByMe,
+    payload,
+    payloadState,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'splits';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Split> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('day_key')) {
+      context.handle(
+        _dayKeyMeta,
+        dayKey.isAcceptableOrUnknown(data['day_key']!, _dayKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dayKeyMeta);
+    }
+    if (data.containsKey('mode')) {
+      context.handle(
+        _modeMeta,
+        mode.isAcceptableOrUnknown(data['mode']!, _modeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modeMeta);
+    }
+    if (data.containsKey('total')) {
+      context.handle(
+        _totalMeta,
+        total.isAcceptableOrUnknown(data['total']!, _totalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_totalMeta);
+    }
+    if (data.containsKey('my_share')) {
+      context.handle(
+        _myShareMeta,
+        myShare.isAcceptableOrUnknown(data['my_share']!, _myShareMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_myShareMeta);
+    }
+    if (data.containsKey('paid_by_me')) {
+      context.handle(
+        _paidByMeMeta,
+        paidByMe.isAcceptableOrUnknown(data['paid_by_me']!, _paidByMeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_paidByMeMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    if (data.containsKey('payload_state')) {
+      context.handle(
+        _payloadStateMeta,
+        payloadState.isAcceptableOrUnknown(
+          data['payload_state']!,
+          _payloadStateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Split map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Split(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      dayKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}day_key'],
+      )!,
+      mode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mode'],
+      )!,
+      total: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total'],
+      )!,
+      myShare: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}my_share'],
+      )!,
+      paidByMe: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}paid_by_me'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      payloadState: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}payload_state'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SplitsTable createAlias(String alias) {
+    return $SplitsTable(attachedDatabase, alias);
+  }
+}
+
+class Split extends DataClass implements Insertable<Split> {
+  final String id;
+
+  /// Judul PENGGUNA apa adanya; kosong = "" (judul tampilan dirender, S-D3).
+  final String title;
+
+  /// Tanggal kalender split `yyyymmdd` (`localDayKey`) — bukan instant (S-A3).
+  final int dayKey;
+
+  /// 'equal' | 'itemized' — dicek codec terhadap bentuk payload (L4).
+  final String mode;
+  final int total;
+  final int myShare;
+  final bool paidByMe;
+  final String payload;
+
+  /// LOKAL SAJA — tak pernah dikirim ke Firestore (R1). 0 ok · 1 versi lebih
+  /// baru · 2 rusak. Riwayat & ringkasan membaca kolom ini tanpa decode.
+  final int payloadState;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const Split({
+    required this.id,
+    required this.title,
+    required this.dayKey,
+    required this.mode,
+    required this.total,
+    required this.myShare,
+    required this.paidByMe,
+    required this.payload,
+    required this.payloadState,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['day_key'] = Variable<int>(dayKey);
+    map['mode'] = Variable<String>(mode);
+    map['total'] = Variable<int>(total);
+    map['my_share'] = Variable<int>(myShare);
+    map['paid_by_me'] = Variable<bool>(paidByMe);
+    map['payload'] = Variable<String>(payload);
+    map['payload_state'] = Variable<int>(payloadState);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  SplitsCompanion toCompanion(bool nullToAbsent) {
+    return SplitsCompanion(
+      id: Value(id),
+      title: Value(title),
+      dayKey: Value(dayKey),
+      mode: Value(mode),
+      total: Value(total),
+      myShare: Value(myShare),
+      paidByMe: Value(paidByMe),
+      payload: Value(payload),
+      payloadState: Value(payloadState),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory Split.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Split(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      dayKey: serializer.fromJson<int>(json['dayKey']),
+      mode: serializer.fromJson<String>(json['mode']),
+      total: serializer.fromJson<int>(json['total']),
+      myShare: serializer.fromJson<int>(json['myShare']),
+      paidByMe: serializer.fromJson<bool>(json['paidByMe']),
+      payload: serializer.fromJson<String>(json['payload']),
+      payloadState: serializer.fromJson<int>(json['payloadState']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'dayKey': serializer.toJson<int>(dayKey),
+      'mode': serializer.toJson<String>(mode),
+      'total': serializer.toJson<int>(total),
+      'myShare': serializer.toJson<int>(myShare),
+      'paidByMe': serializer.toJson<bool>(paidByMe),
+      'payload': serializer.toJson<String>(payload),
+      'payloadState': serializer.toJson<int>(payloadState),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  Split copyWith({
+    String? id,
+    String? title,
+    int? dayKey,
+    String? mode,
+    int? total,
+    int? myShare,
+    bool? paidByMe,
+    String? payload,
+    int? payloadState,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => Split(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    dayKey: dayKey ?? this.dayKey,
+    mode: mode ?? this.mode,
+    total: total ?? this.total,
+    myShare: myShare ?? this.myShare,
+    paidByMe: paidByMe ?? this.paidByMe,
+    payload: payload ?? this.payload,
+    payloadState: payloadState ?? this.payloadState,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Split copyWithCompanion(SplitsCompanion data) {
+    return Split(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      dayKey: data.dayKey.present ? data.dayKey.value : this.dayKey,
+      mode: data.mode.present ? data.mode.value : this.mode,
+      total: data.total.present ? data.total.value : this.total,
+      myShare: data.myShare.present ? data.myShare.value : this.myShare,
+      paidByMe: data.paidByMe.present ? data.paidByMe.value : this.paidByMe,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      payloadState: data.payloadState.present
+          ? data.payloadState.value
+          : this.payloadState,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Split(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('dayKey: $dayKey, ')
+          ..write('mode: $mode, ')
+          ..write('total: $total, ')
+          ..write('myShare: $myShare, ')
+          ..write('paidByMe: $paidByMe, ')
+          ..write('payload: $payload, ')
+          ..write('payloadState: $payloadState, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    dayKey,
+    mode,
+    total,
+    myShare,
+    paidByMe,
+    payload,
+    payloadState,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Split &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.dayKey == this.dayKey &&
+          other.mode == this.mode &&
+          other.total == this.total &&
+          other.myShare == this.myShare &&
+          other.paidByMe == this.paidByMe &&
+          other.payload == this.payload &&
+          other.payloadState == this.payloadState &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class SplitsCompanion extends UpdateCompanion<Split> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<int> dayKey;
+  final Value<String> mode;
+  final Value<int> total;
+  final Value<int> myShare;
+  final Value<bool> paidByMe;
+  final Value<String> payload;
+  final Value<int> payloadState;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const SplitsCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.dayKey = const Value.absent(),
+    this.mode = const Value.absent(),
+    this.total = const Value.absent(),
+    this.myShare = const Value.absent(),
+    this.paidByMe = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.payloadState = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SplitsCompanion.insert({
+    required String id,
+    required String title,
+    required int dayKey,
+    required String mode,
+    required int total,
+    required int myShare,
+    required bool paidByMe,
+    required String payload,
+    this.payloadState = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       dayKey = Value(dayKey),
+       mode = Value(mode),
+       total = Value(total),
+       myShare = Value(myShare),
+       paidByMe = Value(paidByMe),
+       payload = Value(payload),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<Split> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<int>? dayKey,
+    Expression<String>? mode,
+    Expression<int>? total,
+    Expression<int>? myShare,
+    Expression<bool>? paidByMe,
+    Expression<String>? payload,
+    Expression<int>? payloadState,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (dayKey != null) 'day_key': dayKey,
+      if (mode != null) 'mode': mode,
+      if (total != null) 'total': total,
+      if (myShare != null) 'my_share': myShare,
+      if (paidByMe != null) 'paid_by_me': paidByMe,
+      if (payload != null) 'payload': payload,
+      if (payloadState != null) 'payload_state': payloadState,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SplitsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<int>? dayKey,
+    Value<String>? mode,
+    Value<int>? total,
+    Value<int>? myShare,
+    Value<bool>? paidByMe,
+    Value<String>? payload,
+    Value<int>? payloadState,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return SplitsCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      dayKey: dayKey ?? this.dayKey,
+      mode: mode ?? this.mode,
+      total: total ?? this.total,
+      myShare: myShare ?? this.myShare,
+      paidByMe: paidByMe ?? this.paidByMe,
+      payload: payload ?? this.payload,
+      payloadState: payloadState ?? this.payloadState,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (dayKey.present) {
+      map['day_key'] = Variable<int>(dayKey.value);
+    }
+    if (mode.present) {
+      map['mode'] = Variable<String>(mode.value);
+    }
+    if (total.present) {
+      map['total'] = Variable<int>(total.value);
+    }
+    if (myShare.present) {
+      map['my_share'] = Variable<int>(myShare.value);
+    }
+    if (paidByMe.present) {
+      map['paid_by_me'] = Variable<bool>(paidByMe.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (payloadState.present) {
+      map['payload_state'] = Variable<int>(payloadState.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SplitsCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('dayKey: $dayKey, ')
+          ..write('mode: $mode, ')
+          ..write('total: $total, ')
+          ..write('myShare: $myShare, ')
+          ..write('paidByMe: $paidByMe, ')
+          ..write('payload: $payload, ')
+          ..write('payloadState: $payloadState, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $LocalMetaTable extends LocalMeta
+    with TableInfo<$LocalMetaTable, LocalMetaRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalMetaTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, value];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_meta';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LocalMetaRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  LocalMetaRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalMetaRow(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+    );
+  }
+
+  @override
+  $LocalMetaTable createAlias(String alias) {
+    return $LocalMetaTable(attachedDatabase, alias);
+  }
+}
+
+class LocalMetaRow extends DataClass implements Insertable<LocalMetaRow> {
+  final String key;
+  final String value;
+  const LocalMetaRow({required this.key, required this.value});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    return map;
+  }
+
+  LocalMetaCompanion toCompanion(bool nullToAbsent) {
+    return LocalMetaCompanion(key: Value(key), value: Value(value));
+  }
+
+  factory LocalMetaRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalMetaRow(
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+    };
+  }
+
+  LocalMetaRow copyWith({String? key, String? value}) =>
+      LocalMetaRow(key: key ?? this.key, value: value ?? this.value);
+  LocalMetaRow copyWithCompanion(LocalMetaCompanion data) {
+    return LocalMetaRow(
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalMetaRow(')
+          ..write('key: $key, ')
+          ..write('value: $value')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, value);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalMetaRow &&
+          other.key == this.key &&
+          other.value == this.value);
+}
+
+class LocalMetaCompanion extends UpdateCompanion<LocalMetaRow> {
+  final Value<String> key;
+  final Value<String> value;
+  final Value<int> rowid;
+  const LocalMetaCompanion({
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalMetaCompanion.insert({
+    required String key,
+    required String value,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       value = Value(value);
+  static Insertable<LocalMetaRow> custom({
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalMetaCompanion copyWith({
+    Value<String>? key,
+    Value<String>? value,
+    Value<int>? rowid,
+  }) {
+    return LocalMetaCompanion(
+      key: key ?? this.key,
+      value: value ?? this.value,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalMetaCompanion(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -7439,6 +8365,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $WeeklyChallengesTable weeklyChallenges = $WeeklyChallengesTable(
     this,
   );
+  late final $SplitsTable splits = $SplitsTable(this);
+  late final $LocalMetaTable localMeta = $LocalMetaTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7455,6 +8383,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     streakDayMarks,
     streakMeta,
     weeklyChallenges,
+    splits,
+    localMeta,
   ];
 }
 
@@ -8265,6 +9195,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       required DateTime updatedAt,
       Value<int?> goalId,
       Value<int?> sourceBillId,
+      Value<String?> sourceSplitId,
       Value<int> rowid,
     });
 typedef $$TransactionsTableUpdateCompanionBuilder =
@@ -8282,6 +9213,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<DateTime> updatedAt,
       Value<int?> goalId,
       Value<int?> sourceBillId,
+      Value<String?> sourceSplitId,
       Value<int> rowid,
     });
 
@@ -8356,6 +9288,11 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<int> get sourceBillId => $composableBuilder(
     column: $table.sourceBillId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceSplitId => $composableBuilder(
+    column: $table.sourceSplitId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8433,6 +9370,11 @@ class $$TransactionsTableOrderingComposer
     column: $table.sourceBillId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get sourceSplitId => $composableBuilder(
+    column: $table.sourceSplitId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TransactionsTableAnnotationComposer
@@ -8484,6 +9426,11 @@ class $$TransactionsTableAnnotationComposer
     column: $table.sourceBillId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get sourceSplitId => $composableBuilder(
+    column: $table.sourceSplitId,
+    builder: (column) => column,
+  );
 }
 
 class $$TransactionsTableTableManager
@@ -8530,6 +9477,7 @@ class $$TransactionsTableTableManager
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int?> goalId = const Value.absent(),
                 Value<int?> sourceBillId = const Value.absent(),
+                Value<String?> sourceSplitId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion(
                 txId: txId,
@@ -8545,6 +9493,7 @@ class $$TransactionsTableTableManager
                 updatedAt: updatedAt,
                 goalId: goalId,
                 sourceBillId: sourceBillId,
+                sourceSplitId: sourceSplitId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8562,6 +9511,7 @@ class $$TransactionsTableTableManager
                 required DateTime updatedAt,
                 Value<int?> goalId = const Value.absent(),
                 Value<int?> sourceBillId = const Value.absent(),
+                Value<String?> sourceSplitId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion.insert(
                 txId: txId,
@@ -8577,6 +9527,7 @@ class $$TransactionsTableTableManager
                 updatedAt: updatedAt,
                 goalId: goalId,
                 sourceBillId: sourceBillId,
+                sourceSplitId: sourceSplitId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -10961,6 +11912,455 @@ typedef $$WeeklyChallengesTableProcessedTableManager =
       WeeklyChallenge,
       PrefetchHooks Function()
     >;
+typedef $$SplitsTableCreateCompanionBuilder =
+    SplitsCompanion Function({
+      required String id,
+      required String title,
+      required int dayKey,
+      required String mode,
+      required int total,
+      required int myShare,
+      required bool paidByMe,
+      required String payload,
+      Value<int> payloadState,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$SplitsTableUpdateCompanionBuilder =
+    SplitsCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<int> dayKey,
+      Value<String> mode,
+      Value<int> total,
+      Value<int> myShare,
+      Value<bool> paidByMe,
+      Value<String> payload,
+      Value<int> payloadState,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$SplitsTableFilterComposer
+    extends Composer<_$AppDatabase, $SplitsTable> {
+  $$SplitsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dayKey => $composableBuilder(
+    column: $table.dayKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mode => $composableBuilder(
+    column: $table.mode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get myShare => $composableBuilder(
+    column: $table.myShare,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get paidByMe => $composableBuilder(
+    column: $table.paidByMe,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get payloadState => $composableBuilder(
+    column: $table.payloadState,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SplitsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SplitsTable> {
+  $$SplitsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dayKey => $composableBuilder(
+    column: $table.dayKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mode => $composableBuilder(
+    column: $table.mode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get myShare => $composableBuilder(
+    column: $table.myShare,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get paidByMe => $composableBuilder(
+    column: $table.paidByMe,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get payloadState => $composableBuilder(
+    column: $table.payloadState,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SplitsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SplitsTable> {
+  $$SplitsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<int> get dayKey =>
+      $composableBuilder(column: $table.dayKey, builder: (column) => column);
+
+  GeneratedColumn<String> get mode =>
+      $composableBuilder(column: $table.mode, builder: (column) => column);
+
+  GeneratedColumn<int> get total =>
+      $composableBuilder(column: $table.total, builder: (column) => column);
+
+  GeneratedColumn<int> get myShare =>
+      $composableBuilder(column: $table.myShare, builder: (column) => column);
+
+  GeneratedColumn<bool> get paidByMe =>
+      $composableBuilder(column: $table.paidByMe, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<int> get payloadState => $composableBuilder(
+    column: $table.payloadState,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$SplitsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SplitsTable,
+          Split,
+          $$SplitsTableFilterComposer,
+          $$SplitsTableOrderingComposer,
+          $$SplitsTableAnnotationComposer,
+          $$SplitsTableCreateCompanionBuilder,
+          $$SplitsTableUpdateCompanionBuilder,
+          (Split, BaseReferences<_$AppDatabase, $SplitsTable, Split>),
+          Split,
+          PrefetchHooks Function()
+        > {
+  $$SplitsTableTableManager(_$AppDatabase db, $SplitsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SplitsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SplitsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SplitsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<int> dayKey = const Value.absent(),
+                Value<String> mode = const Value.absent(),
+                Value<int> total = const Value.absent(),
+                Value<int> myShare = const Value.absent(),
+                Value<bool> paidByMe = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<int> payloadState = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SplitsCompanion(
+                id: id,
+                title: title,
+                dayKey: dayKey,
+                mode: mode,
+                total: total,
+                myShare: myShare,
+                paidByMe: paidByMe,
+                payload: payload,
+                payloadState: payloadState,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required int dayKey,
+                required String mode,
+                required int total,
+                required int myShare,
+                required bool paidByMe,
+                required String payload,
+                Value<int> payloadState = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SplitsCompanion.insert(
+                id: id,
+                title: title,
+                dayKey: dayKey,
+                mode: mode,
+                total: total,
+                myShare: myShare,
+                paidByMe: paidByMe,
+                payload: payload,
+                payloadState: payloadState,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SplitsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SplitsTable,
+      Split,
+      $$SplitsTableFilterComposer,
+      $$SplitsTableOrderingComposer,
+      $$SplitsTableAnnotationComposer,
+      $$SplitsTableCreateCompanionBuilder,
+      $$SplitsTableUpdateCompanionBuilder,
+      (Split, BaseReferences<_$AppDatabase, $SplitsTable, Split>),
+      Split,
+      PrefetchHooks Function()
+    >;
+typedef $$LocalMetaTableCreateCompanionBuilder =
+    LocalMetaCompanion Function({
+      required String key,
+      required String value,
+      Value<int> rowid,
+    });
+typedef $$LocalMetaTableUpdateCompanionBuilder =
+    LocalMetaCompanion Function({
+      Value<String> key,
+      Value<String> value,
+      Value<int> rowid,
+    });
+
+class $$LocalMetaTableFilterComposer
+    extends Composer<_$AppDatabase, $LocalMetaTable> {
+  $$LocalMetaTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LocalMetaTableOrderingComposer
+    extends Composer<_$AppDatabase, $LocalMetaTable> {
+  $$LocalMetaTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LocalMetaTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LocalMetaTable> {
+  $$LocalMetaTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+}
+
+class $$LocalMetaTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalMetaTable,
+          LocalMetaRow,
+          $$LocalMetaTableFilterComposer,
+          $$LocalMetaTableOrderingComposer,
+          $$LocalMetaTableAnnotationComposer,
+          $$LocalMetaTableCreateCompanionBuilder,
+          $$LocalMetaTableUpdateCompanionBuilder,
+          (
+            LocalMetaRow,
+            BaseReferences<_$AppDatabase, $LocalMetaTable, LocalMetaRow>,
+          ),
+          LocalMetaRow,
+          PrefetchHooks Function()
+        > {
+  $$LocalMetaTableTableManager(_$AppDatabase db, $LocalMetaTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalMetaTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalMetaTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LocalMetaTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalMetaCompanion(key: key, value: value, rowid: rowid),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String value,
+                Value<int> rowid = const Value.absent(),
+              }) => LocalMetaCompanion.insert(
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalMetaTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalMetaTable,
+      LocalMetaRow,
+      $$LocalMetaTableFilterComposer,
+      $$LocalMetaTableOrderingComposer,
+      $$LocalMetaTableAnnotationComposer,
+      $$LocalMetaTableCreateCompanionBuilder,
+      $$LocalMetaTableUpdateCompanionBuilder,
+      (
+        LocalMetaRow,
+        BaseReferences<_$AppDatabase, $LocalMetaTable, LocalMetaRow>,
+      ),
+      LocalMetaRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -10987,4 +12387,8 @@ class $AppDatabaseManager {
       $$StreakMetaTableTableManager(_db, _db.streakMeta);
   $$WeeklyChallengesTableTableManager get weeklyChallenges =>
       $$WeeklyChallengesTableTableManager(_db, _db.weeklyChallenges);
+  $$SplitsTableTableManager get splits =>
+      $$SplitsTableTableManager(_db, _db.splits);
+  $$LocalMetaTableTableManager get localMeta =>
+      $$LocalMetaTableTableManager(_db, _db.localMeta);
 }

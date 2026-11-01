@@ -122,6 +122,10 @@ class Transactions extends Table {
   // Link balik ke tagihan asal (nullable) — transaksi hasil "Tandai Lunas"
   // tagihan (A1 Tagihan, schemaVersion 14).
   IntColumn get sourceBillId => integer().nullable()();
+  // Link balik ke split asal (A3 Bagi Tagihan, schemaVersion 17). UUID cloud
+  // yang stabil — BERBEDA dari sourceBillId (PK int lokal): field ini ikut
+  // ke Firestore (§6.5). Invarian: txId == 'split_' + sourceSplitId.
+  TextColumn get sourceSplitId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {txId};
@@ -296,6 +300,47 @@ class WeeklyChallenges extends Table {
   Set<Column> get primaryKey => {weekKey};
 }
 
+/// Riwayat Bagi Tagihan (A3, schemaVersion 17). Satu baris per split;
+/// kolom denormalisasi (`total`, `myShare`, `paidByMe`, `mode`) + payload
+/// JSON berversi (§6.3). `id` = UUID v4 = doc id Firestore.
+class Splits extends Table {
+  TextColumn get id => text()();
+
+  /// Judul PENGGUNA apa adanya; kosong = "" (judul tampilan dirender, S-D3).
+  TextColumn get title => text()();
+
+  /// Tanggal kalender split `yyyymmdd` (`localDayKey`) — bukan instant (S-A3).
+  IntColumn get dayKey => integer()();
+
+  /// 'equal' | 'itemized' — dicek codec terhadap bentuk payload (L4).
+  TextColumn get mode => text()();
+  IntColumn get total => integer()();
+  IntColumn get myShare => integer()();
+  BoolColumn get paidByMe => boolean()();
+  TextColumn get payload => text()();
+
+  /// LOKAL SAJA — tak pernah dikirim ke Firestore (R1). 0 ok · 1 versi lebih
+  /// baru · 2 rusak. Riwayat & ringkasan membaca kolom ini tanpa decode.
+  IntColumn get payloadState => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Kunci–nilai LOKAL milik akun (A3 Rev 12): pemilik data (V1) & watermark
+/// restore split (V5). Ikut tersapu `clearAllLocalData` — pemilik &
+/// watermark tak pernah melintasi akun. Tak pernah dikirim ke Firestore.
+@DataClassName('LocalMetaRow')
+class LocalMeta extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
 /// Baris tunggal (id = 1) untuk hal yang tidak bisa diturunkan sama sekali.
 ///
 /// SELURUH isinya boleh hilang tanpa merusak streak — `clearAllLocalData()`
@@ -336,13 +381,15 @@ class StreakMeta extends Table {
     StreakDayMarks,
     StreakMeta,
     WeeklyChallenges,
+    Splits,
+    LocalMeta,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -375,6 +422,12 @@ class AppDatabase extends _$AppDatabase {
       );
       await m.database.customStatement(
         'CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions (date)',
+      );
+      // A3: index link balik transaksi → split. Fresh install harus mendapat
+      // index yang sama dengan jalur upgrade (pelajaran seed kategori).
+      await m.database.customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_source_split_id '
+        'ON transactions (source_split_id)',
       );
     },
     beforeOpen: (details) async {
@@ -682,6 +735,46 @@ class AppDatabase extends _$AppDatabase {
         ''');
         await m.database.customStatement(
           'ALTER TABLE app_settings ADD COLUMN challenge_enabled INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      if (from < 17) {
+        // A3 Bagi Tagihan: dua tabel baru + link balik di transaksi + index.
+        // Raw SQL, konsisten dengan pola from < 13/14/15/16 (keputusan plan P6).
+        // V15 — SETIAP pernyataan idempoten: Drift tak membungkus onUpgrade
+        // dalam transaksi, jadi app yang mati di tengah blok ini menjalankannya
+        // ULANG saat start berikut (user_version belum naik).
+        await m.database.customStatement('''
+          CREATE TABLE IF NOT EXISTS splits (
+            id             TEXT    NOT NULL PRIMARY KEY,
+            title          TEXT    NOT NULL,
+            day_key        INTEGER NOT NULL,
+            mode           TEXT    NOT NULL,
+            total          INTEGER NOT NULL,
+            my_share       INTEGER NOT NULL,
+            paid_by_me     INTEGER NOT NULL,
+            payload        TEXT    NOT NULL,
+            payload_state  INTEGER NOT NULL DEFAULT 0,
+            created_at     INTEGER NOT NULL,
+            updated_at     INTEGER NOT NULL
+          )
+        ''');
+        await m.database.customStatement('''
+          CREATE TABLE IF NOT EXISTS local_meta (
+            key   TEXT NOT NULL PRIMARY KEY,
+            value TEXT NOT NULL
+          )
+        ''');
+        final kolomTx = await m.database
+            .customSelect("PRAGMA table_info('transactions')")
+            .get();
+        if (!kolomTx.any((r) => r.read<String>('name') == 'source_split_id')) {
+          await m.database.customStatement(
+            'ALTER TABLE transactions ADD COLUMN source_split_id TEXT',
+          );
+        }
+        await m.database.customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_transactions_source_split_id '
+          'ON transactions (source_split_id)',
         );
       }
     },

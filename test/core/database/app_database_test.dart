@@ -164,6 +164,25 @@ void main() {
             updatedAt: DateTime(2026, 6, 1),
           ),
         );
+    await db
+        .into(db.splits)
+        .insert(
+          SplitsCompanion.insert(
+            id: 's-1',
+            title: 'Warung',
+            dayKey: 20260601,
+            mode: 'equal',
+            total: 100000,
+            myShare: 33334,
+            paidByMe: true,
+            payload: '{}',
+            createdAt: DateTime(2026, 6, 1),
+            updatedAt: DateTime(2026, 6, 1),
+          ),
+        );
+    await db
+        .into(db.localMeta)
+        .insert(LocalMetaCompanion.insert(key: 'owner_uid', value: 'u-lama'));
   }
 
   test('clearAllLocalData mengosongkan SETIAP tabel berdata-akun', () async {
@@ -195,6 +214,10 @@ void main() {
     // updatedAt, resolvedAt mengarah ke Firestore per-user) — tersapu generik
     // lewat loop allTables, tak ada pengecualian.
     expect(await db.select(db.weeklyChallenges).get(), isEmpty);
+    // A3: splits (riwayat Bagi Tagihan) dan local_meta (pemilik data + watermark
+    // restore) tersapu generik lewat loop allTables — tak ada pengecualian.
+    expect(await db.select(db.splits).get(), isEmpty);
+    expect(await db.select(db.localMeta).get(), isEmpty);
   });
 
   test('clearAllLocalData mempertahankan bahasa & kategori built-in', () async {
@@ -233,6 +256,8 @@ void main() {
       'streak_day_marks',
       'streak_meta',
       'weekly_challenges',
+      'splits',
+      'local_meta',
     });
   });
 
