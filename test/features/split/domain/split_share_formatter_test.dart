@@ -573,4 +573,161 @@ Dibayar dulu oleh Devano.''');
       expect(_s('id').equalHeader('{n}', 3), 'Total {n} dibagi 3 orang');
     },
   );
+
+  test(
+    'T6.26 · satu komponen biaya (hanya PPN) → tanpa kata sambung (_joinList arm 1)',
+    () {
+      // 30.000 + 20.000 = 50.000; PPN 11% = 5.500; total 55.500 (33.300 + 22.200).
+      final r = _rec(
+        draft: const SplitDraft(
+          mode: SplitMode.itemized,
+          participants: [_aku, _raka],
+          payerId: 'p1',
+          items: _duaItem,
+          taxBp: 1100,
+        ),
+        shares: const {'p1': 33300, 'p2': 22200},
+        grandTotal: 55500,
+      );
+      final id = SplitShareFormatter.format(split: r, s: _s('id')).split('\n');
+      expect(id[id.length - 2], 'Total Rp 55.500');
+      expect(id.last, 'Termasuk PPN 11%, dibagi sesuai pesanan.');
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('en')).split('\n').last,
+        'Includes tax 11%, split by order.',
+      );
+    },
+  );
+
+  test(
+    'T6.27 · satu komponen biaya (hanya service) → tanpa kata sambung, service terpasang',
+    () {
+      // 50.000 + service 5% (2.500) = 52.500 (31.500 + 21.000); PPN 0.
+      final r = _rec(
+        draft: const SplitDraft(
+          mode: SplitMode.itemized,
+          participants: [_aku, _raka],
+          payerId: 'p1',
+          items: _duaItem,
+          serviceBp: 500,
+        ),
+        shares: const {'p1': 31500, 'p2': 21000},
+        grandTotal: 52500,
+      );
+      final id = SplitShareFormatter.format(split: r, s: _s('id')).split('\n');
+      expect(id[id.length - 2], 'Total Rp 52.500');
+      expect(id.last, 'Termasuk service 5%, dibagi sesuai pesanan.');
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('en')).split('\n').last,
+        'Includes service 5%, split by order.',
+      );
+    },
+  );
+
+  test(
+    'T6.28 · override aktif TANPA persen & TANPA diskon → tetap kalimat umum (presedensi)',
+    () {
+      // Bentuk override paling lazim: pengguna hanya mengetik "Total di struk".
+      // 50.000 item → total struk 55.000 (33.000 + 22.000).
+      final r = _rec(
+        draft: const SplitDraft(
+          mode: SplitMode.itemized,
+          participants: [_aku, _raka],
+          payerId: 'p1',
+          items: _duaItem,
+          totalOverride: 55000,
+        ),
+        shares: const {'p1': 33000, 'p2': 22000},
+        grandTotal: 55000,
+      );
+      expect(SplitShareFormatter.format(split: r, s: _s('id')), '''
+Patungan · Kamis, 24 Sep 2026
+
+Raka: Rp 22.000
+mie
+
+Devano: Rp 33.000 (yang bayar)
+nasi
+
+Total Rp 55.000
+Termasuk pajak dan biaya lain sesuai struk, dibagi sesuai pesanan.''');
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('en')).split('\n').last,
+        'Includes tax and other charges per receipt, split by order.',
+      );
+    },
+  );
+
+  test(
+    'T6.29 · override aktif + diskon, tanpa persen → kalimat umum menang atas "Sudah dipotong diskon"',
+    () {
+      final r = _rec(
+        draft: const SplitDraft(
+          mode: SplitMode.itemized,
+          participants: [_aku, _raka],
+          payerId: 'p1',
+          items: _duaItem,
+          discount: 10000,
+          totalOverride: 55000,
+        ),
+        shares: const {'p1': 33000, 'p2': 22000},
+        grandTotal: 55000,
+      );
+      final id = SplitShareFormatter.format(split: r, s: _s('id')).split('\n');
+      expect(id[id.length - 2], 'Total Rp 55.000');
+      expect(
+        id.last,
+        'Termasuk pajak dan biaya lain sesuai struk, dibagi sesuai pesanan.',
+      );
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('en')).split('\n').last,
+        'Includes tax and other charges per receipt, split by order.',
+      );
+    },
+  );
+
+  test(
+    'T6.30 · V7: ">" BERULANG (dipisah spasi/format WA) di awal dibuang seluruhnya',
+    () {
+      final r = _rec(
+        title: '> > Galon',
+        draft: const SplitDraft(
+          mode: SplitMode.itemized,
+          participants: [
+            _aku,
+            SplitParticipant(
+              id: 'p2',
+              name: '>>  > Raka',
+              isMe: false,
+              sharing: true,
+            ),
+          ],
+          payerId: 'p1',
+          items: [
+            SplitItem(
+              id: 'i1',
+              name: '> *>es teh',
+              amount: 10000,
+              assignees: ['p1', 'p2'],
+            ),
+          ],
+        ),
+        shares: const {'p1': 5000, 'p2': 5000},
+        grandTotal: 10000,
+      );
+      final baris = SplitShareFormatter.format(
+        split: r,
+        s: _s('id'),
+      ).split('\n');
+      expect(baris.first, startsWith('Galon · '));
+      expect(baris, contains('Raka: Rp 5.000'));
+      expect(baris, contains('es teh (1/2)'));
+      expect(baris.where((b) => b.startsWith('>')), isEmpty);
+      // `>` hanya dibuang di AWAL: yang di tengah tetap (bukan penanda kutipan).
+      expect(SplitShareFormatter.clean('> > Raka'), 'Raka');
+      expect(SplitShareFormatter.clean('>>  > Raka'), 'Raka');
+      expect(SplitShareFormatter.clean('>  >x'), 'x');
+      expect(SplitShareFormatter.clean('Raka > Sinta'), 'Raka > Sinta');
+    },
+  );
 }

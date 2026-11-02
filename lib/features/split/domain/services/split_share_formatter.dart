@@ -54,7 +54,7 @@ class SplitShareContent extends Equatable {
   /// Rata: HANYA penanggung yang nilainya ≠ mayoritas (L2).
   final List<SplitShareLine> people;
 
-  /// Per item: "Total Rp X". Rata: "Total Rp X dibagi n orang".
+  /// Per item: "Total {nominal}". Rata: "Total {nominal} dibagi n orang".
   final String totalLine;
 
   /// Jumlah penanggung — penentu tingkat tata letak PNG (S-E2).
@@ -83,10 +83,11 @@ class SplitShareContent extends Equatable {
 /// ulang. Nama "Aku" dari `result.meName` (fallback `splitMe`).
 abstract final class SplitShareFormatter {
   static final _formatWa = RegExp(r'[*_~`]');
-  static final _kutipanAwal = RegExp(r'^\s*>+\s*');
+  static final _kutipanAwal = RegExp(r'^(?:\s*>)+\s*');
 
   /// Karakter format WhatsApp dihapus (bukan di-escape zero-width), dan `>`
-  /// di AWAL dibuang — penanda kutipan WA bila jatuh di awal baris (V7).
+  /// di AWAL dibuang — termasuk yang berulang atau dipisah spasi (`> > x`) —
+  /// penanda kutipan WA bila jatuh di awal baris (V7).
   static String clean(String s) =>
       s.replaceAll(_formatWa, '').replaceFirst(_kutipanAwal, '');
 
