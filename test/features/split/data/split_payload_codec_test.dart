@@ -9,6 +9,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_participant.d
 import 'package:penyintas_app/features/split/domain/entities/split_payload.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_snapshot.dart';
+import 'package:penyintas_app/features/split/domain/split_constants.dart';
 
 // Contoh payload §6.3 (Per item) — angka dikunci Task 3 (T3.10).
 const _perItem = SplitPayload(
@@ -90,6 +91,13 @@ Map<String, dynamic> _it(Map<String, dynamic> m, int i) =>
     (m['items'] as List)[i] as Map<String, dynamic>;
 Map<String, dynamic> _res(Map<String, dynamic> m) =>
     m['result'] as Map<String, dynamic>;
+
+/// Alasan penolakan (string tetap, tanpa PII). Hasil bukan-corrupt → keterangan
+/// yang membuat `expect` gagal dengan pesan jelas.
+String _alasan(SplitDecodeResult r) => switch (r) {
+  SplitDecodeCorrupt(:final reason) => reason,
+  _ => 'bukan corrupt: ${r.runtimeType}',
+};
 
 void main() {
   group('round-trip', () {
@@ -437,5 +445,188 @@ void main() {
     final awal = SplitPayloadCodec.debugDecodeCount;
     SplitPayloadCodec.decode(_json(_rata), columns: _kolomRata);
     expect(SplitPayloadCodec.debugDecodeCount, awal + 1);
+  });
+
+  // ── Ronde perbaikan 1 ──
+  // ID di luar peta `kasus` agar penomoran T5.8–T5.43 tak bergeser. Tiap test
+  // meng-ASSERT alasan penolakan, jadi merah bila aturan yang dituju dihapus
+  // walau cek lain masih menolak payload yang sama.
+  group('penolakan yang dikunci alasannya (celah brief)', () {
+    test('T5.46 · nol isMe → "isMe", tidak melempar', () {
+      final r = _decodeMut(
+        _perItem,
+        _kolomPerItem,
+        (m) => _p(m, 0)['isMe'] = false,
+      );
+      expect(_alasan(r), 'isMe');
+    });
+    test('T5.47 · diskon negatif (Per item, tanpa override) → corrupt', () {
+      final r = _decodeMut(_perItem, _kolomPerItem, (m) => m['discount'] = -1);
+      expect(_alasan(r), 'diskon negatif');
+    });
+    test('T5.48 · diskon negatif walau override aktif → corrupt', () {
+      final r = _decodeMut(
+        _perItem,
+        const SplitColumns(
+          mode: 'itemized',
+          paidByMe: true,
+          total: 35000,
+          myShare: 29167,
+        ),
+        (m) {
+          m['totalOverride'] = 35000;
+          m['discount'] = -1;
+          _res(m)['grandTotal'] = 35000;
+          _res(m)['shares'] = {'p1': 29167, 'p2': 5833};
+        },
+      );
+      expect(_alasan(r), 'diskon negatif');
+    });
+    for (final (nama, kunci, nilai) in [
+      ('taxBp -1', 'taxBp', -1),
+      ('serviceBp -1', 'serviceBp', -1),
+      ('serviceBp 4001', 'serviceBp', 4001),
+    ]) {
+      test('T5.49 · $nama (P13: selalu) → corrupt', () {
+        final r = _decodeMut(_perItem, _kolomPerItem, (m) => m[kunci] = nilai);
+        expect(_alasan(r), 'bp');
+      });
+    }
+    test('T5.50 · share raksasa yang membungkus int64 → corrupt', () {
+      // 1 + MAX + MAX + 5 membungkus ke 4 == grandTotal; tanpa batas atas per
+      // bagian, Σ shares lolos dan bagian teman ≈ 9,2 × 10^18 tampil.
+      const maks = 9223372036854775807;
+      final r = _decodeMut(
+        _rata,
+        const SplitColumns(mode: 'equal', paidByMe: true, total: 4, myShare: 1),
+        (m) {
+          (m['participants'] as List).add({
+            'id': 'p4',
+            'name': 'Dewi',
+            'isMe': false,
+            'sharing': true,
+          });
+          m['equalTotal'] = 4;
+          _res(m)['grandTotal'] = 4;
+          _res(m)['shares'] = {'p1': 1, 'p2': maks, 'p3': maks, 'p4': 5};
+        },
+      );
+      expect(_alasan(r), 'share melebihi batas');
+    });
+    test('T5.51 · share tepat di batas atas (grandTotal 1e9) diterima', () {
+      final r = _decodeMut(
+        _rata,
+        const SplitColumns(
+          mode: 'equal',
+          paidByMe: true,
+          total: kSplitGrandTotalMax,
+          myShare: 0,
+        ),
+        (m) {
+          (m['participants'] as List).removeLast();
+          _p(m, 0)['sharing'] = false;
+          m['equalTotal'] = kSplitGrandTotalMax;
+          _res(m)['grandTotal'] = kSplitGrandTotalMax;
+          _res(m)['shares'] = {'p2': kSplitGrandTotalMax};
+        },
+      );
+      expect(r, isA<SplitDecodeOk>());
+    });
+    test('T5.52 · grandTotal ≠ totalOverride (override aktif) → corrupt', () {
+      final r = _decodeMut(
+        _perItem,
+        _kolomPerItem,
+        (m) => m['totalOverride'] = 35000,
+      );
+      expect(_alasan(r), 'grandTotal ≠ override');
+    });
+    test('T5.53 · teman sharing false (hanya itu yang salah) → alasan', () {
+      final r = _decodeMut(
+        _rata,
+        const SplitColumns(
+          mode: 'equal',
+          paidByMe: true,
+          total: 100000,
+          myShare: 50000,
+        ),
+        (m) {
+          _p(m, 2)['sharing'] = false;
+          _res(m)['shares'] = {'p1': 50000, 'p2': 50000};
+        },
+      );
+      expect(_alasan(r), 'teman tak menanggung');
+    });
+    test('T5.54 · id peserta ganda (hanya itu yang salah) → alasan', () {
+      final r = _decodeMut(
+        _rata,
+        const SplitColumns(
+          mode: 'equal',
+          paidByMe: true,
+          total: 100000,
+          myShare: 50000,
+        ),
+        (m) {
+          _p(m, 2)['id'] = 'p2';
+          _res(m)['shares'] = {'p1': 50000, 'p2': 50000};
+        },
+      );
+      expect(_alasan(r), 'id peserta');
+    });
+    test(
+      'T5.55 · item ber-assignees kosong (hanya itu yang salah) → alasan',
+      () {
+        final r = _decodeMut(
+          _perItem,
+          _kolomPerItem,
+          (m) => (m['items'] as List).add({
+            'id': 'i3',
+            'name': 'Teh',
+            'amount': 1000,
+            'assignees': <String>[],
+          }),
+        );
+        expect(_alasan(r), 'assignees');
+      },
+    );
+    test(
+      'T5.56 · assignee bukan penanggung (hanya itu yang salah) → alasan',
+      () {
+        final r = _decodeMut(
+          _perItem,
+          _kolomPerItem,
+          (m) => _it(m, 0)['assignees'] = ['p1', 'pX'],
+        );
+        expect(_alasan(r), 'assignees');
+      },
+    );
+    test('T5.57 · kunci shares kurang (Σ tetap cocok) → alasan', () {
+      final r = _decodeMut(
+        _perItem,
+        const SplitColumns(
+          mode: 'itemized',
+          paidByMe: true,
+          total: 34965,
+          myShare: 34965,
+        ),
+        (m) => _res(m)['shares'] = {'p1': 34965},
+      );
+      expect(_alasan(r), 'kunci shares');
+    });
+    test('T5.58 · kunci shares asing (jumlah sama, Σ cocok) → alasan', () {
+      final r = _decodeMut(
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['shares'] = {'p1': 29138, 'pZ': 5827},
+      );
+      expect(_alasan(r), 'kunci shares');
+    });
+    test('T5.59 · share negatif (Σ tetap cocok) → alasan', () {
+      final r = _decodeMut(
+        _rata,
+        _kolomRata,
+        (m) => _res(m)['shares'] = {'p1': 33334, 'p2': -1, 'p3': 66667},
+      );
+      expect(_alasan(r), 'share negatif');
+    });
   });
 }

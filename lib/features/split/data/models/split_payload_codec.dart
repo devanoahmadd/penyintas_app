@@ -279,6 +279,11 @@ abstract final class SplitPayloadCodec {
       throw const _Rusak('kunci shares');
     }
     if (s.shares.values.any((x) => x < 0)) throw const _Rusak('share negatif');
+    // Batas atas per bagian: ≤ 20 entri × 1e9 tak mungkin membungkus int64,
+    // jadi Σ di bawah tak bisa "kebetulan" sama dengan grandTotal.
+    if (s.shares.values.any((x) => x > kSplitGrandTotalMax)) {
+      throw const _Rusak('share melebihi batas');
+    }
     if (s.shares.values.fold(0, (a, b) => a + b) != s.grandTotal) {
       throw const _Rusak('Σ shares');
     }
