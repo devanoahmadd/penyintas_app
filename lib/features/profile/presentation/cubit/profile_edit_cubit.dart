@@ -12,6 +12,7 @@
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/constants/profile_constants.dart';
 import 'package:penyintas_app/core/utils/timezone_resolver.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
@@ -63,9 +64,13 @@ class ProfileEditCubit extends Cubit<ProfileEditState> {
     emit(state.copyWith(draft: f(d)));
   }
 
-  /// Clamp nama ≤80 (A7 M2).
+  /// Clamp nama ≤ [kDisplayNameMax] (A7 M2).
   void setName(String v) => _patch(
-    (d) => d.copyWith(displayName: v.length > 80 ? v.substring(0, 80) : v),
+    (d) => d.copyWith(
+      displayName: v.length > kDisplayNameMax
+          ? v.substring(0, kDisplayNameMax)
+          : v,
+    ),
   );
 
   void setStatus(String v) => _patch((d) => d.copyWith(status: v));

@@ -60,6 +60,9 @@ dependencies:
 
   # Utilities
   uuid: ^4.0.0
+  # A3 (C6): batas teks per grapheme di layer domain/data — dependensi
+  # LANGSUNG, bukan lewat impor flutter/widgets.
+  characters: ^1.4.0
   intl: ^0.20.0
   shared_preferences: ^2.0.0
 
