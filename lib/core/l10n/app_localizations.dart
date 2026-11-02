@@ -986,6 +986,39 @@ class AppLocalizations {
   String get challengeDisableConfirmCta => _t('challenge_disable_confirm_cta');
   String get challengeSettingsLabel => _t('challenge_settings_label');
   String get challengeSettingsSub => _t('challenge_settings_sub');
+
+  // ── A3 Bagi Tagihan — teks share (spec §5.1) ──
+  // V17 — substitusi placeholder SATU-LINTASAN: nilai yang disisipkan (nama,
+  // item, judul pengguna) tak pernah dipindai ulang, jadi nama item berisi
+  // "{names}" tak ikut terganti. Dipakai SEMUA getter A3 berplaceholder.
+  static final _placeholderA3 = RegExp(r'\{(\w+)\}');
+  String _isi(String key, Map<String, String> nilai) =>
+      _t(key).replaceAllMapped(_placeholderA3, (m) => nilai[m[1]] ?? m[0]!);
+
+  String get splitMe => _t('split_me');
+  String get splitSharePaidTag => _t('split_share_paid_tag');
+  String splitShareTotal(String amount) =>
+      _isi('split_share_total', {'amount': amount});
+  String splitShareEqualHeader(String amount, int n) =>
+      _isi('split_share_equal_header', {'amount': amount, 'n': '$n'});
+  String splitSharePerPerson(String amount) =>
+      _isi('split_share_per_person', {'amount': amount});
+  String splitShareFeesIncluded(String parts) =>
+      _isi('split_share_fees_included', {'parts': parts});
+  String splitShareDiscountOnly(String amount) =>
+      _isi('split_share_discount_only', {'amount': amount});
+  String get splitShareOverride => _t('split_share_override');
+  String splitSharePaidBy(String name) =>
+      _isi('split_share_paid_by', {'name': name});
+  String splitShareFeeTax(String p) => _isi('split_share_fee_tax', {'p': p});
+  String splitShareFeeService(String p) =>
+      _isi('split_share_fee_service', {'p': p});
+  String splitShareFeeDiscount(String amount) =>
+      _isi('split_share_fee_discount', {'amount': amount});
+  String splitDefaultTitle(String date) =>
+      _isi('split_default_title', {'date': date});
+  String get splitListAnd => _t('split_list_and');
+  String get splitShareUntitled => _t('split_share_untitled');
 }
 
 class _AppLocalizationsDelegate

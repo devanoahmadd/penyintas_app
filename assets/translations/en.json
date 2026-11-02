@@ -644,5 +644,20 @@
   "challenge_bank_missed_5": "Needed a bit more, but no sweat. Next week again.",
   "challenge_bank_missed_6": "Not quite, but that's part of learning. Keep going.",
   "challenge_bank_missed_7": "Some up, some down. That's how it goes. Keep moving.",
-  "challenge_bank_missed_8": "Not a failure—just learning how much you really need."
+  "challenge_bank_missed_8": "Not a failure—just learning how much you really need.",
+  "split_me": "Me",
+  "split_share_paid_tag": "(paid)",
+  "split_share_total": "Total {amount}",
+  "split_share_equal_header": "Total {amount} split {n} ways",
+  "split_share_per_person": "Per person {amount}",
+  "split_share_fees_included": "Includes {parts}, split by order.",
+  "split_share_discount_only": "After a {amount} discount, split by order.",
+  "split_share_override": "Includes tax and other charges per receipt, split by order.",
+  "split_share_paid_by": "Paid upfront by {name}.",
+  "split_share_fee_tax": "tax {p}%",
+  "split_share_fee_service": "service {p}%",
+  "split_share_fee_discount": "discount {amount}",
+  "split_default_title": "Split {date}",
+  "split_list_and": "and",
+  "split_share_untitled": "Split"
 }

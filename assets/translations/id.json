@@ -644,5 +644,20 @@
   "challenge_bank_missed_5": "Ada yang perlu, tapi nggak apa-apa. Minggu depan lagi.",
   "challenge_bank_missed_6": "Ada yang tidak sesuai, tapi itu bagian dari proses. Terus maju.",
   "challenge_bank_missed_7": "Ada naik, ada turun. Itu dinamika normal. Lanjut.",
-  "challenge_bank_missed_8": "Bukannya gagal, tapi belajar berapa banyak cukup buat kamu."
+  "challenge_bank_missed_8": "Bukannya gagal, tapi belajar berapa banyak cukup buat kamu.",
+  "split_me": "Aku",
+  "split_share_paid_tag": "(yang bayar)",
+  "split_share_total": "Total {amount}",
+  "split_share_equal_header": "Total {amount} dibagi {n} orang",
+  "split_share_per_person": "Per orang {amount}",
+  "split_share_fees_included": "Termasuk {parts}, dibagi sesuai pesanan.",
+  "split_share_discount_only": "Sudah dipotong diskon {amount}, dibagi sesuai pesanan.",
+  "split_share_override": "Termasuk pajak dan biaya lain sesuai struk, dibagi sesuai pesanan.",
+  "split_share_paid_by": "Dibayar dulu oleh {name}.",
+  "split_share_fee_tax": "PPN {p}%",
+  "split_share_fee_service": "service {p}%",
+  "split_share_fee_discount": "diskon {amount}",
+  "split_default_title": "Patungan {date}",
+  "split_list_and": "dan",
+  "split_share_untitled": "Patungan"
 }
