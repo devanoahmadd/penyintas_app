@@ -16,6 +16,7 @@ class TransactionModel {
     this.note,
     this.goalId,
     this.sourceBillId,
+    this.sourceSplitId,
   });
 
   final String id;
@@ -34,6 +35,10 @@ class TransactionModel {
   /// (lihat `fromFirestore`/`toFirestore`: sengaja tidak menyentuh field ini).
   final int? sourceBillId;
 
+  /// Link balik ke split asal (A3) — UUID cloud stabil, IKUT ke Firestore
+  /// (beda dengan [sourceBillId]); `toFirestore` menulisnya hanya bila terisi.
+  final String? sourceSplitId;
+
   TransactionEntity toEntity() => TransactionEntity(
     id: id,
     amount: amount,
@@ -47,6 +52,7 @@ class TransactionModel {
     updatedAt: updatedAt,
     goalId: goalId,
     sourceBillId: sourceBillId,
+    sourceSplitId: sourceSplitId,
   );
 
   static TransactionModel fromEntity(TransactionEntity e) => TransactionModel(
@@ -62,6 +68,7 @@ class TransactionModel {
     updatedAt: e.updatedAt,
     goalId: e.goalId,
     sourceBillId: e.sourceBillId,
+    sourceSplitId: e.sourceSplitId,
   );
 
   static TransactionModel fromDrift(Transaction row) => TransactionModel(
@@ -77,6 +84,7 @@ class TransactionModel {
     updatedAt: row.updatedAt,
     goalId: row.goalId,
     sourceBillId: row.sourceBillId,
+    sourceSplitId: row.sourceSplitId,
   );
 
   TransactionsCompanion toDriftCompanion() => TransactionsCompanion(
@@ -92,6 +100,7 @@ class TransactionModel {
     updatedAt: Value(updatedAt),
     goalId: Value(goalId),
     sourceBillId: Value(sourceBillId),
+    sourceSplitId: Value(sourceSplitId),
   );
 
   static TransactionModel fromFirestore(Map<String, dynamic> data) =>
@@ -107,6 +116,7 @@ class TransactionModel {
         createdAt: DateTime.parse(data['createdAt'] as String),
         updatedAt: DateTime.parse(data['updatedAt'] as String),
         goalId: data['goalId'] as int?,
+        sourceSplitId: data['sourceSplitId'] as String?,
       );
 
   Map<String, dynamic> toFirestore() => {
@@ -121,6 +131,9 @@ class TransactionModel {
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
     'goalId': goalId,
+    // §6.5 — hanya bila non-null (field DIHILANGKAN, bukan null), supaya
+    // dokumen transaksi biasa identik bentuknya dengan sebelum A3.
+    if (sourceSplitId != null) 'sourceSplitId': sourceSplitId,
   };
 
   TransactionModel copyWith({bool? isSynced}) => TransactionModel(
@@ -136,6 +149,7 @@ class TransactionModel {
     updatedAt: updatedAt,
     goalId: goalId,
     sourceBillId: sourceBillId,
+    sourceSplitId: sourceSplitId,
   );
 
   static String _categoryFromString(String s) {

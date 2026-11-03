@@ -15,6 +15,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     required this.date,
     required this.isFixed,
     required this.sourceBillId,
+    required this.sourceSplitId,
     this.selectedGoalId,
   });
 
@@ -37,10 +38,16 @@ final class EditTransactionInProgress extends EditTransactionState {
   /// hilang dari DB, karena updateTransaction menulis companion PENUH.
   final int? sourceBillId;
 
+  /// A3 K3a — link balik ke split asal. Hilang dari state = hilang dari DB,
+  /// karena updateTransaction menulis companion PENUH. Sama seperti
+  /// [sourceBillId], sengaja tak punya parameter di `copyWith`.
+  final String? sourceSplitId;
+
   bool get isValid => amount > 0 && amount <= 100000000;
 
-  /// `isFixed` dan `sourceBillId` sengaja TIDAK punya parameter di sini —
-  /// menyediakannya sama dengan membuka kembali pintu yang C1 tutup.
+  /// `isFixed`, `sourceBillId`, dan `sourceSplitId` sengaja TIDAK punya
+  /// parameter di sini — menyediakannya sama dengan membuka kembali pintu yang
+  /// C1 tutup.
   EditTransactionInProgress copyWith({
     int? amount,
     String? category,
@@ -61,6 +68,7 @@ final class EditTransactionInProgress extends EditTransactionState {
         ? this.selectedGoalId
         : selectedGoalId as int?,
     sourceBillId: sourceBillId,
+    sourceSplitId: sourceSplitId,
   );
 
   @override
@@ -75,6 +83,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     isFixed,
     selectedGoalId,
     sourceBillId,
+    sourceSplitId,
   ];
 }
 

@@ -14,6 +14,7 @@ class TransactionEntity extends Equatable {
     this.note,
     this.goalId,
     this.sourceBillId,
+    this.sourceSplitId,
   });
 
   final String id;
@@ -35,6 +36,12 @@ class TransactionEntity extends Equatable {
   /// Firestore (int lokal tak bermakna lintas-device).
   final int? sourceBillId;
 
+  /// Link balik ke split asal (A3) — UUID cloud stabil, IKUT ke Firestore
+  /// (beda dengan [sourceBillId]). Invarian: `id == 'split_' + sourceSplitId`.
+  /// Sengaja tak punya parameter di `copyWith` — tak ada jalur UI yang boleh
+  /// mengubahnya (pola C1).
+  final String? sourceSplitId;
+
   /// Sengaja HANYA `isFixed` yang bisa diubah — entity domain ini tidak butuh
   /// `copyWith` umum, dan menambah parameter lain membuka jalan mutasi yang
   /// tak ada pemakainya (YAGNI). Satu-satunya pemakai: gerbang invariant M1
@@ -52,6 +59,7 @@ class TransactionEntity extends Equatable {
     updatedAt: updatedAt,
     goalId: goalId,
     sourceBillId: sourceBillId,
+    sourceSplitId: sourceSplitId,
   );
 
   @override
@@ -68,6 +76,7 @@ class TransactionEntity extends Equatable {
     updatedAt,
     goalId,
     sourceBillId,
+    sourceSplitId,
   ];
 }
 

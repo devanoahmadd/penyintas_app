@@ -24,6 +24,7 @@ class EditTransactionBloc
            isFixed: initial.isFixed,
            selectedGoalId: initial.goalId,
            sourceBillId: initial.sourceBillId,
+           sourceSplitId: initial.sourceSplitId,
          ),
        ) {
     on<EditAmountChanged>(_onAmountChanged);
@@ -119,6 +120,7 @@ class EditTransactionBloc
       updatedAt: DateTime.now(),
       goalId: s.type == TransactionType.income ? s.selectedGoalId : null,
       sourceBillId: s.sourceBillId,
+      sourceSplitId: s.sourceSplitId,
     );
 
     final result = await _updateTransaction(entity);
