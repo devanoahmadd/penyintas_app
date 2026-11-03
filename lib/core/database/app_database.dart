@@ -842,6 +842,10 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  /// K4 (§6.4d) — penanda generasi sesi, MEMORI saja (mulai 0 tiap proses;
+  /// tak ada unit kerja yang bertahan melewati restart).
+  int sessionEpoch = 0;
+
   /// Wipe semua data lokal (logout & hapus akun), lalu VACUUM untuk reclaim
   /// disk space.
   ///
@@ -857,6 +861,10 @@ class AppDatabase extends _$AppDatabase {
   /// [allTables], tabel baru ikut terhapus secara bawaan; yang ingin
   /// dipertahankan harus dikecualikan secara sadar di bawah ini.
   Future<void> clearAllLocalData() async {
+    // K4 — SINKRON, sebelum await apa pun: unit kerja yang token-nya
+    // ditangkap sebelum titik ini PASTI ditolak cek di dalam transaksinya,
+    // termasuk di jeda sapuan→signOut saat uid masih akun lama.
+    sessionEpoch++;
     await transaction(() async {
       // Bahasa itu preferensi device (dipilih sebelum login), bukan data akun.
       final keepLang =

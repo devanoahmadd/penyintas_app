@@ -43,3 +43,17 @@ class UnknownFailure extends Failure {
     super.message = 'Ada yang tidak beres. Coba muat ulang sebentar lagi.',
   ]);
 }
+
+/// C9 — aksi tulis tanpa sesi login. UI menampilkan `splitSessionExpired`
+/// dan draft TIDAK dibuang.
+class NotSignedInFailure extends Failure {
+  const NotSignedInFailure([
+    super.message = 'Sesi berakhir. Masuk lagi untuk menyimpan.',
+  ]);
+}
+
+/// K4/C9 — sesi berganti (logout/ganti akun) di tengah unit kerja. DIAM:
+/// pengguna sedang keluar, tak ada SnackBar galat.
+class SessionChangedFailure extends Failure {
+  const SessionChangedFailure([super.message = '']);
+}
