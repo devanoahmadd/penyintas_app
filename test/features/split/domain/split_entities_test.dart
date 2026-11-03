@@ -64,4 +64,32 @@ void main() {
       expect(d.sharers.map((p) => p.id), ['p2']);
     },
   );
+
+  test(
+    'T2.20 · SplitDraft.copyWith: sentinel equalTotal — copyWith() mempertahankan, null mengosongkan, dua sentinel tak saling bocor',
+    () {
+      const d = SplitDraft(
+        mode: SplitMode.equal,
+        participants: [
+          SplitParticipant(id: 'p1', name: '', isMe: true, sharing: true),
+          SplitParticipant(id: 'p2', name: 'Raka', isMe: false, sharing: true),
+        ],
+        payerId: 'p1',
+        equalTotal: 90000,
+        totalOverride: 97440,
+      );
+      // Tanpa argumen → nilai lama bertahan.
+      expect(d.copyWith().equalTotal, 90000);
+      // null EKSPLISIT → dikosongkan (bukan dianggap "tak diubah").
+      expect(d.copyWith(equalTotal: null).equalTotal, isNull);
+      // Nilai baru → menimpa.
+      expect(d.copyWith(equalTotal: 120000).equalTotal, 120000);
+      // Mengosongkan satu sentinel tak menyentuh sentinel lain.
+      expect(d.copyWith(equalTotal: null).totalOverride, 97440);
+      expect(d.copyWith(totalOverride: null).equalTotal, 90000);
+      // Dan tak menyentuh bidang lain.
+      expect(d.copyWith(equalTotal: null).payerId, 'p1');
+      expect(d.copyWith(equalTotal: null).participants, d.participants);
+    },
+  );
 }

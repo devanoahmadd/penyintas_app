@@ -6,7 +6,7 @@ import 'package:penyintas_app/features/split/domain/split_constants.dart';
 
 /// V7 — karakter yang tak pernah sah di teks pengguna (pola UTS #39 /
 /// validasi input OWASP): kontrol C0/C1 (termasuk tab & baris baru),
-/// U+2028/U+2029, pengendali arah (bisa membalik tampilan "Rp …" di teks
+/// U+2028/U+2029, pengendali arah (bisa membalik tampilan nominal di teks
 /// yang dikirim ke grup), lebar-nol tak terlihat, soft hyphen. ZWJ/ZWNJ &
 /// selektor variasi SENGAJA boleh — bagian sah emoji & aksara.
 final _terlarang = RegExp(

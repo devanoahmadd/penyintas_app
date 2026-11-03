@@ -10,6 +10,9 @@ import 'package:penyintas_app/features/split/domain/split_constants.dart';
 // Keluarga (4 emoji + 3 ZWJ) = 7 code point, 11 unit UTF-16, 25 byte UTF-8, SATU grapheme.
 const _keluarga = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
 
+// Satu emoji = 4 byte UTF-8, 2 unit UTF-16, 1 grapheme.
+const _emoji = '\u{1F600}';
+
 bool _tanpaSurrogateYatim(String s) =>
     s.runes.every((r) => r < 0xD800 || r > 0xDFFF);
 
@@ -47,6 +50,78 @@ void main() {
       expect(fitsParticipantName('a' * 30), isTrue);
       expect(fitsParticipantName(_keluarga * 5), isFalse);
     });
+
+    test(
+      'T2.21 · fitsMeName: tepat kSplitMeNameMaxBytes (320) byte lolos, 321 ditolak — byte ≠ panjang string',
+      () {
+        // 12 keluarga (300 byte) + 5 emoji (20 byte) = 320 byte tetapi hanya
+        // 17 grapheme / 142 unit UTF-16: yang menolak 321 HANYA batas byte.
+        final tepat = _keluarga * 12 + _emoji * 5;
+        expect(utf8.encode(tepat).length, kSplitMeNameMaxBytes);
+        expect(tepat.characters.length, 17);
+        expect(tepat.length, lessThan(kSplitMeNameMaxBytes));
+        expect(fitsMeName(tepat), isTrue);
+
+        final lebih = '${tepat}a';
+        expect(utf8.encode(lebih).length, kSplitMeNameMaxBytes + 1);
+        expect(lebih.characters.length, lessThan(kDisplayNameMax));
+        expect(fitsMeName(lebih), isFalse);
+
+        // Huruf ber-aksen (2 byte/grapheme): byte 160 ≠ panjang 80.
+        expect(utf8.encode('\u00E9' * 80).length, 160);
+        expect(fitsMeName('\u00E9' * 80), isTrue);
+      },
+    );
+
+    test(
+      'T2.22 · fitsMeName: tepat kDisplayNameMax (80) grapheme lolos, 81 ditolak',
+      () {
+        expect(fitsMeName('a' * kDisplayNameMax), isTrue);
+        expect(fitsMeName('a' * (kDisplayNameMax + 1)), isFalse);
+        // 81 grapheme ber-aksen: hanya 162 byte, jadi yang menolak = grapheme.
+        expect(fitsMeName('\u00E9' * (kDisplayNameMax + 1)), isFalse);
+        // 80 emoji = 320 byte = batas byte SEKALIGUS batas grapheme.
+        expect(fitsMeName(_emoji * kDisplayNameMax), isTrue);
+        expect(fitsMeName(_emoji * (kDisplayNameMax + 1)), isFalse);
+      },
+    );
+
+    test(
+      'T2.23 · fitsParticipantName: tepat kSplitNameMaxGraphemes (30) grapheme lolos, 31 ditolak — emoji majemuk = 1 grapheme',
+      () {
+        expect(fitsParticipantName('a' * kSplitNameMaxGraphemes), isTrue);
+        expect(
+          fitsParticipantName('a' * (kSplitNameMaxGraphemes + 1)),
+          isFalse,
+        );
+
+        // Keluarga = 1 grapheme tetapi 11 unit UTF-16: 1 + 29 = 30 grapheme
+        // (panjang string 40) harus lolos; 1 + 30 = 31 grapheme ditolak.
+        final tigaPuluh = _keluarga + 'a' * (kSplitNameMaxGraphemes - 1);
+        expect(tigaPuluh.characters.length, kSplitNameMaxGraphemes);
+        expect(tigaPuluh.length, greaterThan(kSplitNameMaxGraphemes));
+        expect(
+          utf8.encode(tigaPuluh).length,
+          lessThanOrEqualTo(kSplitNameMaxBytes),
+        );
+        expect(fitsParticipantName(tigaPuluh), isTrue);
+
+        final tigaPuluhSatu = _keluarga + 'a' * kSplitNameMaxGraphemes;
+        expect(tigaPuluhSatu.characters.length, kSplitNameMaxGraphemes + 1);
+        expect(
+          utf8.encode(tigaPuluhSatu).length,
+          lessThanOrEqualTo(kSplitNameMaxBytes),
+        );
+        expect(fitsParticipantName(tigaPuluhSatu), isFalse);
+
+        // Huruf ber-aksen (2 byte): 30 → 60 byte lolos, 31 → 62 byte ditolak.
+        expect(fitsParticipantName('\u00E9' * kSplitNameMaxGraphemes), isTrue);
+        expect(
+          fitsParticipantName('\u00E9' * (kSplitNameMaxGraphemes + 1)),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('normalizeMeName (P3, C2)', () {
@@ -136,6 +211,43 @@ void main() {
         expect(normalizeMeName('\u200B\u200B'), isNull);
       },
     );
+
+    // T2.15 hanya mencontohkan sebagian kelas terlarang. Satu test per karakter
+    // sisanya, supaya menghapus SATU karakter dari regex membuat TEPAT test
+    // karakter itu merah.
+    const sisaTerlarang = <(String, String)>[
+      ('\u007F', 'DEL'),
+      ('\u061C', 'Arabic Letter Mark'),
+      ('\u200E', 'LRM'),
+      ('\u200F', 'RLM'),
+      ('\u2029', 'Paragraph Separator'),
+      ('\u2060', 'Word Joiner'),
+      ('\u202A', 'LRE'),
+      ('\u202B', 'RLE'),
+      ('\u202C', 'PDF'),
+      ('\u202D', 'LRO'),
+      ('\u2067', 'RLI'),
+      ('\u2068', 'FSI'),
+      ('\u2069', 'PDI'),
+    ];
+    for (final (c, nama) in sisaTerlarang) {
+      final kode = c.runes.single
+          .toRadixString(16)
+          .toUpperCase()
+          .padLeft(4, '0');
+      test('T2.24 · U+$kode ($nama) ditolak & dibuang', () {
+        final buruk = 'Ra${c}ka';
+        expect(hasForbiddenChars(buruk), isTrue, reason: 'U+$kode');
+        expect(fitsParticipantName(buruk), isFalse, reason: 'U+$kode');
+        expect(fitsItemName(buruk), isFalse, reason: 'U+$kode');
+        expect(fitsTitle(buruk), isFalse, reason: 'U+$kode');
+        expect(fitsMeName(buruk), isFalse, reason: 'U+$kode');
+        expect(stripForbiddenChars(buruk), 'Raka', reason: 'U+$kode');
+        // Di tepi teks juga tertangkap, dan teks bersih tak ikut tertolak.
+        expect(hasForbiddenChars(c), isTrue, reason: 'U+$kode sendirian');
+        expect(hasForbiddenChars('Raka'), isFalse);
+      });
+    }
   });
 
   test(

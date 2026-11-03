@@ -14,7 +14,7 @@ final class SplitSaveOk extends SplitSaveOutcome {
 }
 
 /// E8 — bagianku jadi 0 padahal sudah tercatat. [recordedAmount] = nominal
-/// transaksi tertaut SAAT INI (dialog "Hapus catatan pengeluaran Rp X?").
+/// transaksi tertaut SAAT INI (dialog "Hapus catatan pengeluaran {nominal}?").
 final class SplitSaveNeedsConfirm extends SplitSaveOutcome {
   const SplitSaveNeedsConfirm(this.recordedAmount);
   final int recordedAmount;

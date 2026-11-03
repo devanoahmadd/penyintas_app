@@ -105,10 +105,9 @@ void main() {
 
   group('alasan tunggal (R6)', () {
     test('T4.5 · tooFewPeople', () {
-      expect(
-        _alasan(_rata(10000, orang: const [_aku])),
-        contains(SplitInvalidReason.tooFewPeople),
-      );
+      expect(_alasan(_rata(10000, orang: const [_aku])), [
+        SplitInvalidReason.tooFewPeople,
+      ]);
     });
     test('T4.6 · noSharer', () {
       expect(
@@ -120,10 +119,7 @@ void main() {
             equalTotal: 10000,
           ),
         ),
-        containsAllInOrder([
-          SplitInvalidReason.tooFewPeople,
-          SplitInvalidReason.noSharer,
-        ]),
+        [SplitInvalidReason.tooFewPeople, SplitInvalidReason.noSharer],
       );
     });
     test('T4.7 · duplicateName — sesama teman, case-insensitive + trim', () {
@@ -185,10 +181,11 @@ void main() {
       },
     );
     test('T4.10 · emptyItems', () {
-      expect(
-        _alasan(_warung.copyWith(items: const [])),
-        contains(SplitInvalidReason.emptyItems),
-      );
+      // Tanpa item, subtotal 0 → total 0: kedua alasan menyala bersama.
+      expect(_alasan(_warung.copyWith(items: const [])), [
+        SplitInvalidReason.emptyItems,
+        SplitInvalidReason.totalNotPositive,
+      ]);
     });
     test('T4.11 · unassignedItem — daftar id item tanpa penerima', () {
       final r = SplitCalculator.compute(
@@ -251,7 +248,7 @@ void main() {
               ],
             ),
           ),
-          contains(SplitInvalidReason.itemAmountOutOfRange),
+          [SplitInvalidReason.itemAmountOutOfRange],
           reason: '$amt',
         );
       }
@@ -370,6 +367,21 @@ void main() {
         expect(r.invalidReasons, [
           SplitInvalidReason.discountTooLarge,
           SplitInvalidReason.totalNotPositive,
+        ]);
+      },
+    );
+    test(
+      'T4.42 · M1: Aku menalangi (3 orang, 2 penanggung) — total dibanding jumlah PENANGGUNG, bukan jumlah orang',
+      () {
+        const orang = [_akuTalangi, _raka, _sinta];
+        // 2 ≥ 2 penanggung (padahal 2 < 3 orang) → sah, tiap penanggung Rp 1.
+        expect(_alasan(_rata(2, orang: orang)), isEmpty);
+        final sah = SplitCalculator.compute(_rata(2, orang: orang));
+        expect(sah.shares, {'p2': 1, 'p3': 1});
+        expect(sah.myShare, 0);
+        // 1 < 2 penanggung → totalBelowSharers.
+        expect(_alasan(_rata(1, orang: orang)), [
+          SplitInvalidReason.totalBelowSharers,
         ]);
       },
     );
@@ -551,6 +563,33 @@ void main() {
       expect(n.totalOverride, isNull);
       expect(n.equalTotal, 90000);
     });
+    test(
+      'T4.43 · M2 (S-B4 × P13): override == helper dibuang TANPA mengenolkan bp → compute(normalize(d)) menolak (disengaja)',
+      () {
+        // taxBp 5000 di luar 0..4000; helper = (84.000 + 4.200) × 1,5 = 132.300.
+        final d = _warung.copyWith(taxBp: 5000, totalOverride: 132300);
+        expect(
+          SplitCalculator.hitungBantu(
+            subtotal: 84000,
+            taxBp: 5000,
+            serviceBp: 500,
+            discount: 0,
+          ),
+          132300,
+        );
+        // Mentah: override aktif → helper tak dinilai → sah.
+        final mentah = SplitCalculator.compute(d);
+        expect(mentah.invalidReasons, isEmpty);
+        expect(mentah.grandTotal, 132300);
+        // Ternormalisasi: override == helper dibuang, bp TIDAK dinolkan.
+        final n = SplitCalculator.normalize(d);
+        expect(n.totalOverride, isNull);
+        expect(n.taxBp, 5000);
+        // Maka helper dinilai lagi dan draft ditolak — aman untuk uang. Writer
+        // WAJIB menilai dengan compute(normalize(d)), bukan compute(d).
+        expect(_alasan(n), [SplitInvalidReason.taxOutOfRange]);
+      },
+    );
   });
 
   group('V6 — kalkulator total terhadap assignee non-penanggung', () {

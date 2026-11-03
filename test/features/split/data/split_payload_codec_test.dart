@@ -99,6 +99,87 @@ String _alasan(SplitDecodeResult r) => switch (r) {
   _ => 'bukan corrupt: ${r.runtimeType}',
 };
 
+// Keluarga = 1 grapheme, 25 byte UTF-8.
+const _keluarga = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
+
+typedef _Kasus = (
+  SplitPayload,
+  SplitColumns,
+  void Function(Map<String, dynamic>),
+  String,
+);
+typedef _Diterima = (
+  SplitPayload,
+  SplitColumns,
+  void Function(Map<String, dynamic>),
+);
+
+SplitColumns _kolomItemized(int total, int myShare) => SplitColumns(
+  mode: 'itemized',
+  paidByMe: true,
+  total: total,
+  myShare: myShare,
+);
+SplitColumns _kolomEqual(int total, int myShare) =>
+    SplitColumns(mode: 'equal', paidByMe: true, total: total, myShare: myShare);
+
+/// Rata dengan [n] peserta (Aku + n−1 teman, semua menanggung), tiap orang 1.000.
+void _rataN(Map<String, dynamic> m, int n) {
+  m['participants'] = [
+    {'id': 'p1', 'name': '', 'isMe': true, 'sharing': true},
+    for (var i = 2; i <= n; i++)
+      {'id': 'q$i', 'name': 'Q$i', 'isMe': false, 'sharing': true},
+  ];
+  m['equalTotal'] = n * 1000;
+  _res(m)['grandTotal'] = n * 1000;
+  _res(m)['shares'] = {'p1': 1000, for (var i = 2; i <= n; i++) 'q$i': 1000};
+}
+
+/// Per item dengan [n] item @100 untuk p1+p2, tanpa pajak/service.
+void _itemN(Map<String, dynamic> m, int n) {
+  m['items'] = [
+    for (var i = 0; i < n; i++)
+      {
+        'id': 'x$i',
+        'name': 'Item $i',
+        'amount': 100,
+        'assignees': ['p1', 'p2'],
+      },
+  ];
+  m['taxBp'] = 0;
+  m['serviceBp'] = 0;
+  _res(m)['grandTotal'] = 100 * n;
+  _res(m)['shares'] = {'p1': 50 * n, 'p2': 50 * n};
+}
+
+/// Subtotal [akhir] lewat 11 item; override 1e9 menjaga total tetap sah.
+void _subtotalBesar(Map<String, dynamic> m, {required int itemTerakhir}) {
+  m['items'] = [
+    for (var i = 0; i < 9; i++)
+      {
+        'id': 'a$i',
+        'name': 'Besar $i',
+        'amount': 100000000,
+        'assignees': ['p1'],
+      },
+    {
+      'id': 'b0',
+      'name': 'Sisa 0',
+      'amount': 99999999,
+      'assignees': ['p2'],
+    },
+    {
+      'id': 'b1',
+      'name': 'Sisa 1',
+      'amount': itemTerakhir,
+      'assignees': ['p2'],
+    },
+  ];
+  m['totalOverride'] = kSplitGrandTotalMax;
+  _res(m)['grandTotal'] = kSplitGrandTotalMax;
+  _res(m)['shares'] = {'p1': 999999000, 'p2': 1000};
+}
+
 void main() {
   group('round-trip', () {
     test('T5.1 · Per item (dengan result) utuh', () {
@@ -628,5 +709,468 @@ void main() {
       );
       expect(_alasan(r), 'share negatif');
     });
+  });
+
+  // ── Batch penutup minor F2 ──
+  // Tiap kasus MELANGGAR SATU cabang dan meng-ASSERT alasan yang tepat: bila cek
+  // yang dituju dinetralkan, alasan berubah (atau payload lolos) → merah, walau
+  // cek lain masih menolak payload yang sama. Nomor = urutan registrasi.
+  group('cabang penolakan yang belum dikunci (batch penutup minor F2)', () {
+    var nomor = 60;
+
+    test('T5.${nomor++} · raw bukan map → alasan "payload bukan map"', () {
+      expect(
+        _alasan(SplitPayloadCodec.decode('teks', columns: _kolomPerItem)),
+        'payload bukan map',
+      );
+      expect(
+        _alasan(SplitPayloadCodec.decode(null, columns: _kolomPerItem)),
+        'payload bukan map',
+      );
+    });
+
+    final kasus = <String, _Kasus>{
+      // ── pembaca bertipe ketat ──
+      'currency bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['currency'] = 5,
+        'currency',
+      ),
+      'kolom mode asing': (
+        _perItem,
+        const SplitColumns(
+          mode: 'foo',
+          paidByMe: true,
+          total: 34965,
+          myShare: 29138,
+        ),
+        (_) {},
+        'kolom mode',
+      ),
+      'participants bukan list': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['participants'] = 'x',
+        'participants bukan list',
+      ),
+      'satu peserta bukan map': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['participants'] = ['x', 'y'],
+        'participant bukan map',
+      ),
+      'participant.id bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _p(m, 1)['id'] = 5,
+        'participant.id bukan string',
+      ),
+      'participant.name bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _p(m, 1)['name'] = 5,
+        'participant.name bukan string',
+      ),
+      'participant.isMe bukan bool': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _p(m, 1)['isMe'] = 'ya',
+        'participant.isMe bukan bool',
+      ),
+      'participant.sharing bukan bool': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _p(m, 1)['sharing'] = 1,
+        'participant.sharing bukan bool',
+      ),
+      'payerId bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['payerId'] = 5,
+        'payerId bukan string',
+      ),
+      'items bukan list': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['items'] = 'x',
+        'items bukan list',
+      ),
+      'satu item bukan map': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['items'] = ['x'],
+        'item bukan map',
+      ),
+      'item.id bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['id'] = 5,
+        'item.id bukan string',
+      ),
+      'item.name bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['name'] = 5,
+        'item.name bukan string',
+      ),
+      'item.amount bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['amount'] = '25000',
+        'item.amount bukan int',
+      ),
+      'item.assignees bukan list': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['assignees'] = 'p1',
+        'item.assignees bukan list',
+      ),
+      'satu assignee bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['assignees'] = [5],
+        'assignee bukan string',
+      ),
+      'kunci equalTotal hilang': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m.remove('equalTotal'),
+        'equalTotal hilang',
+      ),
+      'equalTotal bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['equalTotal'] = 'x',
+        'equalTotal bukan int',
+      ),
+      'taxBp bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['taxBp'] = '1100',
+        'taxBp bukan int',
+      ),
+      'serviceBp bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['serviceBp'] = '500',
+        'serviceBp bukan int',
+      ),
+      'discount bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['discount'] = '0',
+        'discount bukan int',
+      ),
+      'kunci totalOverride hilang (alasan)': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m.remove('totalOverride'),
+        'totalOverride hilang',
+      ),
+      'totalOverride bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['totalOverride'] = 'x',
+        'totalOverride bukan int',
+      ),
+      'result bukan map': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['result'] = 'x',
+        'result bukan map',
+      ),
+      'shares bukan map': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['shares'] = 'x',
+        'shares bukan map',
+      ),
+      'nilai share bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['shares'] = {'p1': '29138', 'p2': 5827},
+        'share bukan int',
+      ),
+      'kunci shares bukan string (TypeError)': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['shares'] = <Object?, Object?>{1: 29138, 2: 5827},
+        'tipe',
+      ),
+      'cv bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['cv'] = '1',
+        'cv bukan int',
+      ),
+      'grandTotal bukan int': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['grandTotal'] = '34965',
+        'grandTotal bukan int',
+      ),
+      'kunci meName hilang': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m).remove('meName'),
+        'meName hilang',
+      ),
+      'meName bukan string': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['meName'] = 5,
+        'meName bukan string',
+      ),
+
+      // ── jumlah & identitas ──
+      'peserta 1 (hanya Aku)': (
+        _rata,
+        _kolomEqual(100000, 100000),
+        (m) {
+          m['participants'] = [(m['participants'] as List).first];
+          _res(m)['shares'] = {'p1': 100000};
+        },
+        'jumlah peserta',
+      ),
+      'peserta 21 (data lain konsisten)': (
+        _rata,
+        _kolomEqual(21000, 1000),
+        (m) => _rataN(m, 21),
+        'jumlah peserta',
+      ),
+      'item 101 (data lain konsisten)': (
+        _perItem,
+        _kolomItemized(10100, 5050),
+        (m) => _itemN(m, 101),
+        'jumlah item',
+      ),
+      'id peserta kosong': (
+        _rata,
+        _kolomRata,
+        (m) {
+          _p(m, 2)['id'] = '';
+          _res(m)['shares'] = {'p1': 33334, 'p2': 33333, '': 33333};
+        },
+        'id peserta',
+      ),
+      'id item kosong': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 1)['id'] = '',
+        'id item',
+      ),
+      'id item ganda': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 1)['id'] = 'i1',
+        'id item',
+      ),
+      'assignees ganda (toSet().length)': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['assignees'] = ['p1', 'p1'],
+        'assignees',
+      ),
+      'nama item berspasi ganda (tak bersih)': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['name'] = 'Nasi  goreng',
+        'nama item',
+      ),
+
+      // ── nominal ──
+      'nominal item 100.000.001': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['amount'] = kSplitItemAmountMax + 1,
+        'nominal item',
+      ),
+      'subtotal 1.000.000.001': (
+        _perItem,
+        _kolomItemized(kSplitGrandTotalMax, 999999000),
+        (m) => _subtotalBesar(m, itemTerakhir: 2),
+        'subtotal',
+      ),
+      'diskon = subtotal + service (tanpa override)': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['discount'] = 31500,
+        'diskon',
+      ),
+      'override 0': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['totalOverride'] = 0,
+        'override',
+      ),
+      'override 1.000.000.001': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['totalOverride'] = kSplitGrandTotalMax + 1,
+        'override',
+      ),
+      'override 1 (< penanggung): ditolak L3, bukan "override"': (
+        _perItem,
+        _kolomItemized(1, 1),
+        (m) {
+          m['totalOverride'] = 1;
+          _res(m)['grandTotal'] = 1;
+          _res(m)['shares'] = {'p1': 1, 'p2': 0};
+        },
+        'total < penanggung',
+      ),
+      'cv 0': (_perItem, _kolomPerItem, (m) => _res(m)['cv'] = 0, 'cv'),
+      'grandTotal 0 (Rata)': (
+        _rata,
+        _kolomEqual(0, 0),
+        (m) {
+          m['equalTotal'] = 0;
+          _res(m)['grandTotal'] = 0;
+          _res(m)['shares'] = {'p1': 0, 'p2': 0, 'p3': 0};
+        },
+        'grandTotal',
+      ),
+      'grandTotal 1.000.000.001 (Rata)': (
+        _rata,
+        _kolomEqual(kSplitGrandTotalMax + 1, 500000001),
+        (m) {
+          m['equalTotal'] = kSplitGrandTotalMax + 1;
+          _res(m)['grandTotal'] = kSplitGrandTotalMax + 1;
+          _res(m)['shares'] = {'p1': 500000001, 'p2': 500000000, 'p3': 0};
+        },
+        'grandTotal',
+      ),
+
+      // ── meName (HANYA cabang yang ada; normalisasi codec diparkir) ──
+      'meName hanya spasi': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['meName'] = '  ',
+        'meName',
+      ),
+      'meName berisi pengendali arah U+202E': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['meName'] = 'Dev\u202Eano',
+        'meName',
+      ),
+      'meName 14 grapheme tapi 326 byte': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _res(m)['meName'] = 'a${_keluarga * 13}',
+        'meName',
+      ),
+
+      // ── mode ↔ bentuk (L4) & Rata berisi helper (S-B3): tiap sub-cabang ──
+      'Rata tanpa equalTotal': (
+        _rata,
+        _kolomRata,
+        (m) => m['equalTotal'] = null,
+        'mode ↔ bentuk',
+      ),
+      'Rata berisi item (alasan)': (
+        _rata,
+        _kolomRata,
+        (m) => m['items'] = [
+          {
+            'id': 'i1',
+            'name': 'x',
+            'amount': 100000,
+            'assignees': ['p1', 'p2', 'p3'],
+          },
+        ],
+        'mode ↔ bentuk',
+      ),
+      'Per item berisi equalTotal': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['equalTotal'] = 5,
+        'mode ↔ bentuk',
+      ),
+      'Per item tanpa item': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['items'] = <Object?>[],
+        'mode ↔ bentuk',
+      ),
+      'Rata berisi taxBp (alasan)': (
+        _rata,
+        _kolomRata,
+        (m) => m['taxBp'] = 1100,
+        'Rata berisi helper',
+      ),
+      'Rata berisi serviceBp': (
+        _rata,
+        _kolomRata,
+        (m) => m['serviceBp'] = 500,
+        'Rata berisi helper',
+      ),
+      'Rata berisi diskon': (
+        _rata,
+        _kolomRata,
+        (m) => m['discount'] = 1000,
+        'Rata berisi helper',
+      ),
+      'Rata berisi totalOverride': (
+        _rata,
+        _kolomRata,
+        (m) => m['totalOverride'] = 100000,
+        'Rata berisi helper',
+      ),
+    };
+    for (final e in kasus.entries) {
+      final id = 'T5.${nomor++}';
+      test('$id · ${e.key} → "${e.value.$4}"', () {
+        final (p, c, mut, alasan) = e.value;
+        expect(_alasan(_decodeMut(p, c, mut)), alasan, reason: e.key);
+      });
+    }
+
+    // ── sisi "tepat di batas" diterima: mengunci > vs >= pada tiap cek ──
+    final diterima = <String, _Diterima>{
+      'peserta tepat 20': (
+        _rata,
+        _kolomEqual(20000, 1000),
+        (m) => _rataN(m, 20),
+      ),
+      'item tepat 100': (
+        _perItem,
+        _kolomItemized(10000, 5000),
+        (m) => _itemN(m, 100),
+      ),
+      'nominal item tepat 100.000.000': (
+        _perItem,
+        _kolomPerItem,
+        (m) => _it(m, 0)['amount'] = kSplitItemAmountMax,
+      ),
+      'subtotal tepat 1.000.000.000': (
+        _perItem,
+        _kolomItemized(kSplitGrandTotalMax, 999999000),
+        (m) => _subtotalBesar(m, itemTerakhir: 1),
+      ),
+      'diskon satu di bawah subtotal + service (tanpa override)': (
+        _perItem,
+        _kolomPerItem,
+        (m) => m['discount'] = 31499,
+      ),
+      'override tepat 1.000.000.000': (
+        _perItem,
+        _kolomItemized(kSplitGrandTotalMax, 500000000),
+        (m) {
+          m['totalOverride'] = kSplitGrandTotalMax;
+          _res(m)['grandTotal'] = kSplitGrandTotalMax;
+          _res(m)['shares'] = {'p1': 500000000, 'p2': 500000000};
+        },
+      ),
+    };
+    for (final e in diterima.entries) {
+      final id = 'T5.${nomor++}';
+      test('$id · ${e.key} → diterima', () {
+        final (p, c, mut) = e.value;
+        final r = _decodeMut(p, c, mut);
+        expect(r, isA<SplitDecodeOk>(), reason: '${e.key}: ${_alasan(r)}');
+      });
+    }
   });
 }

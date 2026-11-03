@@ -182,6 +182,12 @@ abstract final class SplitCalculator {
       totalOverride: override,
       // P13 — rules mewajibkan 0..4000 SELALU; helper yang diabaikan karena
       // override aktif tak boleh membuat dokumen ditolak rules selamanya.
+      // Override yang == helper dibuang (jadi null) TANPA mengenolkan bp di
+      // luar rentang: tanpa override, bp itu kembali dinilai `compute`
+      // (taxOutOfRange/serviceOutOfRange), jadi draft yang tadinya sah karena
+      // override kini ditolak — aman untuk uang (T4.43). Karena itu pemanggil
+      // (writer/sheet) WAJIB menilai validitas dengan
+      // `compute(normalize(draft))`, bukan `compute(draft)`.
       taxBp: override != null && diLuar(d.taxBp) ? 0 : d.taxBp,
       serviceBp: override != null && diLuar(d.serviceBp) ? 0 : d.serviceBp,
     );
