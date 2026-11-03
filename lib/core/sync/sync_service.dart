@@ -76,9 +76,22 @@ class SyncService {
   /// ini, berhasil maupun gagal. Bila putaran lain sedang berjalan, satu
   /// putaran susulan dijadwalkan dan Future ini selesai setelahnya — tulisan
   /// yang diantrekan di tengah putaran tak menunggu pemicu berikutnya.
-  /// Tanpa jaringan = selesai segera. Tak pernah melempar.
+  /// Tanpa jaringan = selesai segera. Tak pernah melempar: galat saat memeriksa
+  /// konektivitas (mis. `checkConnectivity()` melempar) diperlakukan sebagai
+  /// offline — selesai segera, galat dicatat lewat `_recordError`.
+  ///
+  /// Pengecualian jaminan putaran susulan: bila `_prosesSekali` melempar galat
+  /// DB, putaran berakhir saat itu juga walau `_susulan` menyala. Galat tetap
+  /// dicatat dan peminta tetap selesai (tak melempar), tetapi TANPA jaminan
+  /// ada putaran yang dimulai sesudah permintaannya — item yang masuk di
+  /// tengah putaran itu menunggu pemicu berikutnya.
   Future<void> requestFlush() async {
-    if (!await _networkInfo.isConnected) return;
+    try {
+      if (!await _networkInfo.isConnected) return;
+    } catch (e, s) {
+      _recordError(e, s);
+      return;
+    }
     await _jadwalkan();
   }
 

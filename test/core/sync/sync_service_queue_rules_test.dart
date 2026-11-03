@@ -110,17 +110,45 @@ void main() {
     });
 
     test(
+      'T8.24 · galat saat memeriksa konektivitas → dianggap offline: selesai '
+      'tanpa melempar, dicatat SEKALI, tanpa dispatch, item tetap',
+      () async {
+        // NetworkInfoImpl.checkConnectivity() bisa melempar (di luar try-nya).
+        when(() => net.isConnected).thenAnswer(
+          (_) => Future<bool>.error(Exception('checkConnectivity gagal')),
+        );
+        var dipanggil = 0;
+        await antre('a', 'users/u1/goals/a');
+        await expectLater(
+          svc((_, _) async => dipanggil++).requestFlush(),
+          completes,
+        );
+        expect(dipanggil, 0);
+        expect(dicatat.map((e) => e.toString()), [
+          'Exception: checkConnectivity gagal',
+        ]);
+        expect(await sisa(), hasLength(1));
+      },
+    );
+
+    test(
       'T8.5 · P2: requestFlush saat putaran berjalan → putaran susulan mengirim item yang masuk di tengah',
       () async {
         final gerbang = Completer<void>();
+        final mulaiA = Completer<void>();
         final terkirim = <String>[];
         final s = svc((item, _) async {
-          if (item.itemId == 'A') await gerbang.future;
+          if (item.itemId == 'A') {
+            if (!mulaiA.isCompleted) mulaiA.complete();
+            await gerbang.future;
+          }
           terkirim.add(item.itemId);
         });
         await antre('A', 'users/u1/goals/A');
         final pertama = s.requestFlush();
-        await pumpEventQueue(); // putaran 1 sudah memuat [A] dan tertahan di gerbang
+        // Sinkron lewat Completer, bukan pumpEventQueue: dispatch A baru
+        // dimulai SESUDAH putaran 1 memuat [A], jadi B pasti masuk di tengah.
+        await mulaiA.future;
         await antre('B', 'users/u1/goals/B');
         final kedua = s.requestFlush();
         gerbang.complete();
@@ -271,6 +299,38 @@ void main() {
         await antre('a', 'users/u1/goals/a');
         await svc((_, _) async {}).requestFlush();
         expect((await tx('a')).isSynced, isFalse);
+      },
+    );
+
+    test(
+      'T8.25 · update ber-path sama yang masuk SELAMA dispatch create → isSynced '
+      'TETAP false & update tersisa; putaran berikut mengirimnya lalu menandai',
+      () async {
+        const path = 'users/u1/transactions/split_a';
+        final percobaan = <String>[];
+        var disisipkan = false;
+        await sisipTx('split_a');
+        await antre('split_a', path);
+        final s = svc((item, _) async {
+          percobaan.add('${item.operation.name}:${item.itemId}');
+          if (disisipkan) return;
+          disisipkan = true;
+          // Masuk SELAMA create terkirim: tak ada di daftar `items` putaran ini,
+          // hanya terlihat lewat pembacaan DB di _setelahTerkirim.
+          await antre('split_a', path, op: SyncOperation.update);
+        });
+
+        await s.requestFlush();
+        expect(percobaan, ['create:split_a']);
+        expect((await tx('split_a')).isSynced, isFalse);
+        expect((await sisa()).map((e) => e.operation), [SyncOperation.update]);
+
+        await s.requestFlush();
+        expect(percobaan, ['create:split_a', 'update:split_a']);
+        final r = await tx('split_a');
+        expect(r.isSynced, isTrue);
+        expect(r.syncedAt, isNotNull);
+        expect(await sisa(), isEmpty);
       },
     );
   });
