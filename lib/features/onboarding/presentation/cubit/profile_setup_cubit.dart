@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/constants/profile_constants.dart';
 import 'package:penyintas_app/core/utils/timezone_resolver.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
@@ -42,11 +43,18 @@ class ProfileSetupCubit extends Cubit<ProfileSetupState> {
   }
 
   void setLanguage(String v) => emit(state.copyWith(language: v));
-  // B-4 trust-boundary: clamp ≤80 menyamai rules (A7 M2). Tanpa ini, nama overlong
-  // lolos ke local (user lihat "berhasil") tapi mirror DITOLAK permission-denied
-  // SELAMANYA (+ memicu assert di remote-ds saat debug). Samakan batas di sumbernya.
-  void setName(String v) =>
-      emit(state.copyWith(displayName: v.length > 80 ? v.substring(0, 80) : v));
+  // B-4 trust-boundary: clamp ≤ [kDisplayNameMax] menyamai rules (A7 M2). Tanpa ini,
+  // nama overlong lolos ke local (user lihat "berhasil") tapi mirror DITOLAK
+  // permission-denied SELAMANYA (+ memicu assert di remote-ds saat debug). Samakan
+  // batas di sumbernya. Pakai `length`/`substring` (bukan `characters`) agar seragam
+  // dengan ProfileEditCubit: rules menghitung `size()`.
+  void setName(String v) => emit(
+    state.copyWith(
+      displayName: v.length > kDisplayNameMax
+          ? v.substring(0, kDisplayNameMax)
+          : v,
+    ),
+  );
   void setStatus(String v) => emit(state.copyWith(status: v));
   void goToLocation() => emit(state.copyWith(subStep: 1));
   void backToIdentity() => emit(state.copyWith(subStep: 0));

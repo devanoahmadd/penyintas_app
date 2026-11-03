@@ -3,6 +3,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/constants/profile_constants.dart';
 import 'package:penyintas_app/features/onboarding/presentation/cubit/profile_setup_cubit.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
@@ -61,10 +62,27 @@ void main() {
     expect(c.state.isPerantau, true);
   });
 
-  test('setName: clamp ≤80 menyamai rules (B-4: cegah silent mirror-fail)', () {
-    final c = build()..setName('x' * 200);
-    expect(c.state.displayName!.length, 80);
-  });
+  test(
+    'setName: clamp ≤ kDisplayNameMax menyamai rules (B-4: cegah silent mirror-fail)',
+    () {
+      final c = build()..setName('x' * 200);
+      expect(c.state.displayName!.length, kDisplayNameMax);
+      expect(c.state.displayName, 'x' * kDisplayNameMax);
+    },
+  );
+
+  test(
+    'setName: tepat kDisplayNameMax karakter TIDAK terpotong; +1 terpotong (batas)',
+    () {
+      final tepat = 'x' * kDisplayNameMax;
+      final c = build()..setName(tepat);
+      expect(c.state.displayName, tepat);
+      expect(c.state.displayName!.length, kDisplayNameMax);
+
+      c.setName('${tepat}y');
+      expect(c.state.displayName, tepat);
+    },
+  );
 
   test('toggle OFF → home=current (invariant A10)', () {
     final c = build()..setCurrentCountry('RU');

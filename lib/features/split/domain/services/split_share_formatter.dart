@@ -115,8 +115,14 @@ abstract final class SplitShareFormatter {
     final h = split.header;
     final d = split.payload.draft;
     final r = split.payload.result;
-    String nama(SplitParticipant p) =>
-        clean(p.isMe ? (r.meName ?? s.me) : p.name);
+    String nama(SplitParticipant p) {
+      if (!p.isMe) return clean(p.name);
+      // meName yang hanya berisi karakter format WA ("*_*") kosong sesudah
+      // clean(): jatuh ke s.me, jangan sampai baris orang tanpa nama.
+      final aku = clean(r.meName ?? s.me);
+      return aku.trim().isEmpty ? s.me : aku;
+    }
+
     final pembayar = d.participants.firstWhere((p) => p.id == d.payerId);
     final urut = [
       for (final p in d.participants)
@@ -133,10 +139,9 @@ abstract final class SplitShareFormatter {
     // V18 — judul kosong → "Patungan"/"Split", BUKAN judul default bertanggal:
     // tanggal sudah ada di baris yang sama. Riwayat/detail tetap memakai
     // splitDisplayTitle (S-D3).
-    final judulPengguna = h.title.trim();
-    final judul = clean(
-      judulPengguna.isEmpty ? s.untitledTitle : judulPengguna,
-    );
+    // Kosong dinilai SESUDAH clean(): judul "***" atau "~ _" juga jatuh ke default.
+    final judulBersih = clean(h.title.trim()).trim();
+    final judul = judulBersih.isEmpty ? s.untitledTitle : judulBersih;
     final tanggal = dateLine(h.dayKey, s.localeTag);
 
     if (d.mode == SplitMode.itemized) {

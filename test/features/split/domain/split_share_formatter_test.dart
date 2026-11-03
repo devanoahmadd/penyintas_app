@@ -730,4 +730,153 @@ Termasuk pajak dan biaya lain sesuai struk, dibagi sesuai pesanan.''');
       expect(SplitShareFormatter.clean('Raka > Sinta'), 'Raka > Sinta');
     },
   );
+
+  test(
+    'T6.31 · D1: judul yang KOSONG SESUDAH clean() ("***", "~ _", ">") → "Patungan"/"Split", bukan baris " · tanggal"',
+    () {
+      for (final judul in ['***', '~ _', '`', '>', '> >', ' * _ ']) {
+        final r = _rataRec(
+          const [_aku, _raka],
+          const {'p1': 10000, 'p2': 10000},
+          20000,
+          title: judul,
+        );
+        expect(
+          SplitShareFormatter.content(split: r, s: _s('id')).title,
+          'Patungan',
+          reason: 'judul "$judul" (ID)',
+        );
+        expect(
+          SplitShareFormatter.content(split: r, s: _s('en')).title,
+          'Split',
+          reason: 'judul "$judul" (EN)',
+        );
+        expect(
+          SplitShareFormatter.format(split: r, s: _s('id')).split('\n').first,
+          'Patungan · Kamis, 24 Sep 2026',
+          reason: 'judul "$judul" (ID)',
+        );
+        expect(
+          SplitShareFormatter.format(split: r, s: _s('en')).split('\n').first,
+          'Split · Thursday, Sep 24, 2026',
+          reason: 'judul "$judul" (EN)',
+        );
+      }
+    },
+  );
+
+  test(
+    'T6.32 · D1: judul yang masih berisi teks sesudah clean() tidak diganti (tak regresi T6.16)',
+    () {
+      final r = _rataRec(
+        const [_aku, _raka],
+        const {'p1': 10000, 'p2': 10000},
+        20000,
+        title: '  *Galon*  ',
+      );
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('id')).split('\n').first,
+        'Galon · Kamis, 24 Sep 2026',
+      );
+    },
+  );
+
+  test(
+    'T6.33 · D1: meName yang kosong sesudah clean() ("*_*", " * ") → nama Aku memakai s.me ("Aku"/"Me")',
+    () {
+      for (final meName in ['*_*', ' * ', '>']) {
+        final r = _rec(
+          draft: const SplitDraft(
+            mode: SplitMode.equal,
+            participants: [_aku, _raka],
+            payerId: 'p1',
+            equalTotal: 20000,
+          ),
+          shares: const {'p1': 10000, 'p2': 10000},
+          grandTotal: 20000,
+          meName: meName,
+        );
+        expect(
+          SplitShareFormatter.format(split: r, s: _s('id')).split('\n').last,
+          'Raka, Aku (yang bayar)',
+          reason: 'meName "$meName" (ID)',
+        );
+        expect(
+          SplitShareFormatter.format(split: r, s: _s('en')).split('\n').last,
+          'Raka, Me (paid)',
+          reason: 'meName "$meName" (EN)',
+        );
+      }
+    },
+  );
+
+  test(
+    'T6.34 · D1: nama Aku pembayar-talangi yang kosong sesudah clean() → baris "Dibayar dulu oleh" memakai s.me',
+    () {
+      final r = _rec(
+        draft: const SplitDraft(
+          mode: SplitMode.equal,
+          participants: [_akuTalangi, _raka, _sinta],
+          payerId: 'p1',
+          equalTotal: 20000,
+        ),
+        shares: const {'p2': 10000, 'p3': 10000},
+        grandTotal: 20000,
+        meName: '*_*',
+      );
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('id')).split('\n').last,
+        'Dibayar dulu oleh Aku.',
+      );
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('en')).split('\n').last,
+        'Paid upfront by Me.',
+      );
+    },
+  );
+
+  test(
+    'T6.35 · D2: urutan baris Per item — total, baris biaya, LALU "Dibayar dulu oleh" (pembayar tak menanggung + PPN)',
+    () {
+      // 20.000 + 15.000 = 35.000; PPN 11% = 3.850; total 38.850 (22.200 + 16.650).
+      final r = _rec(
+        draft: const SplitDraft(
+          mode: SplitMode.itemized,
+          participants: [_akuTalangi, _raka, _sinta],
+          payerId: 'p1',
+          items: [
+            SplitItem(id: 'i1', name: 'ayam', amount: 20000, assignees: ['p2']),
+            SplitItem(id: 'i2', name: 'soto', amount: 15000, assignees: ['p3']),
+          ],
+          taxBp: 1100,
+        ),
+        shares: const {'p2': 22200, 'p3': 16650},
+        grandTotal: 38850,
+      );
+      expect(SplitShareFormatter.format(split: r, s: _s('id')), '''
+Patungan · Kamis, 24 Sep 2026
+
+Raka: Rp 22.200
+ayam
+
+Sinta: Rp 16.650
+soto
+
+Total Rp 38.850
+Termasuk PPN 11%, dibagi sesuai pesanan.
+Dibayar dulu oleh Devano.''');
+      expect(SplitShareFormatter.format(split: r, s: _s('en')), '''
+Split · Thursday, Sep 24, 2026
+
+Raka: Rp 22.200
+ayam
+
+Sinta: Rp 16.650
+soto
+
+Total Rp 38.850
+Includes tax 11%, split by order.
+Paid upfront by Devano.''');
+    },
+  );
 }
