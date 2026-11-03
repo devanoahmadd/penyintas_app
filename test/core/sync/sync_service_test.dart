@@ -124,54 +124,58 @@ void main() {
       expect(remaining.length, 1);
     });
 
-    test('beberapa item diproses sesuai urutan createdAt', () async {
-      final dispatched = <String>[];
-      Future<void> orderedDispatch(
-        SyncQueueData item,
-        FirebaseFirestore _,
-      ) async {
-        dispatched.add(item.itemId);
-      }
+    test(
+      'T8.16 · K2b: item diproses sesuai urutan id (urutan sisip), BUKAN createdAt '
+      '— jam device yang dimundurkan tak boleh membuat item baru terkirim duluan',
+      () async {
+        final dispatched = <String>[];
+        Future<void> orderedDispatch(
+          SyncQueueData item,
+          FirebaseFirestore _,
+        ) async {
+          dispatched.add(item.itemId);
+        }
 
-      final t1 = DateTime.now().subtract(const Duration(minutes: 1));
-      final t2 = DateTime.now();
-      await db
-          .into(db.syncQueue)
-          .insert(
-            SyncQueueCompanion.insert(
-              itemId: 'second',
-              collectionPath: 'p/second',
-              data: '{}',
-              operation: SyncOperation.create,
-              createdAt: t2,
-            ),
-          );
-      await db
-          .into(db.syncQueue)
-          .insert(
-            SyncQueueCompanion.insert(
-              itemId: 'first',
-              collectionPath: 'p/first',
-              data: '{}',
-              operation: SyncOperation.create,
-              createdAt: t1,
-            ),
-          );
+        final t1 = DateTime.now().subtract(const Duration(minutes: 1));
+        final t2 = DateTime.now();
+        await db
+            .into(db.syncQueue)
+            .insert(
+              SyncQueueCompanion.insert(
+                itemId: 'second',
+                collectionPath: 'p/second',
+                data: '{}',
+                operation: SyncOperation.create,
+                createdAt: t2,
+              ),
+            );
+        await db
+            .into(db.syncQueue)
+            .insert(
+              SyncQueueCompanion.insert(
+                itemId: 'first',
+                collectionPath: 'p/first',
+                data: '{}',
+                operation: SyncOperation.create,
+                createdAt: t1,
+              ),
+            );
 
-      when(() => mockNetwork.isConnected).thenAnswer((_) async => true);
+        when(() => mockNetwork.isConnected).thenAnswer((_) async => true);
 
-      final service = SyncService(
-        db: db,
-        networkInfo: mockNetwork,
-        auth: mockAuth,
-        firestore: mockFirestore,
-        dispatchFn: orderedDispatch,
-      )..start();
-      await Future.delayed(const Duration(milliseconds: 50));
-      service.dispose();
+        final service = SyncService(
+          db: db,
+          networkInfo: mockNetwork,
+          auth: mockAuth,
+          firestore: mockFirestore,
+          dispatchFn: orderedDispatch,
+        )..start();
+        await Future.delayed(const Duration(milliseconds: 50));
+        service.dispose();
 
-      expect(dispatched, ['first', 'second']);
-    });
+        expect(dispatched, ['second', 'first']);
+      },
+    );
 
     test(
       'item malformed (ArgumentError) di-purge langsung, item valid tetap diproses',

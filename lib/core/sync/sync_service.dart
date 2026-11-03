@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/sync/sync_dispatcher.dart';
+import 'package:penyintas_app/core/sync/sync_paths.dart';
 
 class SyncService {
   SyncService({
@@ -16,33 +17,53 @@ class SyncService {
     required FirebaseFirestore firestore,
     // Injectable untuk testing — default ke SyncDispatcher.dispatch
     Future<void> Function(SyncQueueData, FirebaseFirestore)? dispatchFn,
+    // P16 — injectable untuk menghitung pencatatan (K2c); default Crashlytics.
+    void Function(Object error, StackTrace stack)? recordError,
+    // V16 — batas waktu per dispatch; test memendekkannya.
+    Duration dispatchTimeout = const Duration(seconds: 30),
   }) : _db = db,
        _networkInfo = networkInfo,
        _auth = auth,
        _firestore = firestore,
-       _dispatchFn = dispatchFn ?? SyncDispatcher.dispatch;
+       _dispatchFn = dispatchFn ?? SyncDispatcher.dispatch,
+       _recordError = recordError ?? _keCrashlytics,
+       _dispatchTimeout = dispatchTimeout;
 
   final AppDatabase _db;
   final NetworkInfo _networkInfo;
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
   final Future<void> Function(SyncQueueData, FirebaseFirestore) _dispatchFn;
+  final void Function(Object, StackTrace) _recordError;
+  final Duration _dispatchTimeout;
 
   StreamSubscription<bool>? _connectivitySub;
   StreamSubscription<User?>? _authSub;
-  bool _processing = false;
+
+  /// Putaran yang sedang berjalan (null = diam).
+  Future<void>? _putaran;
+
+  /// P2 — ada permintaan yang datang SAAT putaran berjalan.
+  bool _susulan = false;
+
+  /// K2c — id item yang galat transiennya sudah dicatat sesi ini.
+  final _sudahDicatat = <int>{};
+
+  static void _keCrashlytics(Object e, StackTrace s) {
+    try {
+      FirebaseCrashlytics.instance.recordError(e, s);
+    } catch (_) {}
+  }
 
   void start() {
     _networkInfo.isConnected.then((online) {
-      if (online) _processQueue();
+      if (online) _jadwalkan();
     });
-
     _connectivitySub = _networkInfo.onConnectivityChanged.listen((online) {
-      if (online) _processQueue();
+      if (online) _jadwalkan();
     });
-
     _authSub = _auth.authStateChanges().listen((user) {
-      if (user != null) _processQueue();
+      if (user != null) _jadwalkan();
     });
   }
 
@@ -51,63 +72,139 @@ class SyncService {
     _authSub?.cancel();
   }
 
-  Future<void> _processQueue() async {
-    if (_processing) return;
-    _processing = true;
+  /// R5 + P2 — selesai setelah SATU putaran yang dimulai SESUDAH permintaan
+  /// ini, berhasil maupun gagal. Bila putaran lain sedang berjalan, satu
+  /// putaran susulan dijadwalkan dan Future ini selesai setelahnya — tulisan
+  /// yang diantrekan di tengah putaran tak menunggu pemicu berikutnya.
+  /// Tanpa jaringan = selesai segera. Tak pernah melempar.
+  Future<void> requestFlush() async {
+    if (!await _networkInfo.isConnected) return;
+    await _jadwalkan();
+  }
+
+  /// §6.4f — dialog logout: masih ada perubahan (fitur APA PUN) yang belum naik?
+  Future<bool> hasPendingItems() async =>
+      (await (_db.select(_db.syncQueue)..limit(1)).get()).isNotEmpty;
+
+  Future<void> _jadwalkan() {
+    final berjalan = _putaran;
+    if (berjalan != null) {
+      _susulan = true;
+      return berjalan;
+    }
+    return _putaran = _jalankan();
+  }
+
+  Future<void> _jalankan() async {
     try {
-      final uid = _auth.currentUser?.uid;
-      if (uid == null) return;
-
-      // #28: hapus item yang lebih dari 7 hari — tidak bisa dispatch, log sebagai abandoned
-      final cutoff = DateTime.now().subtract(const Duration(days: 7));
-      final expired = await (_db.select(
-        _db.syncQueue,
-      )..where((t) => t.createdAt.isSmallerThanValue(cutoff))).get();
-      for (final item in expired) {
-        try {
-          FirebaseCrashlytics.instance.recordError(
-            Exception('SyncQueue item abandoned after 7 days: ${item.itemId}'),
-            StackTrace.current,
-          );
-        } catch (_) {}
-        await (_db.delete(
-          _db.syncQueue,
-        )..where((t) => t.id.equals(item.id))).go();
-      }
-
-      final items = await (_db.select(
-        _db.syncQueue,
-      )..orderBy([(t) => OrderingTerm(expression: t.createdAt)])).get();
-
-      for (final item in items) {
-        try {
-          await _dispatchFn(item, _firestore);
-          await (_db.delete(
-            _db.syncQueue,
-          )..where((t) => t.id.equals(item.id))).go();
-        } on ArgumentError catch (e, stack) {
-          // #252: item malformed tidak akan pernah bisa dikirim — purge
-          // langsung + log sekali, jangan retry sampai TTL 7 hari.
-          try {
-            FirebaseCrashlytics.instance.recordError(
-              Exception(
-                'SyncQueue item malformed, dibuang: ${item.itemId} — ${e.message}',
-              ),
-              stack,
-            );
-          } catch (_) {}
-          await (_db.delete(
-            _db.syncQueue,
-          )..where((t) => t.id.equals(item.id))).go();
-        } catch (e, stack) {
-          try {
-            FirebaseCrashlytics.instance.recordError(e, stack);
-          } catch (_) {}
-          // Item tetap di queue — retry saat koneksi berikutnya
-        }
-      }
+      do {
+        _susulan = false;
+        await _prosesSekali();
+      } while (_susulan);
+    } catch (e, s) {
+      _recordError(e, s);
     } finally {
-      _processing = false;
+      _putaran = null;
     }
   }
+
+  Future<void> _prosesSekali() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+
+    // #28 + K2c: buang item > 7 hari — KECUALI path split. Pengguna offline
+    // lebih dari seminggu tak boleh kehilangan delete split (hidup lagi
+    // lewat restore).
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    final kedaluwarsa = await (_db.select(
+      _db.syncQueue,
+    )..where((t) => t.createdAt.isSmallerThanValue(cutoff))).get();
+    for (final item in kedaluwarsa) {
+      if (isSplitSyncPath(item.collectionPath)) continue;
+      _recordError(
+        Exception('SyncQueue item abandoned after 7 days: ${item.itemId}'),
+        StackTrace.current,
+      );
+      await _hapus(item.id);
+    }
+
+    // K2b — urut id autoincrement, BUKAN createdAt: jam device bisa
+    // dimundurkan sehingga item baru terkirim duluan.
+    final items = await (_db.select(
+      _db.syncQueue,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+
+    // K2a — path yang gagal di putaran ini menahan item berikutnya dengan
+    // path SAMA (create gagal + delete berhasil = dokumen zombie); path lain
+    // tetap jalan. Tak ada item yang terkirim lebih awal dari sebelumnya.
+    final tertahan = <String>{};
+    for (final item in items) {
+      if (tertahan.contains(item.collectionPath)) continue;
+      try {
+        // V16 — Firestore (persistensi aktif) menahan set() sampai server
+        // mengakui; jaringan "tersambung" yang membuang paket membuatnya
+        // menggantung selamanya dan menahan antrean SEMUA fitur. Timeout =
+        // transien (cabang catch umum): path ini tertahan, path lain jalan.
+        await _dispatchFn(item, _firestore).timeout(_dispatchTimeout);
+        await _setelahTerkirim(item);
+      } on ArgumentError catch (e, stack) {
+        // #252: item malformed tidak akan pernah bisa dikirim — purge
+        // langsung + log sekali, jangan retry sampai TTL 7 hari.
+        _recordError(
+          Exception(
+            'SyncQueue item malformed, dibuang: ${item.itemId} — ${e.message}',
+          ),
+          stack,
+        );
+        await _hapus(item.id);
+      } catch (e, stack) {
+        if (e is FirebaseException &&
+            e.code == 'invalid-argument' &&
+            isSplitSyncPath(item.collectionPath)) {
+          // K2c Rev 11 — SATU-SATUNYA galat permanen path split. Klien sah tak
+          // bisa memicunya (batas byte C2), jadi ini bug — buang + catat.
+          _recordError(
+            Exception(
+              'SyncQueue item split ditolak permanen (invalid-argument), dibuang: ${item.itemId}',
+            ),
+            stack,
+          );
+          await _hapus(item.id);
+        } else {
+          // Transien, ATAU `permission-denied` — App Check yang gagal memakai
+          // kode yang sama dengan penolakan rules, jadi BUKAN permanen (E32).
+          tertahan.add(item.collectionPath);
+          if (_sudahDicatat.add(item.id)) _recordError(e, stack);
+        }
+      }
+    }
+  }
+
+  /// P1 — hapus item + tandai transaksi tersinkron dalam SATU transaksi
+  /// Drift. Hanya bila tak ada lagi item ber-path sama (perubahan susulan
+  /// yang belum naik tak boleh tertutupi).
+  Future<void> _setelahTerkirim(SyncQueueData item) =>
+      _db.transaction(() async {
+        await _hapus(item.id);
+        if (item.operation == SyncOperation.delete) return;
+        final txId = transactionIdFromSyncPath(item.collectionPath);
+        if (txId == null) return;
+        final masihAda =
+            await (_db.select(_db.syncQueue)
+                  ..where((t) => t.collectionPath.equals(item.collectionPath))
+                  ..limit(1))
+                .get();
+        if (masihAda.isNotEmpty) return;
+        await (_db.update(
+          _db.transactions,
+        )..where((t) => t.txId.equals(txId))).write(
+          TransactionsCompanion(
+            isSynced: const Value(true),
+            syncedAt: Value(DateTime.now()),
+          ),
+        );
+      });
+
+  Future<void> _hapus(int id) =>
+      (_db.delete(_db.syncQueue)..where((t) => t.id.equals(id))).go();
 }

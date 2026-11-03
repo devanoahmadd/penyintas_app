@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/sync/firestore_op.dart';
+import 'package:penyintas_app/core/sync/sync_paths.dart';
 
 /// Pure function — tidak bergantung pada Firestore instance.
 /// Testable tanpa mock Firestore.
@@ -42,7 +43,13 @@ class SyncDispatcher {
 
     switch (op) {
       case SetOp(:final data, :final merge):
-        await docRef.set(data, merge ? SetOptions(merge: true) : null);
+        // V5 — watermark restore split = timestamp SERVER (kebal jam device
+        // penulis). Sentinel tak bisa lewat JSON antrean, jadi disisipkan di
+        // sini; toFirestoreOp tetap murni. Rules: serverUpdatedAt == request.time.
+        final isi = isSplitDocPath(op.path)
+            ? {...data, 'serverUpdatedAt': FieldValue.serverTimestamp()}
+            : data;
+        await docRef.set(isi, merge ? SetOptions(merge: true) : null);
       case DeleteOp():
         await docRef.delete();
     }
