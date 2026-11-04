@@ -119,6 +119,7 @@ void main() {
     String splitId = 's1',
     int amount = 1,
     String category = 'transport',
+    String type = 'expense',
   }) => db
       .into(db.transactions)
       .insert(
@@ -126,7 +127,7 @@ void main() {
           txId: 'split_$splitId',
           amount: amount,
           category: category,
-          type: 'expense',
+          type: type,
           date: DateTime(2026, 9, 24),
           createdAt: DateTime(2026, 9, 24),
           updatedAt: DateTime(2026, 9, 24),
@@ -138,6 +139,19 @@ void main() {
       (db.update(db.splits)..where((t) => t.id.equals(id))).write(
         SplitsCompanion(payloadState: Value(state)),
       );
+
+  Future<SplitLedgerWriter> tercatat() async {
+    final w = penulis();
+    await w.commitSave(_req(_rata(90000)));
+    await w.recordMyShare(splitId: 's1', category: 'food');
+    await kosongkanAntrean();
+    await pumpEventQueue();
+    flush = 0;
+    return w;
+  }
+
+  DeletedSplitSnapshot ambil(Either<Failure, DeletedSplitSnapshot> r) =>
+      r.getOrElse(() => throw StateError('gagal'));
 
   group('recordMyShare (N4, S-A1)', () {
     test(
@@ -416,19 +430,6 @@ void main() {
   });
 
   group('delete & undo (S-D7, E17, E29)', () {
-    Future<SplitLedgerWriter> tercatat() async {
-      final w = penulis();
-      await w.commitSave(_req(_rata(90000)));
-      await w.recordMyShare(splitId: 's1', category: 'food');
-      await kosongkanAntrean();
-      await pumpEventQueue();
-      flush = 0;
-      return w;
-    }
-
-    DeletedSplitSnapshot ambil(Either<Failure, DeletedSplitSnapshot> r) =>
-        r.getOrElse(() => throw StateError('gagal'));
-
     test(
       'T11.9 · hapus split saja → transaksi tetap (jadi dangling, E11); antre delete split; flush sekali',
       () async {
@@ -655,6 +656,32 @@ void main() {
     );
 
     test(
+      'T11.47 · delete: galat di dalam transaksi SESUDAH add ke himpunan (tx bertipe rusak) → Left(CacheFailure), rollback total, id TIDAK tertinggal di deletedThisSession',
+      () async {
+        final w = penulis();
+        await w.commitSave(_req(_rata(90000)));
+        await sisipTxManual(type: 'bogus', category: 'food');
+        await kosongkanAntrean();
+        await pumpEventQueue();
+        flush = 0;
+        final splitSebelum = await splitRow('s1');
+        final txSebelum = await txRow('s1');
+        // `TransactionModel.fromDrift` melempar (tipe 'bogus') saat snapshot
+        // dibangun — SESUDAH `_himpunanTerhapus.add`, di dalam transaksi.
+        expect(
+          await w.delete(splitId: 's1', alsoDeleteTx: true),
+          const Left<Failure, DeletedSplitSnapshot>(CacheFailure()),
+        );
+        await pumpEventQueue();
+        expect(await splitRow('s1'), splitSebelum);
+        expect(await txRow('s1'), txSebelum);
+        expect(await antrean(), isEmpty);
+        expect(w.wasDeletedThisSession('s1'), isFalse);
+        expect(flush, 0);
+      },
+    );
+
+    test(
       'T11.29 · alsoDeleteTx true tetapi transaksi belum dicatat → snapshot.transaction null, hanya satu delete antre',
       () async {
         final w = penulis();
@@ -768,6 +795,34 @@ void main() {
     );
 
     test(
+      'T11.46 · K4: undo — uid berganti DI SELA pemeriksaan awal & transaksi (epoch TETAP) → SessionChangedFailure, rollback total (pembatalan delete tertunda ikut batal)',
+      () async {
+        final w0 = await tercatat();
+        final snap = ambil(await w0.delete(splitId: 's1', alsoDeleteTx: true));
+        final sebelum = await antrean(); // dua delete tertunda
+        expect(sebelum, hasLength(2));
+        await pumpEventQueue();
+        flush = 0; // flush milik delete tak boleh dihitung sebagai flush undo
+        final w = penulis(
+          hooks: SplitLedgerDebugHooks(
+            beforeTransaction: () async {
+              beralihKeAkunLain();
+            },
+          ),
+        );
+        expect(
+          await w.undoDelete(snap),
+          const Left<Failure, Unit>(SessionChangedFailure()),
+        );
+        await pumpEventQueue();
+        expect(await splitRow('s1'), isNull);
+        expect(await txRow('s1'), isNull);
+        expect(await antrean(), sebelum);
+        expect(flush, 0);
+      },
+    );
+
+    test(
       'T11.35 · tap ganda Urungkan → Right, tetap SATU split & SATU transaksi',
       () async {
         final w = await tercatat();
@@ -862,6 +917,92 @@ void main() {
     );
   });
 
+  // K4 (§6.4d) — `ensureCurrent` harus pernyataan TERAKHIR di dalam
+  // transaksi. Hook `beforeTransaction` hanya bisa mengganti sesi SEBELUM
+  // transaksi (guard di posisi mana pun lolos mengujinya), jadi sesi diganti
+  // lewat `QueryInterceptor` Drift: epoch dinaikkan tepat SESUDAH insert
+  // `sync_queue` terakhir milik unit kerja — sesudah semua tulisan, sebelum
+  // commit. Guard yang digeser ke awal/tengah transaksi lolos, lalu commit
+  // menyimpan tulisan milik sesi yang sudah berganti.
+  group('K4 · sesi berganti tepat sebelum commit (QueryInterceptor Drift)', () {
+    late _SesiBerubahSetelahAntre sisip;
+
+    setUp(() async {
+      await db.close();
+      sisip = _SesiBerubahSetelahAntre();
+      db = AppDatabase(NativeDatabase.memory().interceptWith(sisip));
+    });
+
+    test(
+      'T11.43 · recordMyShare: sesi berganti sesudah tulisan terakhir, sebelum commit → SessionChangedFailure, rollback total',
+      () async {
+        final w = penulis();
+        await w.commitSave(_req(_rata(90000)));
+        await kosongkanAntrean();
+        await pumpEventQueue();
+        flush = 0;
+        final splitSebelum = await splitRow('s1');
+        sisip.pasang(sesudahInsertKe: 1, aksi: () => db.sessionEpoch++);
+        expect(
+          await w.recordMyShare(splitId: 's1', category: 'food'),
+          const Left<Failure, RecordShareOutcome>(SessionChangedFailure()),
+        );
+        await pumpEventQueue();
+        expect(sisip.terpicu, isTrue);
+        expect(await splitRow('s1'), splitSebelum);
+        expect(await txRow('s1'), isNull);
+        expect(await antrean(), isEmpty);
+        expect(flush, 0);
+      },
+    );
+
+    test(
+      'T11.44 · delete: sesi berganti sesudah tulisan terakhir, sebelum commit → SessionChangedFailure, rollback total',
+      () async {
+        final w = await tercatat();
+        final splitSebelum = await splitRow('s1');
+        final txSebelum = await txRow('s1');
+        // alsoDeleteTx: dua insert antrean (split, lalu tx) — pemicu di yang kedua.
+        sisip.pasang(sesudahInsertKe: 2, aksi: () => db.sessionEpoch++);
+        expect(
+          await w.delete(splitId: 's1', alsoDeleteTx: true),
+          const Left<Failure, DeletedSplitSnapshot>(SessionChangedFailure()),
+        );
+        await pumpEventQueue();
+        expect(sisip.terpicu, isTrue);
+        expect(await splitRow('s1'), splitSebelum);
+        expect(await txRow('s1'), txSebelum);
+        expect(await antrean(), isEmpty);
+        expect(w.wasDeletedThisSession('s1'), isFalse);
+        expect(flush, 0);
+      },
+    );
+
+    test(
+      'T11.45 · undoDelete: sesi berganti sesudah tulisan terakhir, sebelum commit → SessionChangedFailure, rollback total (delete tertunda tetap ada)',
+      () async {
+        final w = await tercatat();
+        final snap = ambil(await w.delete(splitId: 's1', alsoDeleteTx: true));
+        final antreanSebelum = await antrean(); // dua delete tertunda
+        expect(antreanSebelum, hasLength(2));
+        await pumpEventQueue();
+        flush = 0;
+        // Dua insert antrean `create` (split, lalu tx) — pemicu di yang kedua.
+        sisip.pasang(sesudahInsertKe: 2, aksi: () => db.sessionEpoch++);
+        expect(
+          await w.undoDelete(snap),
+          const Left<Failure, Unit>(SessionChangedFailure()),
+        );
+        await pumpEventQueue();
+        expect(sisip.terpicu, isTrue);
+        expect(await splitRow('s1'), isNull);
+        expect(await txRow('s1'), isNull);
+        expect(await antrean(), antreanSebelum);
+        expect(flush, 0);
+      },
+    );
+  });
+
   group('SplitModel ↔ SplitRowData (snapshot Urungkan)', () {
     // Nilai SENGAJA berbeda satu sama lain (total ≠ myShare, createdAt ≠
     // updatedAt, id ≠ title, dst.) agar tukar-silang antar kolom terdeteksi.
@@ -900,4 +1041,43 @@ void main() {
       expect(SplitModel.fromRowData(data), model);
     });
   });
+}
+
+/// Menjalankan [aksi] tepat SESUDAH insert ke `sync_queue` ke-[sesudahInsertKe]
+/// (1-based, dihitung sejak [pasang]) — yaitu sesudah tulisan terakhir sebuah
+/// unit kerja writer dan sebelum commit. Insert itu SUDAH benar-benar
+/// dijalankan di dalam transaksi; bila transaksi lalu di-rollback, baris
+/// antreannya ikut hilang.
+class _SesiBerubahSetelahAntre extends QueryInterceptor {
+  int _sesudahInsertKe = 0;
+  void Function()? _aksi;
+  int _hitung = 0;
+
+  /// True bila [aksi] sudah berjalan — mencegah test lolos diam-diam bila
+  /// pemicunya tak pernah tercapai.
+  bool terpicu = false;
+
+  void pasang({required int sesudahInsertKe, required void Function() aksi}) {
+    _sesudahInsertKe = sesudahInsertKe;
+    _aksi = aksi;
+    _hitung = 0;
+    terpicu = false;
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final hasil = await executor.runInsert(statement, args);
+    if (_aksi != null && statement.contains('sync_queue')) {
+      _hitung++;
+      if (_hitung == _sesudahInsertKe) {
+        terpicu = true;
+        _aksi!();
+      }
+    }
+    return hasil;
+  }
 }
