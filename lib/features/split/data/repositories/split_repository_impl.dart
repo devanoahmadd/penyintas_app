@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:dartz/dartz.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/features/split/data/datasources/split_local_datasource.dart';
 import 'package:penyintas_app/features/split/data/datasources/split_remote_datasource.dart';
+import 'package:penyintas_app/features/split/data/models/split_model.dart';
 import 'package:penyintas_app/features/split/data/models/split_payload_codec.dart';
 import 'package:penyintas_app/features/split/data/repositories/split_ledger_writer.dart';
 import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
@@ -30,22 +33,28 @@ class SplitRepositoryImpl implements SplitRepository {
     required SplitLedgerWriter writer,
     required NetworkInfo network,
     required SessionGuard session,
+    void Function(Object error, StackTrace stack)? recordError,
   }) : _local = local,
        _remote = remote,
        _writer = writer,
        _network = network,
-       _session = session;
+       _session = session,
+       _recordError = recordError ?? _log;
 
   final SplitLocalDatasource _local;
-  // Sementara: tiga field di bawah dipakai restore di Task 14, yang
-  // menghapus ignore ini.
-  // ignore: unused_field
   final SplitRemoteDatasource _remote;
   final SplitLedgerWriter _writer;
-  // ignore: unused_field
   final NetworkInfo _network;
-  // ignore: unused_field
   final SessionGuard _session;
+
+  /// Jalur restore saja. Seam test (pola `SyncService.recordError`, P16):
+  /// produksi = Crashlytics; cara mengunci §7.2/K5e "TANPA isi payload/nama".
+  final void Function(Object, StackTrace) _recordError;
+
+  /// Rules §7.1: `sourceSplitId.size() <= 64`. Split ber-id lebih panjang yang
+  /// lolos restore lalu dicatat akan jadi item antrean `permission-denied`
+  /// tanpa TTL dan macet.
+  static const _kPanjangIdMaks = 64;
 
   static void _log(Object e, StackTrace s) {
     try {
@@ -177,5 +186,192 @@ class SplitRepositoryImpl implements SplitRepository {
       _log(e, s);
       return const Left(CacheFailure());
     }
+  }
+
+  Future<Either<Failure, int>>? _restoreBerjalan;
+  SessionToken? _tokenBerjalan;
+
+  /// §6.5 langkah 1 — satu restore pada satu waktu PER SESI (lapis kedua di
+  /// samping memo `BootstrapCoordinator.ensure()`). `timeout` koordinator tak
+  /// membatalkan kerja, jadi run akun lama bisa masih hidup saat akun baru
+  /// login; menumpanginya berarti akun baru tak pernah di-restore sampai cold
+  /// start berikutnya, karena `ensure()` sudah di-memo. Run lama tak berbahaya:
+  /// ia sendiri ditolak `ensureCurrent` di transaksi halaman berikutnya.
+  @override
+  Future<Either<Failure, int>> syncSplitsFromRemote() {
+    final SessionToken? token;
+    try {
+      token = _session.capture();
+    } catch (e, s) {
+      // Lemparan sinkron akan memutus literal daftar `Future.wait` koordinator.
+      _recordError(_tanpaIsi(e), s);
+      return Future.value(const Left(ServerFailure()));
+    }
+    if (token == null) return Future.value(const Right(0));
+    final berjalan = _restoreBerjalan;
+    if (berjalan != null && _tokenBerjalan == token) return berjalan;
+    late final Future<Either<Failure, int>> run;
+    run = _restore(token).whenComplete(() {
+      // Run lama yang selesai belakangan tak boleh mengosongkan slot run baru.
+      if (identical(_restoreBerjalan, run)) _restoreBerjalan = null;
+    });
+    _tokenBerjalan = token;
+    return _restoreBerjalan = run;
+  }
+
+  /// §7.2 — `SqliteException.toString()` memuat `parameters:` pernyataan yang
+  /// gagal, yaitu judul & payload berisi nama teman, dan Crashlytics memakai
+  /// `toString()` sebagai alasan. `FirebaseException` tetap utuh (kodenya
+  /// diperlukan untuk diagnosa, mis. `permission-denied`).
+  static Object _tanpaIsi(Object e) => e is FirebaseException
+      ? e
+      : StateError('restore split gagal: ${e.runtimeType}');
+
+  Future<Either<Failure, int>> _restore(SessionToken token) async {
+    try {
+      if (!await _network.isConnected) return const Right(0);
+      final mark = await _local.readRestoreMark();
+      // V5 — tarik penuh hanya sekali per (instalasi, akun); selanjutnya
+      // bertahap: biaya baca & data seluler sebanding perubahan, bukan riwayat.
+      return Right(
+        mark == null
+            ? await _tarikPenuh(token)
+            : await _tarikBertahap(token, mark),
+      );
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
+    } catch (e, s) {
+      _recordError(_tanpaIsi(e), s);
+      return const Left(ServerFailure());
+    }
+  }
+
+  /// K5e — dokumen yang tak bisa jadi model (null ATAU melempar) = null.
+  /// `fromFirestore` melempar untuk payload NaN/Infinity, tipe Firestore tak
+  /// terduga, dan waktu di luar rentang `DateTime`; tanpa pembungkus ini satu
+  /// dokumen rusak menggagalkan halamannya dan restore macet di titik yang
+  /// sama setiap kali jalan. Pesan pengecualian TIDAK dicatat (bisa memuat
+  /// nilai mentah dokumen): hanya id + tipe galat.
+  SplitModel? _keModel(SplitRemoteDoc doc) {
+    if (doc.id.length > _kPanjangIdMaks) {
+      // Id-nya sendiri tak dicatat: panjangnya tak wajar, isinya tak dikenal.
+      _recordError(
+        StateError(
+          'restore split: id lebih dari $_kPanjangIdMaks karakter, dilewati '
+          '(panjang ${doc.id.length})',
+        ),
+        StackTrace.current,
+      );
+      return null;
+    }
+    try {
+      final model = SplitModel.fromFirestore(doc.id, doc.data);
+      if (model == null) {
+        // K5e/V20 — TANPA isi payload/nama (§7.2): hanya id.
+        _recordError(
+          StateError('restore split: kolom bertipe salah, dilewati: ${doc.id}'),
+          StackTrace.current,
+        );
+      }
+      return model;
+    } catch (e, s) {
+      _recordError(
+        StateError(
+          'restore split: dokumen melempar ${e.runtimeType}, dilewati: '
+          '${doc.id}',
+        ),
+        s,
+      );
+      return null;
+    }
+  }
+
+  /// K5c — satu transaksi Drift per halaman: putus di tengah = halaman yang
+  /// sudah masuk tetap, sisanya diambil run berikut. [markBaru] (bila ada)
+  /// ditulis di transaksi YANG SAMA dengan sisipannya (V5).
+  Future<int> _sisipHalaman(
+    SessionToken token,
+    List<SplitRemoteDoc> halaman, {
+    int? markBaru,
+  }) => _local.inTransaction(() async {
+    var n = 0;
+    for (final doc in halaman) {
+      final model = _keModel(doc);
+      if (model == null) continue;
+      // 4b — operasi tertunda APA PUN untuk dokumen ini (terutama delete).
+      if (await _local.hasPendingSyncFor(
+        'users/${token.uid}/splits/${doc.id}',
+      )) {
+        continue;
+      }
+      // 4c — dihapus di sesi ini lalu antreannya sudah terkirim.
+      if (_writer.wasDeletedThisSession(doc.id)) continue;
+      // 4d — yang sudah ada lokal TAK PERNAH ditimpa.
+      if (await _local.insertIfAbsent(model)) n++;
+    }
+    if (markBaru != null) await _local.writeRestoreMark(markBaru);
+    // 4a — DI DALAM transaksi, terakhir sebelum commit (K4).
+    _session.ensureCurrent(token);
+    return n;
+  });
+
+  static int? _maks(int? awal, Iterable<SplitRemoteDoc> docs) {
+    var m = awal;
+    for (final d in docs) {
+      final t = d.serverUpdatedAtMs;
+      if (t != null && (m == null || t > m)) m = t;
+    }
+    return m;
+  }
+
+  /// V5 — mark kosong: urut documentId (K5c). Mark ditulis HANYA di transaksi
+  /// halaman TERAKHIR: urutan id tak urut waktu, jadi mark di tengah jalan bisa
+  /// melewatkan dokumen lama yang belum dipindai.
+  ///
+  /// Nilainya = maks `serverUpdatedAt` HALAMAN PERTAMA, bukan seluruh halaman.
+  /// Dokumen yang ditulis perangkat lain sesudah halaman pertama terbaca
+  /// ber-ts lebih besar darinya, jadi tetap terambil `>= mark` walau id-nya di
+  /// belakang kursor; maks seluruh halaman bisa melompatinya. Halaman pertama
+  /// tanpa ts → null (tarik penuh lagi), JANGAN jatuh ke maks halaman
+  /// berikutnya: celahnya terbuka lagi.
+  Future<int> _tarikPenuh(SessionToken token) async {
+    var tersisip = 0;
+    String? kursor;
+    int? markTuntas;
+    while (true) {
+      final halaman = await _remote.fetchPage(token.uid, startAfterId: kursor);
+      if (kursor == null) markTuntas = _maks(null, halaman);
+      final terakhir = halaman.length < kSplitRestorePageSize;
+      tersisip += await _sisipHalaman(
+        token,
+        halaman,
+        markBaru: terakhir ? markTuntas : null,
+      );
+      if (terakhir) break;
+      kursor = halaman.last.id;
+    }
+    return tersisip;
+  }
+
+  /// V5 — mark ada: hanya `serverUpdatedAt >= mark`, urut waktu → mark boleh
+  /// maju PER HALAMAN. Kursor = dokumen terakhir (Timestamp persis): WAJIB
+  /// `halaman.last` yang membawa `snapshot`, bukan salinan buatan tangan.
+  Future<int> _tarikBertahap(SessionToken token, int mark) async {
+    var tersisip = 0;
+    SplitRemoteDoc? kursor;
+    var m = mark;
+    while (true) {
+      final halaman = await _remote.fetchChangedSince(
+        token.uid,
+        sinceMs: mark,
+        after: kursor,
+      );
+      if (halaman.isEmpty) break;
+      m = _maks(m, halaman)!;
+      tersisip += await _sisipHalaman(token, halaman, markBaru: m);
+      if (halaman.length < kSplitRestorePageSize) break;
+      kursor = halaman.last;
+    }
+    return tersisip;
   }
 }

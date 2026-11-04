@@ -1,7 +1,10 @@
 // test/core/routing/bootstrap_coordinator_test.dart
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
@@ -15,6 +18,7 @@ import 'package:penyintas_app/features/goal/domain/repositories/goal_repository.
 import 'package:penyintas_app/features/onboarding/data/datasources/onboarding_local_datasource.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
+import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
 import 'package:penyintas_app/features/streak/domain/repositories/streak_repository.dart';
 
 class _MockSyncUserSettings extends Mock implements SyncUserSettingsUseCase {}
@@ -39,6 +43,8 @@ class _MockStreakRepo extends Mock implements StreakRepository {}
 
 class _MockChallengeRepo extends Mock implements ChallengeRepository {}
 
+class _MockSplitRepo extends Mock implements SplitRepository {}
+
 void main() {
   late _MockSyncUserSettings syncUserSettings;
   late _MockBudgetRepo budgetRepo;
@@ -50,6 +56,7 @@ void main() {
   late _MockBillReminderSettingsDs billReminderSettingsDs;
   late _MockStreakRepo streakRepo;
   late _MockChallengeRepo challengeRepo;
+  late _MockSplitRepo splitRepo;
   late int onCompleteCalls;
 
   setUpAll(() {
@@ -68,6 +75,7 @@ void main() {
     billReminderSettingsDs = _MockBillReminderSettingsDs();
     streakRepo = _MockStreakRepo();
     challengeRepo = _MockChallengeRepo();
+    splitRepo = _MockSplitRepo();
     onCompleteCalls = 0;
     when(
       () => syncUserSettings(any()),
@@ -110,6 +118,12 @@ void main() {
     when(
       () => challengeRepo.pushPendingChallenges(),
     ).thenAnswer((_) async => const Right(null));
+    when(
+      () => splitRepo.syncSplitsFromRemote(),
+    ).thenAnswer((_) async => const Right(0));
+    when(
+      () => splitRepo.reevaluatePayloadStates(),
+    ).thenAnswer((_) async => const Right(0));
   });
 
   BootstrapCoordinator build({Duration? stepTimeout}) => BootstrapCoordinator(
@@ -123,6 +137,7 @@ void main() {
     billReminderSettings: billReminderSettingsDs,
     streakRepository: streakRepo,
     challengeRepository: challengeRepo,
+    splitRepository: splitRepo,
     onComplete: () => onCompleteCalls++,
     stepTimeout: stepTimeout ?? const Duration(seconds: 3),
   );
@@ -290,5 +305,86 @@ void main() {
     await c.ensure();
 
     expect(dorongSelesai, isTrue);
+  });
+
+  test(
+    'T14.15 · ensure() menarik split & mengevaluasi ulang payloadState',
+    () async {
+      await build().ensure();
+      verify(() => splitRepo.syncSplitsFromRemote()).called(1);
+      verify(() => splitRepo.reevaluatePayloadStates()).called(1);
+    },
+  );
+
+  test(
+    'T14.16 · restore melewati _stepTimeout: ensure() selesai, restore lanjut di latar belakang',
+    () async {
+      final selesai = Completer<Either<Failure, int>>();
+      var rampung = false;
+      when(
+        () => splitRepo.syncSplitsFromRemote(),
+      ).thenAnswer((_) => selesai.future.whenComplete(() => rampung = true));
+      await build(stepTimeout: const Duration(milliseconds: 10)).ensure();
+      expect(rampung, isFalse);
+      selesai.complete(const Right(3));
+      await pumpEventQueue();
+      expect(rampung, isTrue);
+    },
+  );
+
+  test(
+    'T14.53 · evaluasi ulang payloadState macet: ensure() tetap selesai',
+    () async {
+      when(
+        () => splitRepo.reevaluatePayloadStates(),
+      ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+      final c = build(stepTimeout: const Duration(milliseconds: 10));
+      await c.ensure();
+      expect(c.isDone, isTrue);
+    },
+    timeout: const Timeout(Duration(seconds: 10)),
+  );
+
+  test('T14.54 · paralel: restore & evaluasi ulang mulai walau langkah lain '
+      'di blok yang sama belum selesai', () async {
+    final goal = Completer<Either<Failure, int>>();
+    when(() => goalRepo.syncGoalsFromRemote()).thenAnswer((_) => goal.future);
+    final f = build().ensure();
+    await pumpEventQueue();
+    verify(() => splitRepo.syncSplitsFromRemote()).called(1);
+    verify(() => splitRepo.reevaluatePayloadStates()).called(1);
+    goal.complete(const Right(0));
+    await f;
+  });
+
+  test('T14.55 · non-fatal: restore Left maupun melempar → langkah lain tetap '
+      'jalan, ensure() selesai', () async {
+    when(
+      () => splitRepo.syncSplitsFromRemote(),
+    ).thenAnswer((_) async => const Left(ServerFailure()));
+    final a = build();
+    await a.ensure();
+    expect(a.isDone, isTrue);
+
+    when(
+      () => splitRepo.syncSplitsFromRemote(),
+    ).thenAnswer((_) async => throw StateError('gagal'));
+    final b = build();
+    await b.ensure();
+    expect(b.isDone, isTrue);
+    verify(
+      () => prefsRepo.syncOnLaunch(
+        budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
+      ),
+    ).called(2);
+  });
+
+  test('T14.56 · reset(): sesi berikut menarik split lagi', () async {
+    final c = build();
+    await c.ensure();
+    c.reset();
+    await c.ensure();
+    verify(() => splitRepo.syncSplitsFromRemote()).called(2);
+    verify(() => splitRepo.reevaluatePayloadStates()).called(2);
   });
 }

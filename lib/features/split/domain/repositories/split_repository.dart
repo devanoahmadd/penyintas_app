@@ -44,4 +44,8 @@ abstract class SplitRepository {
 
   /// §6.2 — evaluasi ulang baris `payloadState ≠ ok` (saat app start).
   Future<Either<Failure, int>> reevaluatePayloadStates();
+
+  /// §6.5 — restore insert-if-absent berhalaman. Tanpa flush di depan (K5a),
+  /// tanpa flag "sudah restore" (idempoten). Jumlah baris tersisip.
+  Future<Either<Failure, int>> syncSplitsFromRemote();
 }

@@ -399,6 +399,7 @@ void _initOnboarding() {
       billReminderSettings: sl(),
       streakRepository: sl(),
       challengeRepository: sl(),
+      splitRepository: sl(),
       onComplete: () {
         sl<OnboardingGuard>().resetCache();
         // Riwayat penanda baru saja tiba dari Firestore — lepaskan state

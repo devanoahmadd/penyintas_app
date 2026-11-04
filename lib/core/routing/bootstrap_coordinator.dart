@@ -10,6 +10,7 @@ import 'package:penyintas_app/features/challenge/domain/repositories/challenge_r
 import 'package:penyintas_app/features/goal/domain/repositories/goal_repository.dart';
 import 'package:penyintas_app/features/onboarding/data/datasources/onboarding_local_datasource.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
+import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
 import 'package:penyintas_app/features/streak/domain/repositories/streak_repository.dart';
 
 /// Gerbang bootstrap SATU-TEMBAK per sesi login (Temuan 1, Opsi 1).
@@ -29,6 +30,7 @@ class BootstrapCoordinator {
     required BillReminderSettingsDatasource billReminderSettings,
     required StreakRepository streakRepository,
     required ChallengeRepository challengeRepository,
+    required SplitRepository splitRepository,
     required void Function()
     onComplete, // produksi: () => resetOnboardingCache()
     Duration stepTimeout = const Duration(seconds: 3),
@@ -42,6 +44,7 @@ class BootstrapCoordinator {
        _billReminderSettings = billReminderSettings,
        _streak = streakRepository,
        _challenge = challengeRepository,
+       _splits = splitRepository,
        _onComplete = onComplete,
        _stepTimeout = stepTimeout;
 
@@ -55,6 +58,7 @@ class BootstrapCoordinator {
   final BillReminderSettingsDatasource _billReminderSettings;
   final StreakRepository _streak;
   final ChallengeRepository _challenge;
+  final SplitRepository _splits;
   final void Function() _onComplete;
   final Duration _stepTimeout;
 
@@ -75,6 +79,12 @@ class BootstrapCoordinator {
         _bills.syncBillsFromRemote().timeout(_stepTimeout),
         _streak.syncMarksFromRemote().timeout(_stepTimeout),
         _challenge.syncChallengesFromRemote().timeout(_stepTimeout),
+        // A3 §6.5 — restore split paralel dengan fitur lain (tambahan tunggu
+        // ≈ 0). `timeout` = batas TAMPIL, bukan pembatalan: sisa halaman
+        // lanjut di latar belakang, dijaga SessionGuard (§6.4d).
+        _splits.syncSplitsFromRemote().timeout(_stepTimeout),
+        // §6.2 — hanya baris payloadState ≠ ok (biasanya nol baris).
+        _splits.reevaluatePayloadStates().timeout(_stepTimeout),
       ]);
     } catch (e, s) {
       _recordNonFatal(e, s);
