@@ -868,4 +868,120 @@ void main() {
       },
     );
   });
+
+  // ── R1 review: tak ada fixture di atas yang menaruh baris tetangga di samping
+  // tulisan split, dan urutan K4 baru terkunci di cabang dangling. ───────────
+
+  test(
+    'T12.35 · lingkup update (I1): baris tetangga tak tersentuh di kedua cabang; satu item antrean per edit',
+    () async {
+      await splitAda('s1'); // split_s1 terbuka → terkunci; split_s2 dangling
+      await sisip(_tx('split_s1', sourceSplitId: 's1'));
+      await sisip(_tx('split_s2', sourceSplitId: 's2'));
+      await sisip(_tx('uuid-1'));
+      final s2Awal = await baris('split_s2');
+      final biasaAwal = await baris('uuid-1');
+
+      expect(
+        await repo.updateTransaction(
+          _tx('split_s1', category: 'transport', sourceSplitId: 's1'),
+        ),
+        const Right<Failure, void>(null),
+      );
+      expect((await baris('split_s1'))!.category, 'transport');
+      expect(await baris('split_s2'), s2Awal);
+      expect(await baris('uuid-1'), biasaAwal);
+
+      final s1Terkunci = await baris('split_s1');
+      expect(
+        await repo.updateTransaction(
+          _tx('split_s2', amount: 27000, sourceSplitId: 's2'),
+        ),
+        const Right<Failure, void>(null),
+      );
+      expect((await baris('split_s2'))!.amount, 27000);
+      expect(await baris('split_s1'), s1Terkunci);
+      expect(await baris('uuid-1'), biasaAwal);
+
+      expect((await antrean()).map((q) => (q.operation, q.itemId)), [
+        (SyncOperation.update, 'split_s1'),
+        (SyncOperation.update, 'split_s2'),
+      ]);
+    },
+  );
+
+  test(
+    'T12.36 · lingkup hapus (I1): baris tetangga utuh; hanya path target yang diantre',
+    () async {
+      await sisip(_tx('split_s1', sourceSplitId: 's1'));
+      await sisip(_tx('split_s2', sourceSplitId: 's2'));
+      await sisip(_tx('uuid-1'));
+      final s2Awal = await baris('split_s2');
+      final biasaAwal = await baris('uuid-1');
+      expect(
+        await repo.deleteTransaction('split_s1'),
+        const Right<Failure, void>(null),
+      );
+      expect(await baris('split_s1'), isNull);
+      expect(await baris('split_s2'), s2Awal);
+      expect(await baris('uuid-1'), biasaAwal);
+      expect(
+        (await antrean()).single.collectionPath,
+        'users/u1/transactions/split_s1',
+      );
+    },
+  );
+
+  test(
+    'T12.37 · lingkup baca splits (I1): split LAIN yang terbuka tak mengunci transaksi dangling',
+    () async {
+      await splitAda('lain');
+      await sisip(_tx('split_s1', sourceSplitId: 's1'));
+      expect(
+        await repo.updateTransaction(
+          _tx('split_s1', amount: 27000, sourceSplitId: 's1'),
+        ),
+        const Right<Failure, void>(null),
+      );
+      expect((await baris('split_s1'))!.amount, 27000);
+    },
+  );
+
+  test(
+    'T12.38 · irisan terkunci × K4 (I2): epoch naik SESUDAH antre, sebelum commit → SessionChangedFailure; rollback total',
+    () async {
+      await splitAda('s1');
+      await sisip(_tx('split_s1', sourceSplitId: 's1', isSynced: true));
+      final sebelum = (await baris('split_s1'))!;
+      sesudahAntre.aksi = () => db.sessionEpoch++;
+      expect(
+        await repo.updateTransaction(
+          _tx('split_s1', category: 'transport', sourceSplitId: 's1'),
+        ),
+        const Left<Failure, void>(SessionChangedFailure()),
+      );
+      await pumpEventQueue();
+      expect(sesudahAntre.terpicu, isTrue);
+      expect(await baris('split_s1'), sebelum);
+      expect(await antrean(), isEmpty);
+      expect(flush, 0);
+    },
+  );
+
+  test(
+    'T12.39 · hapus baris yang sudah hilang (M1/M2): Right, satu item delete ber-itemId txId, flush (idempoten)',
+    () async {
+      expect(
+        await repo.deleteTransaction('split_s1'),
+        const Right<Failure, void>(null),
+      );
+      await pumpEventQueue();
+      final q = (await antrean()).single;
+      expect(
+        (q.operation, q.itemId, q.collectionPath),
+        (SyncOperation.delete, 'split_s1', 'users/u1/transactions/split_s1'),
+      );
+      expect(flush, 1);
+    },
+  );
 }
