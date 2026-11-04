@@ -324,7 +324,11 @@ void main() {
       when(
         () => splitRepo.syncSplitsFromRemote(),
       ).thenAnswer((_) => selesai.future.whenComplete(() => rampung = true));
-      await build(stepTimeout: const Duration(milliseconds: 10)).ensure();
+      // Batas waktu: "tambahan tunggu ≈ 0" (K5b). Tanpa ini, restore yang
+      // memakai anggaran lebih panjang dari `_stepTimeout` tetap hijau.
+      await build(
+        stepTimeout: const Duration(milliseconds: 10),
+      ).ensure().timeout(const Duration(seconds: 2));
       expect(rampung, isFalse);
       selesai.complete(const Right(3));
       await pumpEventQueue();
@@ -339,7 +343,7 @@ void main() {
         () => splitRepo.reevaluatePayloadStates(),
       ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
       final c = build(stepTimeout: const Duration(milliseconds: 10));
-      await c.ensure();
+      await c.ensure().timeout(const Duration(seconds: 2));
       expect(c.isDone, isTrue);
     },
     timeout: const Timeout(Duration(seconds: 10)),

@@ -324,9 +324,14 @@ class SplitRepositoryImpl implements SplitRepository {
     return m;
   }
 
-  /// V5 — mark kosong: urut documentId (K5c). Mark ditulis HANYA di transaksi
-  /// halaman TERAKHIR: urutan id tak urut waktu, jadi mark di tengah jalan bisa
-  /// melewatkan dokumen lama yang belum dipindai.
+  /// V5 — mark kosong: urut documentId (K5c). Selesai HANYA pada halaman KOSONG:
+  /// delete yang sedang in-flight bisa membuat halaman berisi kurang dari 100
+  /// walau dokumen masih ada (kompensasi latensi SDK), jadi halaman pendek
+  /// bukan tanda tuntas. Biayanya satu read, sekali per akun.
+  ///
+  /// Mark ditulis HANYA di transaksi halaman kosong itu: urutan id tak urut
+  /// waktu, jadi mark di tengah jalan bisa melewatkan dokumen lama yang belum
+  /// dipindai.
   ///
   /// Nilainya = maks `serverUpdatedAt` HALAMAN PERTAMA, bukan seluruh halaman.
   /// Dokumen yang ditulis perangkat lain sesudah halaman pertama terbaca
@@ -341,7 +346,7 @@ class SplitRepositoryImpl implements SplitRepository {
     while (true) {
       final halaman = await _remote.fetchPage(token.uid, startAfterId: kursor);
       if (kursor == null) markTuntas = _maks(null, halaman);
-      final terakhir = halaman.length < kSplitRestorePageSize;
+      final terakhir = halaman.isEmpty;
       tersisip += await _sisipHalaman(
         token,
         halaman,
@@ -370,6 +375,11 @@ class SplitRepositoryImpl implements SplitRepository {
       m = _maks(m, halaman)!;
       tersisip += await _sisipHalaman(token, halaman, markBaru: m);
       if (halaman.length < kSplitRestorePageSize) break;
+      // Tulisan tertunda: `serverTimestamp` pending diurut paling belakang dan
+      // kursor dari snapshot-nya bernilai null, yang berada SEBELUM semua ts,
+      // sehingga halaman yang sama terbaca ulang tanpa henti. Mark tak ikut
+      // maju (`_maks` mengabaikan null); sisanya diambil start berikutnya.
+      if (halaman.last.serverUpdatedAt == null) break;
       kursor = halaman.last;
     }
     return tersisip;

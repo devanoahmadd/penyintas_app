@@ -103,6 +103,45 @@ class _LocalBersela extends SplitLocalDatasourceImpl {
   }
 }
 
+/// Stub halaman berurutan untuk perilaku SDK yang tak dimodelkan
+/// fake_cloud_firestore: kompensasi latensi (halaman < 100 padahal dokumen
+/// masih ada) dan kursor pending. Daftar habis = lemparan, jadi panggilan
+/// berlebih terlihat sebagai `Left`, bukan loop tanpa akhir.
+class _RemoteBerurutan implements SplitRemoteDatasource {
+  _RemoteBerurutan(this.halaman);
+  final List<List<SplitRemoteDoc>> halaman;
+  final kursorPenuh = <String?>[];
+  final kursorBertahap = <SplitRemoteDoc?>[];
+  int gagalPadaHalaman = -1;
+
+  List<SplitRemoteDoc> _ambil(int ke) {
+    if (ke == gagalPadaHalaman) throw Exception('putus');
+    if (ke > halaman.length) throw StateError('panggilan berlebih: ke-$ke');
+    return halaman[ke - 1];
+  }
+
+  @override
+  Future<List<SplitRemoteDoc>> fetchPage(
+    String uid, {
+    String? startAfterId,
+    int limit = kSplitRestorePageSize,
+  }) async {
+    kursorPenuh.add(startAfterId);
+    return _ambil(kursorPenuh.length);
+  }
+
+  @override
+  Future<List<SplitRemoteDoc>> fetchChangedSince(
+    String uid, {
+    required int sinceMs,
+    SplitRemoteDoc? after,
+    int limit = kSplitRestorePageSize,
+  }) async {
+    kursorBertahap.add(after);
+    return _ambil(kursorBertahap.length);
+  }
+}
+
 /// Kait di titik-titik DALAM transaksi halaman, tanpa mengubah produksi.
 class _LocalKait extends SplitLocalDatasourceImpl {
   _LocalKait(super.db, {this.padaCekAntrean, this.padaTulisMark});
@@ -266,24 +305,26 @@ void main() {
     },
   );
 
-  test(
-    'T14.2 · id dengan operasi tertunda di antrean (delete) DILEWATI',
-    () async {
-      await db
-          .into(db.syncQueue)
-          .insert(
-            SyncQueueCompanion.insert(
-              itemId: 'r001',
-              collectionPath: 'users/u1/splits/r001',
-              data: '{}',
-              operation: SyncOperation.delete,
-              createdAt: DateTime.now(),
-            ),
-          );
-      await repo(_Remote(_dokumen(3))).syncSplitsFromRemote();
-      expect((await semua()).map((s) => s.id).toSet(), {'r000', 'r002'});
-    },
-  );
+  for (final op in SyncOperation.values) {
+    test(
+      'T14.2 · id dengan operasi tertunda di antrean (${op.name}) DILEWATI',
+      () async {
+        await db
+            .into(db.syncQueue)
+            .insert(
+              SyncQueueCompanion.insert(
+                itemId: 'r001',
+                collectionPath: 'users/u1/splits/r001',
+                data: '{}',
+                operation: op,
+                createdAt: DateTime.now(),
+              ),
+            );
+        await repo(_Remote(_dokumen(3))).syncSplitsFromRemote();
+        expect((await semua()).map((s) => s.id).toSet(), {'r000', 'r002'});
+      },
+    );
+  }
 
   test(
     'T14.3 · pencocokan antrean = collectionPath PERSIS, bukan itemId',
@@ -341,11 +382,11 @@ void main() {
   );
 
   test(
-    'T14.7 · paginasi 250 dokumen → 3 halaman (100/100/50), kursor = id terakhir',
+    'T14.7 · paginasi 250 dokumen → 100/100/50 lalu halaman kosong, kursor = id terakhir',
     () async {
       final remote = _Remote(_dokumen(250));
       await repo(remote).syncSplitsFromRemote();
-      expect(remote.panggilan, [null, 'r099', 'r199']);
+      expect(remote.panggilan, [null, 'r099', 'r199', 'r249']);
       expect(await semua(), hasLength(250));
     },
   );
@@ -427,7 +468,7 @@ void main() {
     final b = r.syncSplitsFromRemote();
     expect(identical(a, b), isTrue);
     await a;
-    expect(remote.panggilan, [null]);
+    expect(remote.panggilan, [null, 'r001']);
   });
 
   group('V5 — watermark', () {
@@ -488,7 +529,7 @@ void main() {
         await db.clearAllLocalData();
         final remote = _Remote(_dokumen(3));
         await repo(remote).syncSplitsFromRemote();
-        expect(remote.panggilan, [null]);
+        expect(remote.panggilan, [null, 'r002']);
         expect(remote.panggilanBertahap, isEmpty);
       },
     );
@@ -688,26 +729,34 @@ void main() {
   group('Irisan empat penjaga — satu halaman, tetangga di sela-selanya', () {
     /// r001 antrean · r003 dihapus sesi ini (antrean sudah terkirim) ·
     /// r005 sudah ada lokal · r000/r002/r004/r006 tetangga yang WAJIB masuk.
-    Future<List<SplitRemoteDoc>> siapkanIrisan() async {
-      await db
-          .into(db.syncQueue)
-          .insert(
-            SyncQueueCompanion.insert(
-              itemId: 'r001',
-              collectionPath: 'users/u1/splits/r001',
-              data: '{}',
-              operation: SyncOperation.delete,
-              createdAt: DateTime.now(),
-            ),
-          );
-      await db.into(db.splits).insert(splitRata(id: 'r003').toCompanion());
-      await writer.delete(splitId: 'r003', alsoDeleteTx: false);
+    Future<void> antreDelete(String id) => db
+        .into(db.syncQueue)
+        .insert(
+          SyncQueueCompanion.insert(
+            itemId: id,
+            collectionPath: 'users/u1/splits/$id',
+            data: '{}',
+            operation: SyncOperation.delete,
+            createdAt: DateTime.now(),
+          ),
+        );
+
+    Future<void> hapusSesiIni(String id) async {
+      await db.into(db.splits).insert(splitRata(id: id).toCompanion());
+      await writer.delete(splitId: id, alsoDeleteTx: false);
       await (db.delete(
         db.syncQueue,
-      )..where((q) => q.collectionPath.equals('users/u1/splits/r003'))).go();
-      await db
-          .into(db.splits)
-          .insert(splitRata(id: 'r005', title: 'Lokal').toCompanion());
+      )..where((q) => q.collectionPath.equals('users/u1/splits/$id'))).go();
+    }
+
+    Future<void> sudahLokal(String id) => db
+        .into(db.splits)
+        .insert(splitRata(id: id, title: 'Lokal').toCompanion());
+
+    Future<List<SplitRemoteDoc>> siapkanIrisan() async {
+      await antreDelete('r001');
+      await hapusSesiIni('r003');
+      await sudahLokal('r005');
       return _dokumen(7);
     }
 
@@ -723,11 +772,34 @@ void main() {
       }
     }
 
-    test('T14.30 · tarik penuh: keempat penjaga sekaligus, mark maju melewati '
-        'dokumen yang dilewati', () async {
+    test('T14.30 · tarik penuh: keempat penjaga sekaligus, mark = maks halaman '
+        'pertama', () async {
       final docs = await siapkanIrisan();
       await cekHasilIrisan(await repo(_Remote(docs)).syncSplitsFromRemote());
       expect(await markKini(), 1060);
+    });
+
+    test('T14.67 · Minor 5: penjaga 4b, 4c, 4d di halaman 1 DAN 2 tarik penuh '
+        '(halaman tanpa mark), tetangga tetap masuk', () async {
+      for (final id in ['r001', 'r101']) {
+        await antreDelete(id);
+      }
+      for (final id in ['r003', 'r103']) {
+        await hapusSesiIni(id);
+      }
+      for (final id in ['r005', 'r105']) {
+        await sudahLokal(id);
+      }
+      final r = await repo(_Remote(_dokumen(150))).syncSplitsFromRemote();
+      expect(r, const Right<Failure, int>(144));
+      final ada = await idSemua();
+      expect(ada, hasLength(146));
+      expect(ada.intersection({'r001', 'r003', 'r101', 'r103'}), isEmpty);
+      final judul = {for (final s in await semua()) s.id: s.title};
+      expect(judul['r005'], 'Lokal');
+      expect(judul['r105'], 'Lokal');
+      expect(judul['r100'], 'Cloud');
+      expect(await markKini(), 1000 + 99 * 10);
     });
 
     test('T14.31 · tarik bertahap: keempat penjaga sekaligus', () async {
@@ -782,13 +854,14 @@ void main() {
       rekam.log.clear();
     });
 
-    test('T14.34 · tarik penuh 250: MARK hanya di transaksi halaman TERAKHIR, '
+    test('T14.34 · tarik penuh 250: MARK hanya di transaksi halaman KOSONG, '
         'sebelum COMMIT-nya', () async {
       await repo(_Remote(_dokumen(250))).syncSplitsFromRemote();
       expect(rekam.ringkas, [
         'BEGIN', 'SPLIT', 'COMMIT', //
         'BEGIN', 'SPLIT', 'COMMIT', //
-        'BEGIN', 'SPLIT', 'MARK', 'COMMIT',
+        'BEGIN', 'SPLIT', 'COMMIT', //
+        'BEGIN', 'MARK', 'COMMIT',
       ]);
     });
 
@@ -815,8 +888,65 @@ void main() {
       expect(rekam.ringkas, ['BEGIN', 'SPLIT', 'MARK', 'COMMIT']);
     });
 
-    test('T14.36 · rollback sesi di halaman terakhir tarik penuh: mark tetap '
-        'null, halaman 1 tetap ada', () async {
+    test('T14.62 · Minor 1: halaman 99 (delete in-flight) BUKAN tanda selesai: '
+        'dokumen halaman berikut tersisip, MARK baru di transaksi halaman '
+        'KOSONG', () async {
+      final docs = _dokumen(150);
+      final halaman1 = docs.sublist(0, 100)..removeAt(50); // 99 dokumen
+      final remote = _RemoteBerurutan([halaman1, docs.sublist(100), const []]);
+
+      expect(
+        await repo(remote).syncSplitsFromRemote(),
+        const Right<Failure, int>(149),
+      );
+      expect(remote.kursorPenuh, [null, 'r099', 'r149']);
+      expect(await semua(), hasLength(149));
+      expect((await idSemua()).containsAll(['r100', 'r149']), isTrue);
+      expect(await markKini(), 1000 + 99 * 10);
+      expect(rekam.ringkas, [
+        'BEGIN', 'SPLIT', 'COMMIT', //
+        'BEGIN', 'SPLIT', 'COMMIT', //
+        'BEGIN', 'MARK', 'COMMIT',
+      ]);
+    });
+
+    test('T14.63 · Minor 1: putus saat mengambil halaman kosong → mark tetap '
+        'null, semua halaman berisi tetap tersimpan', () async {
+      final docs = _dokumen(150);
+      final remote = _RemoteBerurutan([
+        docs.sublist(0, 100)..removeAt(50),
+        docs.sublist(100),
+        const [],
+      ])..gagalPadaHalaman = 3;
+
+      expect(
+        await repo(remote).syncSplitsFromRemote(),
+        const Left<Failure, int>(ServerFailure()),
+      );
+      expect(remote.kursorPenuh, [null, 'r099', 'r149']);
+      expect(await semua(), hasLength(149));
+      expect(await markKini(), isNull);
+    });
+
+    test('T14.64 · Minor 1: sesi berganti di transaksi halaman kosong → MARK '
+        'di-rollback, halaman berisi yang sudah commit tetap', () async {
+      final local = _LocalKait(db, padaTulisMark: (_) => db.sessionEpoch++);
+      final remote = _RemoteBerurutan([_dokumen(3), const []]);
+
+      expect(
+        await repo(remote, local: local).syncSplitsFromRemote(),
+        const Left<Failure, int>(SessionChangedFailure()),
+      );
+      expect(await semua(), hasLength(3));
+      expect(await markKini(), isNull);
+      expect(rekam.ringkas, [
+        'BEGIN', 'SPLIT', 'COMMIT', //
+        'BEGIN', 'MARK', 'ROLLBACK',
+      ]);
+    });
+
+    test('T14.36 · rollback sesi di halaman berisi terakhir tarik penuh: mark '
+        'tetap null, halaman 1 tetap ada', () async {
       final r = await repo(
         _Remote(_dokumen(150)),
         local: _LocalBersela(db, 'r120'),
@@ -826,7 +956,7 @@ void main() {
       expect(await semua(), hasLength(100));
       expect(rekam.ringkas, [
         'BEGIN', 'SPLIT', 'COMMIT', //
-        'BEGIN', 'SPLIT', 'MARK', 'ROLLBACK',
+        'BEGIN', 'SPLIT', 'ROLLBACK',
       ]);
     });
 
@@ -858,9 +988,14 @@ void main() {
       },
     );
 
-    for (final (mode, markAwal) in [('penuh', null), ('bertahap', 500)]) {
+    // Tarik penuh: mark ada di transaksi halaman kosong, jadi 3 baris halaman
+    // berisi sudah commit. Bertahap: mark sekonteks dengan sisipannya.
+    for (final (mode, markAwal, barisTersisa) in [
+      ('penuh', null, 3),
+      ('bertahap', 500, 0),
+    ]) {
       test('T14.39 · $mode: sesi berganti SESUDAH mark ditulis (ensureCurrent '
-          'wajib terakhir) → sisipan & mark rollback', () async {
+          'wajib terakhir) → transaksi mark rollback', () async {
         if (markAwal != null) {
           await SplitLocalDatasourceImpl(db).writeRestoreMark(markAwal);
         }
@@ -870,12 +1005,12 @@ void main() {
           local: local,
         ).syncSplitsFromRemote();
         expect(r, const Left<Failure, int>(SessionChangedFailure()));
-        expect(await semua(), isEmpty);
+        expect(await semua(), hasLength(barisTersisa));
         expect(await markKini(), markAwal);
       });
 
-      test('T14.40 · $mode: tulis mark GAGAL → sisipan halaman itu ikut '
-          'rollback (satu transaksi), Left(ServerFailure)', () async {
+      test('T14.40 · $mode: tulis mark GAGAL → transaksi mark rollback, '
+          'Left(ServerFailure)', () async {
         if (markAwal != null) {
           await SplitLocalDatasourceImpl(db).writeRestoreMark(markAwal);
         }
@@ -888,7 +1023,7 @@ void main() {
           local: local,
         ).syncSplitsFromRemote();
         expect(r, const Left<Failure, int>(ServerFailure()));
-        expect(await semua(), isEmpty);
+        expect(await semua(), hasLength(barisTersisa));
         expect(await markKini(), markAwal);
       });
     }
@@ -901,6 +1036,44 @@ void main() {
       docs[5] = _doc('r005', 999999);
       await repo(_Remote(docs)).syncSplitsFromRemote();
       expect(await markKini(), 999999);
+    });
+
+    test(
+      'T14.65 · Minor 2: halaman.last bertahap tertunda (tanpa ts) → berhenti '
+      'tanpa memajukan kursor; halaman diproses, mark dari yang ber-ts',
+      () async {
+        await SplitLocalDatasourceImpl(db).writeRestoreMark(500);
+        final tertunda = SplitRemoteDoc(
+          'r099',
+          splitRata(id: 'r099').toFirestore(),
+        );
+        final remote = _RemoteBerurutan([
+          [..._dokumen(99), tertunda],
+        ]);
+
+        expect(
+          await repo(remote).syncSplitsFromRemote(),
+          const Right<Failure, int>(100),
+        );
+        expect(remote.kursorBertahap, [null]);
+        expect(await semua(), hasLength(100));
+        expect(await markKini(), 1000 + 98 * 10);
+      },
+    );
+
+    test('T14.66 · Minor 2: seluruh halaman bertahap tertunda → berhenti, mark '
+        'tak bergerak', () async {
+      await SplitLocalDatasourceImpl(db).writeRestoreMark(500);
+      final remote = _RemoteBerurutan([
+        [for (final d in _dokumen(100)) SplitRemoteDoc(d.id, d.data)],
+      ]);
+
+      expect(
+        await repo(remote).syncSplitsFromRemote(),
+        const Right<Failure, int>(100),
+      );
+      expect(remote.kursorBertahap, [null]);
+      expect(await markKini(), 500);
     });
 
     test('T14.58 · C: X (di belakang kursor) dan Y (di depan kursor) ditulis '
@@ -951,19 +1124,23 @@ void main() {
         final r = repo(remote);
 
         expect(await r.syncSplitsFromRemote(), const Right<Failure, int>(150));
-        expect(remote.panggilan, [null, 'a099']);
+        expect(remote.panggilan, [null, 'a099', 'r049']);
         expect(await markKini(), isNull);
 
         expect(await r.syncSplitsFromRemote(), const Right<Failure, int>(0));
-        expect(remote.panggilan, [null, 'a099', null, 'a099']);
+        expect(remote.panggilan, [null, 'a099', 'r049', null, 'a099', 'r049']);
         expect(remote.panggilanBertahap, isEmpty);
         expect(await markKini(), isNull);
       },
     );
 
-    for (final halamanPutus in [2, 3]) {
+    for (final (halamanPutus, barisTersimpan) in [
+      (2, 100),
+      (3, 200),
+      (4, 250), // halaman kosong penanda tuntas
+    ]) {
       test(
-        'T14.61 · C: putus di halaman $halamanPutus dari 3 → mark tetap null '
+        'T14.61 · C: putus di halaman $halamanPutus dari 4 → mark tetap null '
         'walau maks halaman 1 sudah diketahui; run berikut menulis mark',
         () async {
           final remote = _Remote(_dokumen(250))
@@ -975,7 +1152,7 @@ void main() {
             const Left<Failure, int>(ServerFailure()),
           );
           expect(await markKini(), isNull);
-          expect(await semua(), hasLength((halamanPutus - 1) * 100));
+          expect(await semua(), hasLength(barisTersimpan));
 
           await r.syncSplitsFromRemote();
           expect(await semua(), hasLength(250));
@@ -1114,7 +1291,7 @@ void main() {
       final baru = r.syncSplitsFromRemote();
       expect(identical(lama, baru), isFalse);
       expect(await baru, const Right<Failure, int>(2));
-      expect(remote.uidFetch, ['u1', 'u2']);
+      expect(remote.uidFetch, ['u1', 'u2', 'u2']);
       expect(await semua(), hasLength(2));
       final markBaru = await markKini();
 
@@ -1122,6 +1299,30 @@ void main() {
       expect(await lama, const Left<Failure, int>(SessionChangedFailure()));
       expect(await semua(), hasLength(2));
       expect(await markKini(), markBaru);
+    });
+
+    test('T14.68 · Minor 3: uid berganti, epoch TETAP (akun tercabut tanpa '
+        'sapuan) → akun baru tetap dapat run SENDIRI', () async {
+      final gerbang = Completer<void>();
+      final remote = _Remote(_dokumen(2))
+        ..sebelumHalaman = (n) async {
+          if (n == 1) await gerbang.future;
+        };
+      final r = repo(remote);
+      final lama = r.syncSplitsFromRemote();
+      await pumpEventQueue();
+      final epochAwal = db.sessionEpoch;
+      when(() => user.uid).thenReturn('u2');
+
+      final baru = r.syncSplitsFromRemote();
+      expect(identical(lama, baru), isFalse);
+      expect(await baru, const Right<Failure, int>(2));
+      expect(db.sessionEpoch, epochAwal);
+      expect(remote.uidFetch, ['u1', 'u2', 'u2']);
+
+      gerbang.complete();
+      expect(await lama, const Left<Failure, int>(SessionChangedFailure()));
+      expect(await semua(), hasLength(2));
     });
 
     test(
@@ -1178,6 +1379,9 @@ void main() {
       late Future<Either<Failure, int>> f;
       expect(() => f = r.syncSplitsFromRemote(), returnsNormally);
       expect(await f, const Left<Failure, int>(ServerFailure()));
+      expect(catatan, hasLength(1));
+      expect(catatan.single, contains('StateError'));
+      expect(catatan.single, isNot(contains('auth belum siap')));
     });
   });
 
