@@ -117,10 +117,15 @@ class SplitLedgerWriter {
         ),
       );
 
-  /// Langkah 4 §6.4 — pemanggil tulis TIDAK menunggu flush.
+  /// Langkah 4 §6.4 — pemanggil tulis TIDAK menunggu flush. `Future.sync`
+  /// mengubah lemparan SINKRON jadi Future gagal yang ikut ditelan; tanpa
+  /// itu lemparan merambat ke `catch` commitSave → `Left` padahal data
+  /// sudah ter-commit.
   void _flushNanti() {
     unawaited(
-      _requestFlush().catchError((Object e, StackTrace s) => _log(e, s)),
+      Future.sync(
+        _requestFlush,
+      ).catchError((Object e, StackTrace s) => _log(e, s)),
     );
   }
 
@@ -203,10 +208,13 @@ class SplitLedgerWriter {
   ) async {
     final token = _session.capture();
     if (token == null) return const Left(NotSignedInFailure());
-    final siap = _siapkan(req);
-    if (siap is _TakSah) return Right(SplitSaveInvalid(siap.alasan));
-    if (siap is! _Siap) return const Left(ValidationFailure());
     try {
+      // Di DALAM `try`: draft cacat (payerId asing, tanpa Aku) membuat
+      // `_siapkan`/kalkulator melempar `StateError` — kontraknya tetap
+      // `Either` (CacheFailure, sama dengan previewSave), nol tulisan.
+      final siap = _siapkan(req);
+      if (siap is _TakSah) return Right(SplitSaveInvalid(siap.alasan));
+      if (siap is! _Siap) return const Left(ValidationFailure());
       await _hooks?.beforeTransaction?.call();
       final hasil = await _db.transaction<SplitSaveOutcome>(() async {
         final now = _clock.now();

@@ -721,4 +721,198 @@ void main() {
       },
     );
   });
+
+  // Ronde R1 review Task 10 — cabang cermin presedensi E8/L5/V20 (Important 2),
+  // kontrak Either commitSave (Minor 3–4), sisa K3b & K4 (Minor 5).
+  group('R1: presedensi E8/L5/V20', () {
+    test(
+      'T10.33 · E8: izin hapus TAPI bagianku > 0 → update parsial, transaksi TIDAK dihapus',
+      () async {
+        final w = penulis();
+        await w.commitSave(_req(_rata(90000)));
+        await catatManual();
+        await kosongkanAntrean();
+        final r = await w.commitSave(_req(_rata(120000), hapusCatatan: true));
+        expect(r, const Right<Failure, SplitSaveOutcome>(SplitSaveOk()));
+        expect((await txRow('s1'))!.amount, 40000);
+        expect((await antrean()).map((e) => (e.operation, e.collectionPath)), [
+          (SyncOperation.create, 'users/u1/splits/s1'),
+          (SyncOperation.update, 'users/u1/transactions/split_s1'),
+        ]);
+      },
+    );
+
+    test(
+      'T10.34 · E8: split talangi BARU (bagianku 0, belum tercatat) → Ok, bukan NeedsConfirm',
+      () async {
+        final d = _rata(90000, orang: const [_akuTalangi, _raka, _sinta]);
+        final w = penulis();
+        expect(
+          await w.previewSave(_req(d)),
+          const Right<Failure, SplitSaveOutcome>(SplitSaveOk()),
+        );
+        expect(
+          await w.commitSave(_req(d)),
+          const Right<Failure, SplitSaveOutcome>(SplitSaveOk()),
+        );
+        expect((await splitRow('s1'))!.myShare, 0);
+        expect(await txRow('s1'), isNull);
+        expect((await antrean()).map((e) => (e.operation, e.collectionPath)), [
+          (SyncOperation.create, 'users/u1/splits/s1'),
+        ]);
+      },
+    );
+
+    test(
+      'T10.35 · L5: judul lama kosong & catatan null dihitung SAMA → catatan ikut judul baru',
+      () async {
+        final w = penulis();
+        await w.commitSave(_req(_rata(90000), title: ''));
+        await catatManual(note: null);
+        await w.commitSave(_req(_rata(90000), title: 'Warung'));
+        expect((await txRow('s1'))!.note, 'Warung');
+      },
+    );
+
+    test(
+      'T10.36 · V20 di previewSave: dipindah ke depan ditolak; dayKey lama yang di depan boleh',
+      () async {
+        final w = penulis();
+        expect(
+          await w.previewSave(_req(_rata(90000), dayKey: 20260925)),
+          const Left<Failure, SplitSaveOutcome>(ValidationFailure()),
+        );
+        await db
+            .into(db.splits)
+            .insert(
+              SplitsCompanion.insert(
+                id: 's1',
+                title: 'Warung',
+                dayKey: 20260925,
+                mode: 'equal',
+                total: 90000,
+                myShare: 30000,
+                paidByMe: true,
+                payload: '{}',
+                createdAt: DateTime(2026, 9, 24),
+                updatedAt: DateTime(2026, 9, 24),
+              ),
+            );
+        expect(
+          await w.previewSave(_req(_rata(60000), dayKey: 20260925)),
+          const Right<Failure, SplitSaveOutcome>(SplitSaveOk()),
+        );
+        expect((await splitRow('s1'))!.total, 90000);
+        expect(await antrean(), isEmpty);
+      },
+    );
+  });
+
+  group('R1: kontrak Either commitSave', () {
+    test(
+      'T10.37 · payerId asing → Left(CacheFailure) di previewSave & commitSave, tak melempar, nol tulisan',
+      () async {
+        const d = SplitDraft(
+          mode: SplitMode.equal,
+          participants: [_aku, _raka, _sinta],
+          payerId: 'pX',
+          equalTotal: 90000,
+        );
+        final w = penulis();
+        expect(
+          await w.previewSave(_req(d)),
+          const Left<Failure, SplitSaveOutcome>(CacheFailure()),
+        );
+        expect(
+          await w.commitSave(_req(d)),
+          const Left<Failure, SplitSaveOutcome>(CacheFailure()),
+        );
+        await pumpEventQueue();
+        expect(await db.select(db.splits).get(), isEmpty);
+        expect(await antrean(), isEmpty);
+        expect(flush, 0);
+      },
+    );
+
+    test(
+      'T10.38 · draft tanpa Aku → Left(CacheFailure) di previewSave & commitSave, tak melempar, nol tulisan',
+      () async {
+        final d = _rata(
+          90000,
+          orang: const [
+            SplitParticipant(
+              id: 'p1',
+              name: 'Xena',
+              isMe: false,
+              sharing: true,
+            ),
+            _raka,
+            _sinta,
+          ],
+        );
+        final w = penulis();
+        expect(
+          await w.previewSave(_req(d)),
+          const Left<Failure, SplitSaveOutcome>(CacheFailure()),
+        );
+        expect(
+          await w.commitSave(_req(d)),
+          const Left<Failure, SplitSaveOutcome>(CacheFailure()),
+        );
+        expect(await db.select(db.splits).get(), isEmpty);
+        expect(await antrean(), isEmpty);
+      },
+    );
+
+    test(
+      'T10.39 · requestFlush melempar SINKRON setelah commit → tetap Right(Ok), data tertulis',
+      () async {
+        final w = penulis(requestFlush: () => throw Exception('putus sinkron'));
+        final r = await w.commitSave(_req(_rata(90000)));
+        await pumpEventQueue();
+        expect(r, const Right<Failure, SplitSaveOutcome>(SplitSaveOk()));
+        expect(await splitRow('s1'), isNotNull);
+        expect((await antrean()).map((e) => (e.operation, e.collectionPath)), [
+          (SyncOperation.create, 'users/u1/splits/s1'),
+        ]);
+      },
+    );
+  });
+
+  group('R1: sisa K4 & K3b', () {
+    test(
+      'T10.40 · K4: epoch naik DI DALAM transaksi setelah tulis split → rollback total',
+      () async {
+        final w = penulis(
+          hooks: SplitLedgerDebugHooks(
+            afterSplitWrite: () async {
+              db.sessionEpoch++;
+            },
+          ),
+        );
+        final r = await w.commitSave(_req(_rata(90000)));
+        expect(
+          r,
+          const Left<Failure, SplitSaveOutcome>(SessionChangedFailure()),
+        );
+        expect(await db.select(db.splits).get(), isEmpty);
+        expect(await antrean(), isEmpty);
+      },
+    );
+
+    test(
+      'T10.41 · K3b: updatedAt transaksi digeser; tanggal di hari yang sama TAK dihitung ulang (detik bertahan)',
+      () async {
+        final w = penulis();
+        await w.commitSave(_req(_rata(90000)));
+        await catatManual(date: DateTime(2026, 9, 24, 12, 15, 33));
+        clock.at = DateTime(2026, 9, 24, 20);
+        await w.commitSave(_req(_rata(120000)));
+        final tx = (await txRow('s1'))!;
+        expect(tx.amount, 40000);
+        expect(tx.updatedAt, DateTime(2026, 9, 24, 20));
+        expect(tx.date, DateTime(2026, 9, 24, 12, 15, 33));
+      },
+    );
+  });
 }
