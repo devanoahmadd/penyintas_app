@@ -56,6 +56,7 @@ import 'package:penyintas_app/features/challenge/domain/usecases/skip_challenge_
 import 'package:penyintas_app/features/challenge/domain/usecases/watch_challenge_snapshot.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
+import 'package:penyintas_app/core/di/split_injection.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
@@ -220,6 +221,7 @@ Future<void> init({required AppDatabase db}) async {
   _initBills();
   _initStreak();
   _initChallenge();
+  registerSplit(sl);
   _initAppLock();
 }
 
