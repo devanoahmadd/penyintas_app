@@ -116,7 +116,14 @@ class SplitModel extends Equatable {
     return SplitPayloadCodec.decode(raw, columns: columns);
   }
 
-  SplitHeader toHeader({required bool isRecorded}) => SplitHeader(
+  /// [payloadState] menimpa status KOLOM. Dipakai `watchSplit` untuk baris
+  /// berkolom `ok` yang kini gagal decode, supaya header yang dibawa
+  /// `SplitUnopenable` jujur (corrupt | newerVersion), tidak pernah `ok`.
+  /// Null = pakai nilai kolom (riwayat tetap begitu, R1: tanpa decode).
+  SplitHeader toHeader({
+    required bool isRecorded,
+    SplitPayloadState? payloadState,
+  }) => SplitHeader(
     id: id,
     title: title,
     dayKey: dayKey,
@@ -124,7 +131,7 @@ class SplitModel extends Equatable {
     total: total,
     myShare: myShare,
     paidByMe: paidByMe,
-    payloadState: payloadState,
+    payloadState: payloadState ?? this.payloadState,
     isRecorded: isRecorded,
     createdAt: createdAt,
     updatedAt: updatedAt,

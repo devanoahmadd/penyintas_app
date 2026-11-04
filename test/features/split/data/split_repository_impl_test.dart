@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dartz/dartz.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -18,6 +21,7 @@ import 'package:penyintas_app/features/split/data/repositories/split_repository_
 import 'package:penyintas_app/features/split/domain/entities/record_share_outcome.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_defaults.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_draft.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_load.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_participant.dart';
@@ -36,6 +40,16 @@ class _Auth extends Mock implements FirebaseAuth {}
 class _User extends Mock implements User {}
 
 class _Local extends Mock implements SplitLocalDatasource {}
+
+/// Datasource nyata yang HANYA gagal menulis status (Future gagal, bukan
+/// lemparan sinkron) - menguji bahwa repository meng-`await` tulisannya.
+class _LocalGagalTulis extends SplitLocalDatasourceImpl {
+  _LocalGagalTulis(super.db);
+
+  @override
+  Future<void> setPayloadState(String id, SplitPayloadState state) =>
+      Future.error(StateError('db'));
+}
 
 SplitSaveRequest _req(int total, {String id = 's1'}) => SplitSaveRequest(
   id: id,
@@ -150,7 +164,11 @@ void main() {
         (await repo.watchSplit('rusak').first).getOrElse(
           () => throw StateError(''),
         ),
-        isA<SplitUnopenable>(),
+        isA<SplitUnopenable>().having(
+          (u) => u.header.payloadState,
+          'header.payloadState',
+          SplitPayloadState.corrupt,
+        ),
       );
     },
   );
@@ -409,6 +427,7 @@ void main() {
               as SplitLoaded;
       expect(a.record.header.id, 'a');
       expect(a.record.header.isRecorded, isTrue);
+      expect(a.record.header.payloadState, SplitPayloadState.ok);
       expect(a.record.payload.draft.participants, hasLength(3));
       final b =
           (await repo.watchSplit('b').first).getOrElse(
@@ -541,7 +560,9 @@ void main() {
 
     test('T13.27 · getNameSuggestions', () async {
       final local = _Local();
-      when(() => local.recentByUpdatedAt(any())).thenThrow(StateError('db'));
+      when(
+        () => local.recentByUpdatedAt(any()),
+      ).thenAnswer((_) => Future.error(StateError('db')));
       expect(
         await repoDengan(local).getNameSuggestions(excludeNameKeys: const {}),
         const Left<Failure, List<String>>(CacheFailure()),
@@ -550,7 +571,9 @@ void main() {
 
     test('T13.28 · reevaluatePayloadStates', () async {
       final local = _Local();
-      when(() => local.rowsNeedingReevaluation()).thenThrow(StateError('db'));
+      when(
+        () => local.rowsNeedingReevaluation(),
+      ).thenAnswer((_) => Future.error(StateError('db')));
       expect(
         await repoDengan(local).reevaluatePayloadStates(),
         const Left<Failure, int>(CacheFailure()),
@@ -579,4 +602,210 @@ void main() {
       },
     );
   });
+  // ── Ronde R1: I1 (header Unopenable jujur) dan m1-m3 dari review. ──
+
+  Future<SplitLoad> muat(String id) async => (await repo.watchSplit(id).first)
+      .getOrElse(() => throw StateError('baris $id'));
+
+  /// Payload sah yang dinaikkan ke `v = 2` (versi lebih baru dari app ini).
+  SplitModel splitPayloadV2(String id) {
+    final dasar = splitRata(id: id);
+    final peta = jsonDecode(dasar.payloadJson) as Map<String, dynamic>;
+    peta['v'] = 2;
+    return SplitModel(
+      id: dasar.id,
+      title: dasar.title,
+      dayKey: dasar.dayKey,
+      mode: dasar.mode,
+      total: dasar.total,
+      myShare: dasar.myShare,
+      paidByMe: dasar.paidByMe,
+      payloadJson: jsonEncode(peta),
+      payloadState: SplitPayloadState.ok,
+      createdAt: dasar.createdAt,
+      updatedAt: dasar.updatedAt,
+    );
+  }
+
+  test(
+    'T13.43 · I1: kolom ok + payload v=2 -> Unopenable ber-header newerVersion (bukan ok); kolom lain tetap terbawa',
+    () async {
+      await simpan(splitPayloadV2('v2'));
+      await catat('v2', 'food', DateTime(2026, 9, 24));
+      final u = await muat('v2') as SplitUnopenable;
+      expect(u.header.payloadState, SplitPayloadState.newerVersion);
+      expect(u.header.id, 'v2');
+      expect(u.header.title, 'Warung');
+      expect(u.header.total, 90000);
+      expect(u.header.isRecorded, isTrue);
+    },
+  );
+
+  test(
+    'T13.44 · I1: kolom ok + payload rusak -> Unopenable ber-header corrupt (bukan ok); isRecorded tetap terbawa',
+    () async {
+      await db
+          .into(db.splits)
+          .insert(
+            splitRata(
+              id: 'rusak',
+            ).toCompanion().copyWith(payload: const Value('{x')),
+          );
+      await catat('rusak', 'food', DateTime(2026, 9, 24));
+      final u = await muat('rusak') as SplitUnopenable;
+      expect(u.header.payloadState, SplitPayloadState.corrupt);
+      expect(u.header.isRecorded, isTrue);
+    },
+  );
+
+  test(
+    'T13.45 · cabang kolom != ok tak berubah: header memakai nilai KOLOM tanpa decode (kolom 1 + payload rusak tetap newerVersion; kolom 2 + payload sah tetap corrupt)',
+    () async {
+      await db
+          .into(db.splits)
+          .insert(
+            splitRata(id: 'k1').toCompanion().copyWith(
+              payloadState: const Value(1),
+              payload: const Value('{x'),
+            ),
+          );
+      await db
+          .into(db.splits)
+          .insert(
+            splitRata(
+              id: 'k2',
+            ).toCompanion().copyWith(payloadState: const Value(2)),
+          );
+      final awal = SplitPayloadCodec.debugDecodeCount;
+      final k1 = await muat('k1') as SplitUnopenable;
+      final k2 = await muat('k2') as SplitUnopenable;
+      expect(k1.header.payloadState, SplitPayloadState.newerVersion);
+      expect(k2.header.payloadState, SplitPayloadState.corrupt);
+      expect(SplitPayloadCodec.debugDecodeCount, awal);
+    },
+  );
+
+  test(
+    'T13.46 · watchSplits SENGAJA memakai nilai kolom tanpa decode (R1): kolom ok + payload rusak tetap ok',
+    () async {
+      await simpan(splitRata(id: 'sah'));
+      await db
+          .into(db.splits)
+          .insert(
+            splitRata(
+              id: 'rusak',
+            ).toCompanion().copyWith(payload: const Value('{x')),
+          );
+      await db
+          .into(db.splits)
+          .insert(
+            splitRata(
+              id: 'k1',
+            ).toCompanion().copyWith(payloadState: const Value(1)),
+          );
+      final awal = SplitPayloadCodec.debugDecodeCount;
+      final header = {
+        for (final h in (await repo.watchSplits().first).getOrElse(() => []))
+          h.id: h.payloadState,
+      };
+      expect(header, {
+        'sah': SplitPayloadState.ok,
+        'rusak': SplitPayloadState.ok,
+        'k1': SplitPayloadState.newerVersion,
+      });
+      expect(SplitPayloadCodec.debugDecodeCount, awal);
+    },
+  );
+
+  test(
+    'T13.47 · m1: watchSplits - galat stream jadi Left, data berikutnya tetap tiba (langganan tidak mati)',
+    () async {
+      final c = StreamController<List<SplitHeader>>();
+      addTearDown(c.close);
+      final local = _Local();
+      when(() => local.watchHeaders()).thenAnswer((_) => c.stream);
+      final hasil = <Either<Failure, List<SplitHeader>>>[];
+      final sub = repoDengan(local).watchSplits().listen(hasil.add);
+      addTearDown(sub.cancel);
+      c.addError(StateError('db'));
+      c.add(const <SplitHeader>[]);
+      await pumpEventQueue();
+      expect(hasil, hasLength(2));
+      expect(hasil[0], const Left<Failure, List<SplitHeader>>(CacheFailure()));
+      expect(hasil[1].isRight(), isTrue);
+    },
+  );
+
+  test(
+    'T13.48 · m1: watchSplit - galat stream jadi Left, data berikutnya tetap tiba (langganan tidak mati)',
+    () async {
+      final c = StreamController<(SplitModel, bool)?>();
+      addTearDown(c.close);
+      final local = _Local();
+      when(() => local.watchById(any())).thenAnswer((_) => c.stream);
+      final hasil = <Either<Failure, SplitLoad>>[];
+      final sub = repoDengan(local).watchSplit('x').listen(hasil.add);
+      addTearDown(sub.cancel);
+      c.addError(StateError('db'));
+      c.add(null);
+      await pumpEventQueue();
+      expect(hasil, hasLength(2));
+      expect(hasil[0], const Left<Failure, SplitLoad>(CacheFailure()));
+      expect(hasil[1], const Right<Failure, SplitLoad>(SplitMissing()));
+    },
+  );
+
+  test(
+    'T13.49 · m2: saran nama membandingkan lewat nameKey - ZWJ/ZWNJ dibuang dari kunci (nama tersimpan selalu rapi: codec menolak spasi ganda)',
+    () async {
+      await simpan(
+        splitRata(id: 'a', teman: const ['Ra\u200Dsi', 'Ti\u200Cka', 'Dina']),
+      );
+      final s = (await repo.getNameSuggestions(
+        excludeNameKeys: const {'rasi', 'tika'},
+      )).getOrElse(() => []);
+      expect(s, ['Dina']);
+    },
+  );
+
+  test(
+    'T13.50 · m2: saran nama - ejaan berbeda hanya karena ZWJ dianggap satu orang (ejaan terbaru menang)',
+    () async {
+      await simpan(
+        splitRata(
+          id: 'lama',
+          teman: const ['Sinta'],
+          updatedAt: DateTime(2026, 9, 1),
+        ),
+      );
+      await simpan(
+        splitRata(
+          id: 'baru',
+          teman: const ['Sin\u200Dta'],
+          updatedAt: DateTime(2026, 9, 24),
+        ),
+      );
+      final s = (await repo.getNameSuggestions(
+        excludeNameKeys: const {},
+      )).getOrElse(() => []);
+      expect(s, ['Sin\u200Dta']);
+    },
+  );
+
+  test(
+    'T13.51 · m3: galat tulis setPayloadState (Future gagal) -> Left(CacheFailure), bukan error tak tertangani',
+    () async {
+      await db
+          .into(db.splits)
+          .insert(
+            splitRata(
+              id: 'baru',
+            ).toCompanion().copyWith(payloadState: const Value(1)),
+          );
+      expect(
+        await repoDengan(_LocalGagalTulis(db)).reevaluatePayloadStates(),
+        const Left<Failure, int>(CacheFailure()),
+      );
+    },
+  );
 }

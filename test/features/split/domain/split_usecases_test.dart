@@ -361,4 +361,43 @@ void main() {
       isNot(const RecordMyShareParams(splitId: 'a', category: 'other')),
     );
   });
+  // ── Ronde R1 (m4): pengguna yang belum menamai diri -> displayName null. ──
+
+  test(
+    'T13.52 · m4: prefs terbaca tanpa displayName -> CommitSaveSplit mengirim displayName null (bukan teks tertanam)',
+    () async {
+      final repo = _Repo();
+      final prefs = _Prefs();
+      when(
+        () => prefs.read(),
+      ).thenAnswer((_) async => PreferencesEntity.defaults);
+      when(
+        () => repo.commitSave(any()),
+      ).thenAnswer((_) async => const Right(SplitSaveOk()));
+      await CommitSaveSplit(repo, prefs)(_params);
+      final req =
+          verify(() => repo.commitSave(captureAny())).captured.single
+              as SplitSaveRequest;
+      expect(req.displayName, isNull);
+    },
+  );
+
+  test(
+    'T13.53 · m4: prefs terbaca tanpa displayName -> PreviewSaveSplit mengirim displayName null',
+    () async {
+      final repo = _Repo();
+      final prefs = _Prefs();
+      when(
+        () => prefs.read(),
+      ).thenAnswer((_) async => PreferencesEntity.defaults);
+      when(
+        () => repo.previewSave(any()),
+      ).thenAnswer((_) async => const Right(SplitSaveOk()));
+      await PreviewSaveSplit(repo, prefs)(_params);
+      final req =
+          verify(() => repo.previewSave(captureAny())).captured.single
+              as SplitSaveRequest;
+      expect(req.displayName, isNull);
+    },
+  );
 }

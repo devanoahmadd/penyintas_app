@@ -80,7 +80,11 @@ class SplitRepositoryImpl implements SplitRepository {
         final hasil = m.decodePayload();
         return hasil is SplitDecodeOk
             ? SplitLoaded(SplitRecord(header: header, payload: hasil.payload))
-            : SplitUnopenable(header);
+            // I1 - kolom `ok` tapi decode kini gagal: header memakai status
+            // hasil decode (kontrak SplitUnopenable: corrupt | newerVersion).
+            : SplitUnopenable(
+                m.toHeader(isRecorded: tercatat, payloadState: hasil.state),
+              );
       })
       .transform(_keEither());
 
