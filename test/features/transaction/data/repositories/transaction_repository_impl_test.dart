@@ -1,9 +1,11 @@
 import 'package:dartz/dartz.dart';
+import 'package:drift/native.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/transaction_local_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/transaction_remote_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
@@ -30,6 +32,7 @@ void main() {
   late MockNetworkInfo mockNetwork;
   late MockFirebaseAuth mockAuth;
   late MockFirebaseUser mockUser;
+  late AppDatabase sessionDb;
 
   final tEntity = TransactionEntity(
     id: 'tx-1',
@@ -57,14 +60,19 @@ void main() {
 
     when(() => mockAuth.currentUser).thenReturn(mockUser);
     when(() => mockUser.uid).thenReturn('uid-123');
+    sessionDb = AppDatabase(NativeDatabase.memory());
 
     repository = TransactionRepositoryImpl(
       localDataSource: mockLocal,
       remoteDataSource: mockRemote,
       networkInfo: mockNetwork,
       auth: mockAuth,
+      requestFlush: () async {},
+      session: SessionGuard(db: sessionDb, auth: mockAuth),
     );
   });
+
+  tearDown(() => sessionDb.close());
 
   group('addTransaction', () {
     setUp(() {

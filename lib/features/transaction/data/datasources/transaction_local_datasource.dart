@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 
@@ -34,6 +35,25 @@ abstract class TransactionLocalDataSource {
 
   /// Hapus semua transaksi yang bersumber dari bill [billId] (undo tagihan, K2).
   Future<void> deleteBySourceBillId(int billId);
+
+  /// K1 + V4 (A3) — edit transaksi `split_*`: tulis + item antrean `update`
+  /// (merge, §6.4b) dalam SATU transaksi Drift. Baris hilang → `false`, NOL
+  /// tulisan — salinan sheet yang basi tak pernah menghidupkan baris yang
+  /// sudah dihapus atau disapu (BUKAN upsert). Split tertaut terbuka → hanya
+  /// kategori & catatan (E9 ditegakkan di sini, bukan hanya di widget).
+  /// [ensureSession] dipanggil TERAKHIR di dalam transaksi (K4).
+  Future<bool> updateSplitTxWithQueue(
+    TransactionModel edit, {
+    required String uid,
+    required void Function() ensureSession,
+  });
+
+  /// K1 (A3) — hapus baris + item antrean `delete` dalam satu transaksi Drift.
+  Future<void> deleteSplitTxWithQueue(
+    String txId, {
+    required String uid,
+    required void Function() ensureSession,
+  });
 }
 
 class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
@@ -164,4 +184,91 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
   Future<void> deleteBySourceBillId(int billId) => (_db.delete(
     _db.transactions,
   )..where((t) => t.sourceBillId.equals(billId))).go();
+
+  @override
+  Future<bool> updateSplitTxWithQueue(
+    TransactionModel edit, {
+    required String uid,
+    required void Function() ensureSession,
+  }) => _db.transaction(() async {
+    Future<Transaction?> baca() => (_db.select(
+      _db.transactions,
+    )..where((t) => t.txId.equals(edit.id))).getSingleOrNull();
+    if (await baca() == null) return false; // V4 — tak pernah dihidupkan lagi
+    final splitId = edit.id.substring(kSplitTxIdPrefix.length);
+    final split = await (_db.select(
+      _db.splits,
+    )..where((s) => s.id.equals(splitId))).getSingleOrNull();
+    // E9 — nominal/tanggal/tipe milik split SELAMA split itu bisa dibuka.
+    // Dangling / tak-bisa-dibuka (E11) → pengguna boleh memperbaiki nominal.
+    final terkunci = split != null && split.payloadState == 0;
+    await (_db.update(
+      _db.transactions,
+    )..where((t) => t.txId.equals(edit.id))).write(
+      terkunci
+          ? TransactionsCompanion(
+              category: Value(edit.category),
+              note: Value(edit.note),
+              updatedAt: Value(edit.updatedAt),
+              isSynced: const Value(false),
+            )
+          : edit.toDriftCompanion().copyWith(
+              // Kolom yang TAK PERNAH boleh ditulis dari sheet.
+              txId: const Value.absent(),
+              createdAt: const Value.absent(),
+              sourceSplitId: const Value.absent(),
+              isFixed: const Value.absent(),
+              sourceBillId: const Value.absent(),
+              syncedAt: const Value.absent(),
+              isSynced: const Value(false),
+            ),
+    );
+    final hasil = TransactionModel.fromDrift((await baca())!);
+    await _antreSplit(
+      txId: hasil.id,
+      uid: uid,
+      data: hasil.toFirestore(), // = isi baris sebenarnya (baca ulang)
+      operation: SyncOperation.update,
+    );
+    ensureSession(); // K4 — terakhir, di dalam transaksi
+    return true;
+  });
+
+  @override
+  Future<void> deleteSplitTxWithQueue(
+    String txId, {
+    required String uid,
+    required void Function() ensureSession,
+  }) => _db.transaction(() async {
+    await (_db.delete(
+      _db.transactions,
+    )..where((t) => t.txId.equals(txId))).go();
+    await _antreSplit(
+      txId: txId,
+      uid: uid,
+      data: const {},
+      operation: SyncOperation.delete,
+    );
+    ensureSession(); // K4 — terakhir, di dalam transaksi
+  });
+
+  /// Item antrean jalur `split_*`. Sengaja bukan [addToSyncQueue] yang berdiri
+  /// sendiri: pemanggil WAJIB sudah di dalam `_db.transaction` yang sama dengan
+  /// tulisan barisnya, supaya `isSynced = false` & antrean tak pernah terpisah.
+  Future<void> _antreSplit({
+    required String txId,
+    required String uid,
+    required Map<String, dynamic> data,
+    required SyncOperation operation,
+  }) => _db
+      .into(_db.syncQueue)
+      .insert(
+        SyncQueueCompanion(
+          itemId: Value(txId),
+          collectionPath: Value('users/$uid/transactions/$txId'),
+          data: Value(jsonEncode(data)),
+          operation: Value(operation),
+          createdAt: Value(DateTime.now()),
+        ),
+      );
 }

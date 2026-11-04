@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/transaction_local_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/transaction_remote_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
@@ -16,20 +20,55 @@ class TransactionRepositoryImpl implements TransactionRepository {
     required TransactionRemoteDataSource remoteDataSource,
     required NetworkInfo networkInfo,
     required FirebaseAuth auth,
+    required Future<void> Function() requestFlush,
+    required SessionGuard session,
   }) : _local = localDataSource,
        _remote = remoteDataSource,
        _networkInfo = networkInfo,
-       _auth = auth;
+       _auth = auth,
+       _requestFlush = requestFlush,
+       _session = session;
 
   final TransactionLocalDataSource _local;
   final TransactionRemoteDataSource _remote;
   final NetworkInfo _networkInfo;
   final FirebaseAuth _auth;
+  final Future<void> Function() _requestFlush;
+  final SessionGuard _session;
 
   static void _logError(Object e, StackTrace stack) {
     try {
       FirebaseCrashlytics.instance.recordError(e, stack);
     } catch (_) {}
+  }
+
+  /// Pemanggil tulis TIDAK menunggu flush. `Future.sync` mengubah lemparan
+  /// SINKRON jadi Future gagal yang ikut ditelan; tanpa itu lemparan merambat
+  /// sebagai galat padahal data sudah ter-commit.
+  void _flushNanti() {
+    unawaited(
+      Future.sync(
+        _requestFlush,
+      ).catchError((Object e, StackTrace s) => _logError(e, s)),
+    );
+  }
+
+  /// K1 + V4 — SATU pemilik jalur `split_*`: selalu antrean, tak pernah push
+  /// langsung (berbagi urutan per path dengan ledger split, K2a). Tanpa login
+  /// → gagal-tertutup (C9), bukan tulis lokal tanpa antrean.
+  Future<Either<Failure, void>> _tulisSplit(
+    Future<bool> Function(String uid, void Function() ensureSession) tulis,
+  ) async {
+    final token = _session.capture();
+    if (token == null) return const Left(NotSignedInFailure());
+    try {
+      final ada = await tulis(token.uid, () => _session.ensureCurrent(token));
+      if (!ada) return const Left(CacheFailure());
+      _flushNanti();
+      return const Right(null);
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
+    }
   }
 
   @override
@@ -81,6 +120,19 @@ class TransactionRepositoryImpl implements TransactionRepository {
   ) async {
     try {
       final model = TransactionModel.fromEntity(transaction);
+      // K1 — push langsung di sini bisa mendarat SETELAH update ledger dan
+      // menimpa nominal baru dengan yang basi. Penentu = awalan txId.
+      // `await` wajib: `return` Future tanpa await melewati `catch` di bawah,
+      // sehingga galat Drift lolos sebagai Future gagal, bukan `Left`.
+      if (isSplitTxId(model.id)) {
+        return await _tulisSplit(
+          (uid, ensure) => _local.updateSplitTxWithQueue(
+            model,
+            uid: uid,
+            ensureSession: ensure,
+          ),
+        );
+      }
       await _local.updateTransaction(model);
 
       final uid = _auth.currentUser?.uid;
@@ -120,6 +172,19 @@ class TransactionRepositoryImpl implements TransactionRepository {
   @override
   Future<Either<Failure, void>> deleteTransaction(String id) async {
     try {
+      // K1 — hapus langsung atas dokumen yang create-nya masih mengantre
+      // "berhasil" (dokumen belum ada), lalu flush menghidupkan zombie yang
+      // dibaca CF budget. Lewat antrean, urutan create → delete terjaga.
+      if (isSplitTxId(id)) {
+        return await _tulisSplit((uid, ensure) async {
+          await _local.deleteSplitTxWithQueue(
+            id,
+            uid: uid,
+            ensureSession: ensure,
+          );
+          return true;
+        });
+      }
       await _local.deleteTransaction(id);
 
       final uid = _auth.currentUser?.uid;

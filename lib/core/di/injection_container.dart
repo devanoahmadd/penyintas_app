@@ -56,6 +56,7 @@ import 'package:penyintas_app/features/challenge/domain/usecases/skip_challenge_
 import 'package:penyintas_app/features/challenge/domain/usecases/watch_challenge_snapshot.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/features/auth/data/datasources/auth_remote_datasource.dart';
@@ -249,6 +250,10 @@ void _registerCore() {
 
   // A4 Konsistensi: sumber waktu yang bisa disuntik di test.
   sl.registerLazySingleton<AppClock>(() => const SystemClock());
+
+  // K4/V4 (A3): penjaga batas akun — dicek di DALAM transaksi Drift, tepat
+  // sebelum commit. Konsumen pertama: jalur K1 `split_*` transaksi.
+  sl.registerLazySingleton(() => SessionGuard(db: sl(), auth: sl()));
 }
 
 void _registerSettings() {
@@ -422,6 +427,10 @@ void _initTransaction() {
       remoteDataSource: sl(),
       networkInfo: sl(),
       auth: sl(),
+      // K1 (A3) — jalur `split_*` mengantre lalu memicu satu putaran sync,
+      // berpenjaga sesi (V4).
+      requestFlush: () => sl<SyncService>().requestFlush(),
+      session: sl(),
     ),
   );
 
