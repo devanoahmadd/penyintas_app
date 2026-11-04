@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:equatable/equatable.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/features/split/data/models/split_payload_codec.dart';
+import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
@@ -52,6 +53,35 @@ class SplitModel extends Equatable {
     payloadState: SplitPayloadState.fromCode(row.payloadState),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  );
+
+  /// Snapshot Urungkan (S-D7) — payload tetap TEKS apa adanya.
+  SplitRowData toRowData() => SplitRowData(
+    id: id,
+    title: title,
+    dayKey: dayKey,
+    mode: mode,
+    total: total,
+    myShare: myShare,
+    paidByMe: paidByMe,
+    payloadJson: payloadJson,
+    payloadState: payloadState,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
+
+  factory SplitModel.fromRowData(SplitRowData d) => SplitModel(
+    id: d.id,
+    title: d.title,
+    dayKey: d.dayKey,
+    mode: d.mode,
+    total: d.total,
+    myShare: d.myShare,
+    paidByMe: d.paidByMe,
+    payloadJson: d.payloadJson,
+    payloadState: d.payloadState,
+    createdAt: d.createdAt,
+    updatedAt: d.updatedAt,
   );
 
   SplitsCompanion toCompanion() => SplitsCompanion.insert(

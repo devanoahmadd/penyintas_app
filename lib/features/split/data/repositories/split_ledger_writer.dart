@@ -12,6 +12,8 @@ import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
 import 'package:penyintas_app/features/split/data/models/split_model.dart';
 import 'package:penyintas_app/features/split/data/models/split_payload_codec.dart';
+import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
+import 'package:penyintas_app/features/split/domain/entities/record_share_outcome.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_draft.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_invalid_reason.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload.dart';
@@ -25,6 +27,7 @@ import 'package:penyintas_app/features/split/domain/services/split_day_key.dart'
 import 'package:penyintas_app/features/split/domain/services/split_text_limits.dart';
 import 'package:penyintas_app/features/split/domain/services/split_tx_date.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
+import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 
 /// P16 — seam KHUSUS TEST: satu-satunya cara jujur membuktikan atomisitas
 /// (S-A4) dan race sesi (K4) tanpa mock Drift. Produksi selalu null.
@@ -325,5 +328,214 @@ class SplitLedgerWriter {
             : const Value.absent(),
       ),
     );
+  }
+
+  // ── §6.5 K5d-c — himpunan id yang dihapus di sesi ini ──────────────────
+  // Satu-satunya state di singleton ini; dikosongkan OTOMATIS saat epoch
+  // berubah (logout), jadi tak pernah membawa id akun lama ke akun baru.
+  final _terhapus = <String>{};
+  int _epochTerhapus = 0;
+
+  Set<String> get _himpunanTerhapus {
+    if (_epochTerhapus != _db.sessionEpoch) {
+      _terhapus.clear();
+      _epochTerhapus = _db.sessionEpoch;
+    }
+    return _terhapus;
+  }
+
+  /// Dipakai restore (§6.5 langkah 4c).
+  bool wasDeletedThisSession(String id) => _himpunanTerhapus.contains(id);
+
+  /// N4 — "Catat bagianku".
+  Future<Either<Failure, RecordShareOutcome>> recordMyShare({
+    required String splitId,
+    required String category,
+  }) async {
+    final token = _session.capture();
+    if (token == null) return const Left(NotSignedInFailure());
+    try {
+      await _hooks?.beforeTransaction?.call();
+      final hasil = await _db.transaction<RecordShareOutcome>(() async {
+        final baris = await _splitRow(splitId);
+        if (baris == null ||
+            baris.myShare == 0 ||
+            baris.payloadState != SplitPayloadState.ok.code) {
+          return RecordShareOutcome.nothingToRecord; // penolakan defensif
+        }
+        if (await _txRow(splitId) != null) {
+          return RecordShareOutcome.alreadyRecorded;
+        }
+        final now = _clock.now();
+        final judul = baris.title.trim();
+        final model = TransactionModel(
+          id: splitTxIdOf(splitId),
+          amount: baris.myShare,
+          category: category,
+          type: TransactionType.expense,
+          // L5 — judul PENGGUNA; judul default tak di-bake (terikat locale).
+          note: judul.isEmpty ? null : judul,
+          date: splitTxDate(dayKey: baris.dayKey, wallTime: now, now: now),
+          // N4 — eksplisit: menentukan transaksi split dihitung predikat A4.
+          isFixed: false,
+          isSynced: false,
+          createdAt: now,
+          updatedAt: now,
+          goalId: null,
+          sourceSplitId: splitId,
+        );
+        await _db.into(_db.transactions).insert(model.toDriftCompanion());
+        final tx = (await _txRow(splitId))!;
+        // C1 — `create` = set penuh: dokumen split_{id} lama di cloud (mis.
+        // setelah instal ulang) diganti utuh, tak tercampur kategori lama.
+        await _antre(
+          itemId: tx.txId,
+          path: _txPath(token.uid, tx.txId),
+          data: TransactionModel.fromDrift(tx).toFirestore(),
+          op: SyncOperation.create,
+        );
+        _session.ensureCurrent(token); // K4 — DI DALAM transaksi, terakhir
+        return RecordShareOutcome.recorded;
+      });
+      if (hasil == RecordShareOutcome.recorded) _flushNanti();
+      return Right(hasil);
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
+    } catch (e, s) {
+      _log(e, s);
+      return const Left(CacheFailure());
+    }
+  }
+
+  /// S-D7 / E17 — mengembalikan snapshot untuk Urungkan.
+  Future<Either<Failure, DeletedSplitSnapshot>> delete({
+    required String splitId,
+    required bool alsoDeleteTx,
+  }) async {
+    final token = _session.capture();
+    if (token == null) return const Left(NotSignedInFailure());
+    try {
+      await _hooks?.beforeTransaction?.call();
+      final snapshot = await _db.transaction<DeletedSplitSnapshot?>(() async {
+        final baris = await _splitRow(splitId);
+        if (baris == null) return null;
+        final tx = alsoDeleteTx ? await _txRow(splitId) : null;
+        await (_db.delete(_db.splits)..where((t) => t.id.equals(splitId))).go();
+        await _antre(
+          itemId: splitId,
+          path: _splitPath(token.uid, splitId),
+          data: const {},
+          op: SyncOperation.delete,
+        );
+        if (tx != null) {
+          await (_db.delete(
+            _db.transactions,
+          )..where((t) => t.txId.equals(tx.txId))).go();
+          await _antre(
+            itemId: tx.txId,
+            path: _txPath(token.uid, tx.txId),
+            data: const {},
+            op: SyncOperation.delete,
+          );
+        }
+        // Di DALAM transaksi: restore yang berjalan setelah commit ini pasti
+        // melihat id-nya (transaksi Drift berseri).
+        _himpunanTerhapus.add(splitId);
+        _session.ensureCurrent(token); // K4 — DI DALAM transaksi, terakhir
+        return DeletedSplitSnapshot(
+          split: SplitModel.fromRow(baris).toRowData(),
+          transaction: tx == null
+              ? null
+              : TransactionModel.fromDrift(tx).toEntity(),
+          token: token,
+        );
+      });
+      if (snapshot == null) return const Left(CacheFailure());
+      _flushNanti();
+      return Right(snapshot);
+    } on SessionChangedException {
+      _himpunanTerhapus.remove(splitId);
+      return const Left(SessionChangedFailure());
+    } catch (e, s) {
+      _himpunanTerhapus.remove(splitId);
+      _log(e, s);
+      return const Left(CacheFailure());
+    }
+  }
+
+  /// V2 — perintah `delete` yang BELUM terkirim untuk [path] dibatalkan.
+  Future<void> _batalkanDeleteTertunda(String path) =>
+      (_db.delete(_db.syncQueue)..where(
+            (q) =>
+                q.collectionPath.equals(path) &
+                q.operation.equalsValue(SyncOperation.delete),
+          ))
+          .go();
+
+  /// S-D7 + V2 — commit ulang snapshot lewat unit kerja yang sama; semantik
+  /// "batalkan perintah yang belum terkirim" + tetap antre `create`.
+  Future<Either<Failure, Unit>> undoDelete(DeletedSplitSnapshot snap) async {
+    // Penjaga snapshot basi (pola d17dcb8): uid SAJA tak cukup — logout lalu
+    // login akun yang sama menyamakan uid (E29).
+    if (!_session.isCurrent(snap.token)) {
+      return const Left(SessionChangedFailure());
+    }
+    // V2 — payload v2 / mata uang asing ditolak rules (v == 1, IDR); karena
+    // K2c item itu akan macet selamanya sementara delete-nya sudah menghapus
+    // salinan cloud. UI tak menawarkan Urungkan; ini pertahanan berlapis.
+    if (snap.split.payloadState != SplitPayloadState.ok) {
+      return const Left(ValidationFailure());
+    }
+    final id = snap.split.id;
+    try {
+      await _hooks?.beforeTransaction?.call();
+      await _db.transaction(() async {
+        // V2 — optimisasi: delete yang belum terkirim tak akan pernah terkirim
+        // (tanpa churn cloud, tanpa onDocumentCreated ganda untuk transaksi).
+        // `create` di bawah TETAP diantrekan: putaran sync yang sedang berjalan
+        // bisa memegang salinan delete di memori — create sesudahnya (urut id,
+        // path sama, K2a) menjamin hasil akhir = ada.
+        await _batalkanDeleteTertunda(_splitPath(snap.token.uid, id));
+        await _db
+            .into(_db.splits)
+            .insertOnConflictUpdate(
+              SplitModel.fromRowData(snap.split).toCompanion(),
+            );
+        final baris = (await _splitRow(id))!;
+        await _antre(
+          itemId: id,
+          path: _splitPath(snap.token.uid, id),
+          data: SplitModel.fromRow(baris).toFirestore(),
+          op: SyncOperation.create,
+        );
+        final tx = snap.transaction;
+        if (tx != null && await _txRow(id) == null) {
+          await _batalkanDeleteTertunda(_txPath(snap.token.uid, tx.id));
+          await _db
+              .into(_db.transactions)
+              .insert(
+                TransactionModel.fromEntity(
+                  tx,
+                ).copyWith(isSynced: false).toDriftCompanion(),
+              );
+          final txBaris = (await _txRow(id))!;
+          await _antre(
+            itemId: txBaris.txId,
+            path: _txPath(snap.token.uid, txBaris.txId),
+            data: TransactionModel.fromDrift(txBaris).toFirestore(),
+            op: SyncOperation.create,
+          );
+        }
+        _session.ensureCurrent(snap.token); // K4 — DI DALAM transaksi, terakhir
+      });
+      _himpunanTerhapus.remove(id);
+      _flushNanti();
+      return const Right(unit);
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
+    } catch (e, s) {
+      _log(e, s);
+      return const Left(CacheFailure());
+    }
   }
 }
