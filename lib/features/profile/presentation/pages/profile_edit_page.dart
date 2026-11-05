@@ -11,7 +11,7 @@
 //   • PopScope canPop:!isDirty + dialog konfirmasi buang perubahan (M3)
 //   • listener saved → SnackBar + context.pop(true) IMPERATIF (anti-deadlock)
 //   • sl<TimezoneResolver>() lazy — hanya di onTap, BUKAN build()
-//   • TANPA emoji (aturan global CLAUDE.md)
+//   • TANPA emoji (aturan global pedoman proyek)
 //
 // Keys kontrak (7 wajib):
 //   pe_retry, pe_name, pe_status_student, pe_status_worker,

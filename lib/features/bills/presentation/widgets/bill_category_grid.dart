@@ -168,7 +168,7 @@ class _CategoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Panel input pakai token khusus panel — sejalan dengan field lain di
-    // form ini (lihat CLAUDE.md: surfaceAltLight/Dark).
+    // form ini (lihat pedoman desain: surfaceAltLight/Dark).
     final panelColor = isDark
         ? AppColors.surfaceAltDark
         : AppColors.surfaceAltLight;

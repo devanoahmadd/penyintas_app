@@ -248,7 +248,7 @@ class _MarkBillPaidSheetState extends State<MarkBillPaidSheet> {
         ? AppColors.surfaceDark
         : AppColors.surfaceLight;
     // Panel input pakai token khusus sheet — terasa lebih "bersih" saat
-    // mengetik angka (lihat CLAUDE.md: surfaceAltLight/Dark).
+    // mengetik angka (lihat pedoman desain: surfaceAltLight/Dark).
     final panelColor = isDark
         ? AppColors.surfaceAltDark
         : AppColors.surfaceAltLight;

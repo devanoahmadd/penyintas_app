@@ -1,10 +1,5 @@
-# Claude Code / AI prompts (jangan expose ke repo publik)
-CLAUDE.md
+# Prompt & dokumen AI lokal (jangan expose ke repo publik)
 PROMPT.md
-.claude/settings.local.json
-.claude/projects/
-.claude/skills/
-.claude/worktrees/
 .superpowers/
 .agents/
 scripts/

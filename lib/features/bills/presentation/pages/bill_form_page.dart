@@ -854,7 +854,7 @@ class _BillFormPageState extends State<BillFormPage> {
     final textColor = isDark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = isDark ? AppColors.mutedDark : AppColors.mutedLight;
     // Panel input pakai token khusus panel — terasa lebih "bersih" saat
-    // mengetik angka (lihat CLAUDE.md: surfaceAltLight/Dark).
+    // mengetik angka (lihat pedoman desain: surfaceAltLight/Dark).
     final panelColor = isDark
         ? AppColors.surfaceAltDark
         : AppColors.surfaceAltLight;
@@ -1654,7 +1654,7 @@ class _BillFormPageState extends State<BillFormPage> {
                         child: Container(
                           decoration: BoxDecoration(
                             // Panel input pakai `surfaceAlt*`, bukan `surface*`
-                            // (CLAUDE.md). Di terang, ia nyaris sewarna latar —
+                            // (pedoman). Di terang, ia nyaris sewarna latar —
                             // garis rambut di atasnya yang memisahkan panel dari
                             // bilah Simpan.
                             color: panelColor,
@@ -2197,7 +2197,7 @@ class _AmountDisplayField extends StatelessWidget {
                         // nonaktif.
                         color: highlightColor,
                         // `AppRadius.sm` adalah `double` (`app_spacing.dart:21`),
-                        // BUKAN `Radius` — CLAUDE.md yang menuliskannya sebagai
+                        // BUKAN `Radius` — pedoman yang menuliskannya sebagai
                         // `Radius.circular(8)` sudah basi. `BorderRadius.all()`
                         // di sini TIDAK meng-compile; `circular()` yang benar,
                         // dan itu pula yang dipakai seluruh berkas lain.

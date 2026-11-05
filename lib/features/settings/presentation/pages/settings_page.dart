@@ -723,7 +723,7 @@ class _SecuritySectionState extends State<SecuritySection> {
 /// Copy title/subtitle SENGAJA memakai key yang SUDAH terdaftar
 /// (`challenge_page_title`, `challenge_empty_disabled_body`) — bukan key
 /// baru — supaya tidak melanggar aturan "jangan invent copy baru di luar
-/// yang sudah terdaftar" (CLAUDE.md). Spec Task 17 tidak menyediakan copy
+/// yang sudah terdaftar" (pedoman proyek). Spec Task 17 tidak menyediakan copy
 /// khusus untuk toggle Pengaturan; kedua key ini kebetulan pas: yang
 /// pertama nama fitur, yang kedua sudah ditulis persis untuk menjelaskan
 /// AJAKAN menyalakannya (dipakai `ChallengeEmptyCard`).

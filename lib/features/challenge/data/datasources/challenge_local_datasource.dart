@@ -84,7 +84,7 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
       );
 
     // Pengelompokan di Dart, bukan SQL: GROUP BY minggu lokal butuh
-    // customStatement yang dilarang CLAUDE.md (Drift menyimpan DateTime
+    // customStatement yang dilarang pedoman proyek (Drift menyimpan DateTime
     // sebagai detik UTC).
     final total = <({int weekKey, String category}), int>{};
     for (final r in await q.get()) {

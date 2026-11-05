@@ -866,7 +866,7 @@ class _TxCard extends StatelessWidget {
 //
 // Banner non-modal compact — muncul di bawah header saat zona device beda dari
 // yang tersimpan. Tak pernah silent, selalu tunggu konfirmasi user.
-// Desain token: card*/border*/text* + aksen primary/shoot — sesuai CLAUDE.md.
+// Desain token: card*/border*/text* + aksen primary/shoot — sesuai pedoman.
 // Tenang & menyatu dengan kartu dashboard lain (bukan alert box), tanpa stripe.
 //
 // Keputusan Temuan-4 (Opsi a): banner tetap tampil, copy netral (tidak janji
