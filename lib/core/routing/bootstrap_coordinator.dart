@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_scheduler.dart';
@@ -31,6 +32,7 @@ class BootstrapCoordinator {
     required StreakRepository streakRepository,
     required ChallengeRepository challengeRepository,
     required SplitRepository splitRepository,
+    required DataOwnerGuard dataOwner,
     required void Function()
     onComplete, // produksi: () => resetOnboardingCache()
     Duration stepTimeout = const Duration(seconds: 3),
@@ -45,6 +47,7 @@ class BootstrapCoordinator {
        _streak = streakRepository,
        _challenge = challengeRepository,
        _splits = splitRepository,
+       _dataOwner = dataOwner,
        _onComplete = onComplete,
        _stepTimeout = stepTimeout;
 
@@ -59,6 +62,7 @@ class BootstrapCoordinator {
   final StreakRepository _streak;
   final ChallengeRepository _challenge;
   final SplitRepository _splits;
+  final DataOwnerGuard _dataOwner;
   final void Function() _onComplete;
   final Duration _stepTimeout;
 
@@ -70,6 +74,9 @@ class BootstrapCoordinator {
   Future<void> ensure() => _inflight ??= _run();
 
   Future<void> _run() async {
+    // V1 — pemilik data DULU. Sengaja di luar try non-fatal: data milik akun
+    // lain tak boleh tampil atau dicampur restore (gagal-tertutup).
+    await _dataOwner.bindCurrentUser();
     // Identity + budget + goal + bills paralel (restorasi data akun) — non-fatal.
     try {
       await Future.wait([

@@ -52,4 +52,21 @@ void main() {
       await sapuan;
     },
   );
+
+  test(
+    'T14A.10 · segel: tertutup SINKRON di baris pertama sapuan; capture null sampai dibuka',
+    () async {
+      when(() => auth.currentUser).thenReturn(user);
+      final g = SessionGuard(db: db, auth: auth);
+      final lama = g.capture()!;
+      final sapuan = db.clearAllLocalData(); // belum di-await
+      expect(db.sessionSealed, isTrue);
+      expect(g.capture(), isNull);
+      await sapuan;
+      expect(g.capture(), isNull);
+      db.openSessionSeal();
+      expect(g.capture(), SessionToken('u1', lama.epoch + 1));
+      expect(g.isCurrent(lama), isFalse); // token lama tetap ditolak epoch
+    },
+  );
 }

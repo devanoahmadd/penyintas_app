@@ -7,6 +7,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
@@ -75,19 +76,23 @@ class SplitLedgerWriter {
     required AppClock clock,
     required Future<void> Function() requestFlush,
     SplitLedgerDebugHooks? debugHooks,
+    // Seam test (pola `SyncService.recordError`, P16); produksi = Crashlytics.
+    void Function(Object error, StackTrace stack)? recordError,
   }) : _db = db,
        _session = session,
        _clock = clock,
        _requestFlush = requestFlush,
-       _hooks = debugHooks;
+       _hooks = debugHooks,
+       _log = recordError ?? _keCrashlytics;
 
   final AppDatabase _db;
   final SessionGuard _session;
   final AppClock _clock;
   final Future<void> Function() _requestFlush;
   final SplitLedgerDebugHooks? _hooks;
+  final void Function(Object, StackTrace) _log;
 
-  static void _log(Object e, StackTrace s) {
+  static void _keCrashlytics(Object e, StackTrace s) {
     try {
       FirebaseCrashlytics.instance.recordError(e, s);
     } catch (_) {}
@@ -128,7 +133,7 @@ class SplitLedgerWriter {
     unawaited(
       Future.sync(
         _requestFlush,
-      ).catchError((Object e, StackTrace s) => _log(e, s)),
+      ).catchError((Object e, StackTrace s) => _log(tanpaIsi(e), s)),
     );
   }
 
@@ -200,7 +205,7 @@ class SplitLedgerWriter {
       }
       return const Right(SplitSaveOk());
     } catch (e, s) {
-      _log(e, s);
+      _log(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }
@@ -209,9 +214,9 @@ class SplitLedgerWriter {
   Future<Either<Failure, SplitSaveOutcome>> commitSave(
     SplitSaveRequest req,
   ) async {
-    final token = _session.capture();
-    if (token == null) return const Left(NotSignedInFailure());
     try {
+      final token = _session.capture();
+      if (token == null) return const Left(NotSignedInFailure());
       // Di DALAM `try`: draft cacat (payerId asing, tanpa Aku) membuat
       // `_siapkan`/kalkulator melempar `StateError` — kontraknya tetap
       // `Either` (CacheFailure, sama dengan previewSave), nol tulisan.
@@ -292,7 +297,7 @@ class SplitLedgerWriter {
     } on _TanggalDitolak {
       return const Left(ValidationFailure());
     } catch (e, s) {
-      _log(e, s);
+      _log(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }
@@ -352,9 +357,9 @@ class SplitLedgerWriter {
     required String splitId,
     required String category,
   }) async {
-    final token = _session.capture();
-    if (token == null) return const Left(NotSignedInFailure());
     try {
+      final token = _session.capture();
+      if (token == null) return const Left(NotSignedInFailure());
       await _hooks?.beforeTransaction?.call();
       final hasil = await _db.transaction<RecordShareOutcome>(() async {
         final baris = await _splitRow(splitId);
@@ -402,7 +407,7 @@ class SplitLedgerWriter {
     } on SessionChangedException {
       return const Left(SessionChangedFailure());
     } catch (e, s) {
-      _log(e, s);
+      _log(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }
@@ -412,9 +417,9 @@ class SplitLedgerWriter {
     required String splitId,
     required bool alsoDeleteTx,
   }) async {
-    final token = _session.capture();
-    if (token == null) return const Left(NotSignedInFailure());
     try {
+      final token = _session.capture();
+      if (token == null) return const Left(NotSignedInFailure());
       await _hooks?.beforeTransaction?.call();
       final snapshot = await _db.transaction<DeletedSplitSnapshot?>(() async {
         final baris = await _splitRow(splitId);
@@ -458,7 +463,7 @@ class SplitLedgerWriter {
       return const Left(SessionChangedFailure());
     } catch (e, s) {
       _himpunanTerhapus.remove(splitId);
-      _log(e, s);
+      _log(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }
@@ -475,19 +480,19 @@ class SplitLedgerWriter {
   /// S-D7 + V2 — commit ulang snapshot lewat unit kerja yang sama; semantik
   /// "batalkan perintah yang belum terkirim" + tetap antre `create`.
   Future<Either<Failure, Unit>> undoDelete(DeletedSplitSnapshot snap) async {
-    // Penjaga snapshot basi (pola d17dcb8): uid SAJA tak cukup — logout lalu
-    // login akun yang sama menyamakan uid (E29).
-    if (!_session.isCurrent(snap.token)) {
-      return const Left(SessionChangedFailure());
-    }
-    // V2 — payload v2 / mata uang asing ditolak rules (v == 1, IDR); karena
-    // K2c item itu akan macet selamanya sementara delete-nya sudah menghapus
-    // salinan cloud. UI tak menawarkan Urungkan; ini pertahanan berlapis.
-    if (snap.split.payloadState != SplitPayloadState.ok) {
-      return const Left(ValidationFailure());
-    }
     final id = snap.split.id;
     try {
+      // Penjaga snapshot basi (pola d17dcb8): uid SAJA tak cukup — logout lalu
+      // login akun yang sama menyamakan uid (E29).
+      if (!_session.isCurrent(snap.token)) {
+        return const Left(SessionChangedFailure());
+      }
+      // V2 — payload v2 / mata uang asing ditolak rules (v == 1, IDR); karena
+      // K2c item itu akan macet selamanya sementara delete-nya sudah menghapus
+      // salinan cloud. UI tak menawarkan Urungkan; ini pertahanan berlapis.
+      if (snap.split.payloadState != SplitPayloadState.ok) {
+        return const Left(ValidationFailure());
+      }
       await _hooks?.beforeTransaction?.call();
       await _db.transaction(() async {
         // V2 — optimisasi: delete yang belum terkirim tak akan pernah terkirim
@@ -534,7 +539,7 @@ class SplitLedgerWriter {
     } on SessionChangedException {
       return const Left(SessionChangedFailure());
     } catch (e, s) {
-      _log(e, s);
+      _log(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }

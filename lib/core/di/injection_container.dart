@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_performance/firebase_performance.dart';
@@ -57,6 +58,7 @@ import 'package:penyintas_app/features/challenge/domain/usecases/watch_challenge
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/di/split_injection.dart';
+import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
@@ -185,6 +187,25 @@ import 'package:penyintas_app/core/utils/timezone_resolver.dart';
 
 final sl = GetIt.instance;
 
+/// V1 + §5.2 — SATU sumber "akhir sesi lokal" (data di LUAR Drift): logout &
+/// hapus akun (`AuthBloc.onSessionEnded`) DAN sapuan ganti pemilik
+/// (`DataOwnerGuard`). Sapuan baru cukup ditambah di sini (Task 29).
+Future<void> _akhiriSesiLokal() async {
+  // `Future.sync` di KEDUA baris: lemparan sinkron salah satunya tak boleh
+  // melewatkan yang lain. `Future.wait` menunggu semua lalu melempar galat
+  // pertama; `AuthBloc._endSession` dan `DataOwnerGuard` menangkapnya.
+  await Future.wait<void>([
+    // Notifikasi terjadwal hidup di OS — wipe database tak menjangkaunya.
+    Future.sync(() => sl<NotificationRepository>().cancelAllScheduled()),
+    // #281 — cache lazySingleton tak ikut tersapu; akun berikut memakai
+    // pengaturan akun lama tanpa ini.
+    Future.sync(() => sl<DashboardRepository>().invalidateSettingsCache()),
+  ]);
+}
+
+@visibleForTesting
+Future<void> akhiriSesiLokalUntukTest() => _akhiriSesiLokal();
+
 Future<void> init({required AppDatabase db}) async {
   _registerExternal(db);
 
@@ -256,6 +277,15 @@ void _registerCore() {
   // K4/V4 (A3): penjaga batas akun — dicek di DALAM transaksi Drift, tepat
   // sebelum commit. Konsumen pertama: jalur K1 `split_*` transaksi.
   sl.registerLazySingleton(() => SessionGuard(db: sl(), auth: sl()));
+
+  // V1 (A3): pemilik data — langkah pertama bootstrap.
+  sl.registerLazySingleton(
+    () => DataOwnerGuard(
+      db: sl(),
+      auth: sl(),
+      onForeignDataCleared: _akhiriSesiLokal,
+    ),
+  );
 }
 
 void _registerSettings() {
@@ -280,10 +310,9 @@ void _initAuth() {
       unregisterFcmToken: sl(),
       reloadUser: sl(),
       onAccountDeleted: () => sl<AppLockRepository>().disableLock(),
-      // Notifikasi terjadwal hidup di OS, bukan di Drift — wipe database tak
-      // menjangkaunya. Tanpa ini, pengingat tagihan akun lama tetap berbunyi
-      // untuk akun berikutnya di device yang sama.
-      onSessionEnded: () => sl<NotificationRepository>().cancelAllScheduled(),
+      // Di luar Drift — wipe database tak menjangkaunya. Tanpa ini, pengingat
+      // tagihan akun lama tetap berbunyi untuk akun berikutnya di device yang sama.
+      onSessionEnded: _akhiriSesiLokal,
     ),
   );
 
@@ -400,6 +429,7 @@ void _initOnboarding() {
       streakRepository: sl(),
       challengeRepository: sl(),
       splitRepository: sl(),
+      dataOwner: sl(),
       onComplete: () {
         sl<OnboardingGuard>().resetCache();
         // Riwayat penanda baru saja tiba dari Firestore — lepaskan state

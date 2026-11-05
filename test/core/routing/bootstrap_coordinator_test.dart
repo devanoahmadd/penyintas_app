@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
+import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_scheduler.dart';
@@ -45,6 +46,8 @@ class _MockChallengeRepo extends Mock implements ChallengeRepository {}
 
 class _MockSplitRepo extends Mock implements SplitRepository {}
 
+class _MockDataOwner extends Mock implements DataOwnerGuard {}
+
 void main() {
   late _MockSyncUserSettings syncUserSettings;
   late _MockBudgetRepo budgetRepo;
@@ -57,6 +60,7 @@ void main() {
   late _MockStreakRepo streakRepo;
   late _MockChallengeRepo challengeRepo;
   late _MockSplitRepo splitRepo;
+  late _MockDataOwner dataOwner;
   late int onCompleteCalls;
 
   setUpAll(() {
@@ -76,6 +80,8 @@ void main() {
     streakRepo = _MockStreakRepo();
     challengeRepo = _MockChallengeRepo();
     splitRepo = _MockSplitRepo();
+    dataOwner = _MockDataOwner();
+    when(() => dataOwner.bindCurrentUser()).thenAnswer((_) async {});
     onCompleteCalls = 0;
     when(
       () => syncUserSettings(any()),
@@ -138,6 +144,7 @@ void main() {
     streakRepository: streakRepo,
     challengeRepository: challengeRepo,
     splitRepository: splitRepo,
+    dataOwner: dataOwner,
     onComplete: () => onCompleteCalls++,
     stepTimeout: stepTimeout ?? const Duration(seconds: 3),
   );
@@ -391,4 +398,33 @@ void main() {
     verify(() => splitRepo.syncSplitsFromRemote()).called(2);
     verify(() => splitRepo.reevaluatePayloadStates()).called(2);
   });
+
+  test('T14A.6 · V1: pemilik diikat SEBELUM restore apa pun', () async {
+    final urutan = <String>[];
+    // Bind SELESAI baru dicatat: mutan paralel yang menaruh bind di urutan
+    // pertama `Future.wait` tetap kalah oleh restore yang mencatat seketika.
+    when(() => dataOwner.bindCurrentUser()).thenAnswer((_) async {
+      await Future<void>.delayed(Duration.zero);
+      urutan.add('bind');
+    });
+    when(() => splitRepo.syncSplitsFromRemote()).thenAnswer((_) async {
+      urutan.add('restore-split');
+      return const Right(0);
+    });
+    await build().ensure();
+    expect(urutan.first, 'bind');
+    expect(urutan, contains('restore-split'));
+  });
+
+  test(
+    'T14A.7 · V1: bind gagal → restore TIDAK berjalan (gagal-tertutup)',
+    () async {
+      when(
+        () => dataOwner.bindCurrentUser(),
+      ).thenThrow(StateError('sapuan gagal'));
+      await expectLater(build().ensure(), throwsStateError);
+      verifyNever(() => splitRepo.syncSplitsFromRemote());
+      expect(onCompleteCalls, 0);
+    },
+  );
 }

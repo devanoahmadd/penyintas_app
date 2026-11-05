@@ -846,6 +846,15 @@ class AppDatabase extends _$AppDatabase {
   /// tak ada unit kerja yang bertahan melewati restart).
   int sessionEpoch = 0;
 
+  /// Segel sesi, MEMORI saja. Sesudah sapuan, uid masih akun lama sampai
+  /// `signOut`, jadi token yang ditangkap di jeda itu memakai epoch baru dan
+  /// lolos cek K4. Selama tersegel `SessionGuard.capture()` mengembalikan null.
+  /// Dibuka hanya oleh pemanggil sapuan (`DataOwnerGuard`, `wipeLocalData` yang
+  /// gagal), bukan di sini: sapuan gagal saat ganti pemilik harus tetap tersegel.
+  bool sessionSealed = false;
+
+  void openSessionSeal() => sessionSealed = false;
+
   /// Wipe semua data lokal (logout & hapus akun), lalu VACUUM untuk reclaim
   /// disk space.
   ///
@@ -865,6 +874,7 @@ class AppDatabase extends _$AppDatabase {
     // ditangkap sebelum titik ini PASTI ditolak cek di dalam transaksinya,
     // termasuk di jeda sapuan→signOut saat uid masih akun lama.
     sessionEpoch++;
+    sessionSealed = true;
     await transaction(() async {
       // Bahasa itu preferensi device (dipilih sebelum login), bukan data akun.
       final keepLang =

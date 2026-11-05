@@ -53,6 +53,21 @@ void main() {
 
       expect(result, const Right(unit));
       expect(await db.select(db.appSettings).get(), isEmpty);
+      expect(db.sessionSealed, isTrue); // baru dibuka bind akun berikutnya
+    });
+
+    test('T14A.17 · sapuan gagal → Left, segel TERBUKA, data utuh', () async {
+      await seedLocal(completed: true, income: 500000);
+      await db.customStatement(
+        'CREATE TRIGGER gagal BEFORE DELETE ON app_settings '
+        "BEGIN SELECT RAISE(ABORT, 'gagal'); END",
+      );
+
+      final result = await repo.wipeLocalData();
+
+      expect(result.isLeft(), isTrue);
+      expect(db.sessionSealed, isFalse);
+      expect(await db.select(db.appSettings).get(), hasLength(1));
     });
   });
 

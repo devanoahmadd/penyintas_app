@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/features/split/data/models/split_model.dart';
@@ -27,6 +28,16 @@ import 'package:penyintas_app/features/transaction/data/models/transaction_model
 class _Auth extends Mock implements FirebaseAuth {}
 
 class _User extends Mock implements User {}
+
+class _GalatBocor implements Exception {
+  @override
+  String toString() => 'SqliteException: parameters: Budi';
+}
+
+class _JamBocor implements AppClock {
+  @override
+  DateTime now() => throw _GalatBocor();
+}
 
 const _aku = SplitParticipant(id: 'p1', name: '', isMe: true, sharing: true);
 const _akuTalangi = SplitParticipant(
@@ -113,12 +124,15 @@ void main() {
   SplitLedgerWriter penulis({
     SplitLedgerDebugHooks? hooks,
     Future<void> Function()? requestFlush,
+    void Function(Object, StackTrace)? recordError,
+    AppClock? jam,
   }) => SplitLedgerWriter(
     db: db,
     session: SessionGuard(db: db, auth: auth),
-    clock: clock,
+    clock: jam ?? clock,
     requestFlush: requestFlush ?? () async => flush++,
     debugHooks: hooks,
+    recordError: recordError,
   );
 
   Future<List<SyncQueueData>> antrean() =>
@@ -912,6 +926,132 @@ void main() {
         expect(tx.amount, 40000);
         expect(tx.updatedAt, DateTime(2026, 9, 24, 20));
         expect(tx.date, DateTime(2026, 9, 24, 12, 15, 33));
+      },
+    );
+  });
+
+  group('Task 14A · segel, try, saringan', () {
+    test(
+      'T14A.23 · PB1: sapuan lalu commit dengan uid SAMA → NotSignedIn, nol baris, nol antrean',
+      () async {
+        await db.clearAllLocalData();
+        final r = await penulis().commitSave(_req(_rata(90000)));
+        expect(r, const Left<Failure, SplitSaveOutcome>(NotSignedInFailure()));
+        expect(await db.select(db.splits).get(), isEmpty);
+        expect(await antrean(), isEmpty);
+      },
+    );
+
+    test(
+      'T14A.24 · bind sesudah sapuan membuka segel → commit berhasil',
+      () async {
+        await db.clearAllLocalData();
+        await DataOwnerGuard(
+          db: db,
+          auth: auth,
+          onForeignDataCleared: () async {},
+        ).bindCurrentUser();
+        final r = await penulis().commitSave(_req(_rata(90000)));
+        expect(r, const Right<Failure, SplitSaveOutcome>(SplitSaveOk()));
+        expect(await splitRow('s1'), isNotNull);
+        expect(await antrean(), hasLength(1));
+      },
+    );
+
+    test('T14A.25 · commitSave: currentUser melempar → CacheFailure', () async {
+      final w = penulis();
+      when(() => auth.currentUser).thenThrow(StateError('auth rusak'));
+      expect(
+        await w.commitSave(_req(_rata(90000))),
+        const Left<Failure, SplitSaveOutcome>(CacheFailure()),
+      );
+    });
+
+    late List<Object> dicatat;
+    setUp(() => dicatat = []);
+    void catat(Object e, StackTrace _) => dicatat.add(e);
+
+    void tanpaIsi({Pattern? memuat}) {
+      expect(dicatat, hasLength(1));
+      final teks = dicatat.single.toString();
+      expect(teks, isNot(contains('Budi')));
+      expect(teks, contains(memuat ?? 'galat tanpa isi'));
+    }
+
+    test(
+      'T14A.26 · flush gagal tersaring, baik sinkron maupun asinkron',
+      () async {
+        for (final Future<void> Function() flushGagal in [
+          () => throw _GalatBocor(),
+          () async => throw _GalatBocor(),
+        ]) {
+          dicatat.clear();
+          final r = await penulis(
+            requestFlush: flushGagal,
+            recordError: catat,
+          ).commitSave(_req(_rata(90000)));
+          await pumpEventQueue();
+          expect(r.isRight(), isTrue);
+          tanpaIsi();
+        }
+      },
+    );
+
+    test('T14A.27 · previewSave: galat tersaring', () async {
+      final r = await penulis(
+        recordError: catat,
+        jam: _JamBocor(),
+      ).previewSave(_req(_rata(90000)));
+      expect(r, const Left<Failure, SplitSaveOutcome>(CacheFailure()));
+      tanpaIsi();
+    });
+
+    test(
+      'T14A.28 · commitSave: SqliteException asli (memuat judul & nama teman) tersaring',
+      () async {
+        await db.customStatement(
+          'CREATE TRIGGER penuh BEFORE INSERT ON splits '
+          "BEGIN SELECT RAISE(ABORT, 'disk penuh'); END",
+        );
+        final r = await penulis(
+          recordError: catat,
+        ).commitSave(_req(_rata(90000), title: 'Budi Warung'));
+        expect(r, const Left<Failure, SplitSaveOutcome>(CacheFailure()));
+        tanpaIsi(memuat: 'SqliteException');
+        expect(dicatat.single.toString(), isNot(contains('Raka')));
+      },
+    );
+
+    test('T14A.29 · FirebaseException diteruskan utuh', () async {
+      final galat = FirebaseException(plugin: 'firestore', code: 'unavailable');
+      await penulis(
+        recordError: catat,
+        hooks: SplitLedgerDebugHooks(beforeTransaction: () => throw galat),
+      ).commitSave(_req(_rata(90000)));
+      expect(dicatat.single, same(galat));
+    });
+
+    test(
+      'T14A.30 · penolakan codec mencatat kode tetap, bukan nama teman',
+      () async {
+        final r = await penulis(recordError: catat).commitSave(
+          _req(
+            _rata(
+              90000,
+              orang: [
+                _aku,
+                SplitParticipant(
+                  id: 'p2',
+                  name: 'Budi' * 20,
+                  isMe: false,
+                  sharing: true,
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(r, const Left<Failure, SplitSaveOutcome>(ValidationFailure()));
+        tanpaIsi(memuat: 'payload ditolak codec: nama teman');
       },
     );
   });

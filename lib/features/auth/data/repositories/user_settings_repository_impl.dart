@@ -33,6 +33,9 @@ class UserSettingsRepositoryImpl implements UserSettingsRepository {
       await _db.clearAllLocalData();
       return const Right(unit);
     } catch (e, stack) {
+      // Sapuan gagal: akun tetap login dan AuthBloc memancarkan AuthError, jadi
+      // penulisan harus jalan lagi.
+      _db.openSessionSeal();
       _logError(e, stack);
       return const Left(CacheFailure('Gagal membersihkan data lokal.'));
     }

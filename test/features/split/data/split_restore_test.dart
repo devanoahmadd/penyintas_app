@@ -527,6 +527,7 @@ void main() {
       () async {
         await SplitLocalDatasourceImpl(db).writeRestoreMark(9999);
         await db.clearAllLocalData();
+        db.openSessionSeal(); // akun berikut sudah melewati bind
         final remote = _Remote(_dokumen(3));
         await repo(remote).syncSplitsFromRemote();
         expect(remote.panggilan, [null, 'r002']);
@@ -1286,6 +1287,7 @@ void main() {
       final lama = r.syncSplitsFromRemote(); // u1, tertahan di fetchPage
       await pumpEventQueue();
       await db.clearAllLocalData();
+      db.openSessionSeal(); // akun berikut sudah melewati bind
       when(() => user.uid).thenReturn('u2');
 
       final baru = r.syncSplitsFromRemote();
@@ -1337,6 +1339,7 @@ void main() {
         final lama = r.syncSplitsFromRemote();
         await pumpEventQueue();
         await db.clearAllLocalData();
+        db.openSessionSeal(); // login ulang sudah melewati bind
 
         expect(await r.syncSplitsFromRemote(), const Right<Failure, int>(2));
         expect(await semua(), hasLength(2));

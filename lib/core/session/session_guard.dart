@@ -19,6 +19,7 @@ class SessionGuard {
   final FirebaseAuth _auth;
 
   SessionToken? capture() {
+    if (_db.sessionSealed) return null;
     final uid = _auth.currentUser?.uid;
     return uid == null ? null : SessionToken(uid, _db.sessionEpoch);
   }

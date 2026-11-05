@@ -125,7 +125,7 @@ void main() {
         );
         expect(dipanggil, 0);
         expect(dicatat.map((e) => e.toString()), [
-          'Exception: checkConnectivity gagal',
+          'Bad state: galat tanpa isi: _Exception',
         ]);
         expect(await sisa(), hasLength(1));
       },
@@ -367,7 +367,10 @@ void main() {
         SyncOperation.create,
         SyncOperation.delete,
       ]); // K2a menahan delete
-      expect(dicatat.single, isA<TimeoutException>());
+      expect(
+        dicatat.single.toString(),
+        'Bad state: galat tanpa isi: TimeoutException',
+      );
     },
   );
 
@@ -456,7 +459,10 @@ void main() {
         SyncOperation.delete,
       ]);
       expect(dicatat, hasLength(1));
-      expect(dicatat.single, isA<TimeoutException>());
+      expect(
+        dicatat.single.toString(),
+        'Bad state: galat tanpa isi: TimeoutException',
+      );
     });
 
     test('T8.22 · P1×K2a: item path LAIN yang gagal/menunggu tak menghalangi '

@@ -13,6 +13,11 @@ class _MockCoordinator extends Mock implements BootstrapCoordinator {}
 
 class _MockGuard extends Mock implements OnboardingGuard {}
 
+class _GalatBocor implements Exception {
+  @override
+  String toString() => 'SqliteException: parameters: uid-Budi, Budi';
+}
+
 void main() {
   final sl =
       GetIt.instance; // sama dgn `sl` injection_container — app & test berbagi
@@ -60,6 +65,37 @@ void main() {
         result,
         anyOf(isNull, '/dashboard'),
       ); // status done @ /dashboard → null
+    },
+  );
+
+  test(
+    'T14A.8 · V1: ensure() gagal (asinkron maupun sinkron) → /login, status() tak dipanggil',
+    () async {
+      when(
+        () => coordinator.ensure(),
+      ).thenAnswer((_) async => throw StateError('sapuan gagal'));
+      expect(await redirectForAuthedUser('/dashboard'), '/login');
+      when(() => coordinator.ensure()).thenThrow(StateError('sapuan gagal'));
+      expect(await redirectForAuthedUser('/dashboard'), '/login');
+      verifyNever(() => guard.status());
+    },
+  );
+
+  test(
+    'T14A.9 · §7.2: galat bind yang memuat isi tak tercatat mentah',
+    () async {
+      when(
+        () => coordinator.ensure(),
+      ).thenAnswer((_) async => throw _GalatBocor());
+      final dicatat = <Object>[];
+      final hasil = await redirectForAuthedUser(
+        '/dashboard',
+        recordError: (e, _) => dicatat.add(e),
+      );
+      expect(hasil, '/login');
+      expect(dicatat, hasLength(1));
+      expect(dicatat.single.toString(), isNot(contains('Budi')));
+      expect(dicatat.single.toString(), contains('_GalatBocor'));
     },
   );
 }

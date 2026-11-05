@@ -19,6 +19,11 @@ class MockFirebaseUser extends Mock implements User {}
 
 AppDatabase openTestDb() => AppDatabase(NativeDatabase.memory());
 
+class _GalatBocor implements Exception {
+  @override
+  String toString() => 'SqliteException: parameters: Budi';
+}
+
 void main() {
   late AppDatabase db;
   late MockNetworkInfo mockNetwork;
@@ -248,6 +253,78 @@ void main() {
     test('tidak throw saat dipanggil', () {
       final service = buildService()..start();
       expect(() => service.dispose(), returnsNormally);
+    });
+  });
+
+  group('§7.2 saringan isi sebelum pencatatan', () {
+    late List<Object> dicatat;
+
+    setUp(() {
+      dicatat = [];
+      when(() => mockNetwork.isConnected).thenAnswer((_) async => true);
+    });
+
+    SyncService layanan({
+      Future<void> Function(SyncQueueData, FirebaseFirestore)? dispatchFn,
+    }) => SyncService(
+      db: db,
+      networkInfo: mockNetwork,
+      auth: mockAuth,
+      firestore: mockFirestore,
+      dispatchFn: dispatchFn,
+      recordError: (e, _) => dicatat.add(e),
+    );
+
+    void tanpaBudi() {
+      expect(dicatat, hasLength(1));
+      expect(dicatat.single.toString(), isNot(contains('Budi')));
+      expect(dicatat.single.toString(), contains('galat tanpa isi'));
+    }
+
+    test('T14A.18 · galat konektivitas tersaring', () async {
+      when(
+        () => mockNetwork.isConnected,
+      ).thenAnswer((_) => Future<bool>.error(_GalatBocor()));
+      await layanan().requestFlush();
+      tanpaBudi();
+    });
+
+    test('T14A.19 · galat putaran tersaring', () async {
+      when(() => mockAuth.currentUser).thenThrow(_GalatBocor());
+      await layanan().requestFlush();
+      tanpaBudi();
+    });
+
+    test('T14A.20 · galat dispatch transien tersaring', () async {
+      await insertQueueItem();
+      await layanan(
+        dispatchFn: (_, _) async => throw _GalatBocor(),
+      ).requestFlush();
+      tanpaBudi();
+    });
+
+    test('T14A.21 · JSON antrean rusak berisi nama tersaring', () async {
+      await db
+          .into(db.syncQueue)
+          .insert(
+            SyncQueueCompanion.insert(
+              itemId: 's1',
+              collectionPath: 'users/uid-test/splits/s1',
+              data: '{"nama":"Budi"',
+              operation: SyncOperation.create,
+              createdAt: DateTime.now(),
+            ),
+          );
+      await layanan().requestFlush(); // dispatcher asli
+      tanpaBudi();
+      expect(dicatat.single.toString(), contains('FormatException'));
+    });
+
+    test('T14A.22 · FirebaseException diteruskan utuh', () async {
+      final galat = FirebaseException(plugin: 'firestore', code: 'unavailable');
+      await insertQueueItem();
+      await layanan(dispatchFn: (_, _) async => throw galat).requestFlush();
+      expect(dicatat.single, same(galat));
     });
   });
 }

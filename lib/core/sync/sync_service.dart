@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/sync/sync_dispatcher.dart';
 import 'package:penyintas_app/core/sync/sync_paths.dart';
@@ -89,7 +90,7 @@ class SyncService {
     try {
       if (!await _networkInfo.isConnected) return;
     } catch (e, s) {
-      _recordError(e, s);
+      _recordError(tanpaIsi(e), s);
       return;
     }
     await _jadwalkan();
@@ -115,7 +116,7 @@ class SyncService {
         await _prosesSekali();
       } while (_susulan);
     } catch (e, s) {
-      _recordError(e, s);
+      _recordError(tanpaIsi(e), s);
     } finally {
       _putaran = null;
     }
@@ -187,7 +188,7 @@ class SyncService {
           // Transien, ATAU `permission-denied` — App Check yang gagal memakai
           // kode yang sama dengan penolakan rules, jadi BUKAN permanen (E32).
           tertahan.add(item.collectionPath);
-          if (_sudahDicatat.add(item.id)) _recordError(e, stack);
+          if (_sudahDicatat.add(item.id)) _recordError(tanpaIsi(e), stack);
         }
       }
     }

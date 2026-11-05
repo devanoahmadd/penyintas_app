@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
@@ -285,21 +286,40 @@ Future<String?> _redirect(BuildContext context, GoRouterState state) async {
       return publicRoutes.contains(location) ? null : '/login';
     }
 
-    return redirectForAuthedUser(
-      location,
-    ); // Temuan 1/T-3: gate + guard (dapat diuji)
+    // Temuan 1/T-3: gate + guard (dapat diuji). `await` wajib: tanpa itu galat
+    // melewati `catch` di bawah dan go_router menampilkan halaman galat.
+    return await redirectForAuthedUser(location);
   } catch (e, stack) {
     FirebaseCrashlytics.instance.recordError(e, stack);
     return '/login';
   }
 }
 
+void _keCrashlytics(Object e, StackTrace s) {
+  try {
+    FirebaseCrashlytics.instance.recordError(e, s);
+  } catch (_) {}
+}
+
 /// Cabang redirect user terautentikasi. Diekstrak agar **dapat diuji tanpa**
 /// `FirebaseAuth.instance` (T-3). WAJIB `await ensure()` SEBELUM `guard.status()`:
 /// memo per-sesi (jalan sekali), `ensure()` me-reset cache guard di akhir →
 /// guard membaca state ter-bootstrap (tutup jalur fresh-login/reinstall, Temuan 1).
-Future<String?> redirectForAuthedUser(String location) async {
-  await sl<BootstrapCoordinator>().ensure();
+///
+/// V1 — `ensure()` gagal berarti pemilik data tak terikat: arahkan ke `/login`
+/// tanpa membaca status apa pun (gagal-tertutup). [recordError] = seam test
+/// (pola `SyncService.recordError`, P16); produksi = Crashlytics.
+Future<String?> redirectForAuthedUser(
+  String location, {
+  void Function(Object error, StackTrace stack)? recordError,
+}) async {
+  try {
+    await sl<BootstrapCoordinator>().ensure();
+  } catch (e, stack) {
+    // §7.2 — galat bind bisa membawa uid di `parameters:`.
+    (recordError ?? _keCrashlytics)(tanpaIsi(e), stack);
+    return '/login';
+  }
   final status = await sl<OnboardingGuard>().status();
   switch (status) {
     case OnboardingStatus.needsProfile:

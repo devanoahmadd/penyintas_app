@@ -27,6 +27,11 @@ class _Auth extends Mock implements FirebaseAuth {}
 
 class _User extends Mock implements User {}
 
+class _GalatBocor implements Exception {
+  @override
+  String toString() => 'SqliteException: parameters: Budi';
+}
+
 const _aku = SplitParticipant(id: 'p1', name: '', isMe: true, sharing: true);
 const _akuTalangi = SplitParticipant(
   id: 'p1',
@@ -92,12 +97,14 @@ void main() {
   SplitLedgerWriter penulis({
     SplitLedgerDebugHooks? hooks,
     Future<void> Function()? requestFlush,
+    void Function(Object, StackTrace)? recordError,
   }) => SplitLedgerWriter(
     db: db,
     session: SessionGuard(db: db, auth: auth),
     clock: clock,
     requestFlush: requestFlush ?? () async => flush++,
     debugHooks: hooks,
+    recordError: recordError,
   );
 
   Future<List<SyncQueueData>> antrean() =>
@@ -1039,6 +1046,75 @@ void main() {
 
     test('T11.41 · fromRowData menyalin SEMUA kolom persis', () {
       expect(SplitModel.fromRowData(data), model);
+    });
+  });
+
+  group('Task 14A · try & saringan', () {
+    void authRusak() =>
+        when(() => auth.currentUser).thenThrow(StateError('auth rusak'));
+
+    test(
+      'T14A.31 · recordMyShare: currentUser melempar → CacheFailure',
+      () async {
+        final w = penulis();
+        authRusak();
+        expect(
+          await w.recordMyShare(splitId: 's1', category: 'food'),
+          const Left<Failure, RecordShareOutcome>(CacheFailure()),
+        );
+      },
+    );
+
+    test('T14A.32 · delete: currentUser melempar → CacheFailure', () async {
+      final w = penulis();
+      authRusak();
+      expect(
+        await w.delete(splitId: 's1', alsoDeleteTx: false),
+        const Left<Failure, DeletedSplitSnapshot>(CacheFailure()),
+      );
+    });
+
+    test('T14A.33 · undoDelete: currentUser melempar → CacheFailure', () async {
+      final w = await tercatat();
+      final snap = ambil(await w.delete(splitId: 's1', alsoDeleteTx: false));
+      authRusak();
+      expect(
+        await w.undoDelete(snap),
+        const Left<Failure, Unit>(CacheFailure()),
+      );
+    });
+
+    late List<Object> dicatat;
+    setUp(() => dicatat = []);
+
+    SplitLedgerWriter penulisBocor() => penulis(
+      recordError: (e, _) => dicatat.add(e),
+      hooks: SplitLedgerDebugHooks(
+        beforeTransaction: () async => throw _GalatBocor(),
+      ),
+    );
+
+    void tanpaIsi() {
+      expect(dicatat, hasLength(1));
+      expect(dicatat.single.toString(), isNot(contains('Budi')));
+      expect(dicatat.single.toString(), contains('galat tanpa isi'));
+    }
+
+    test('T14A.34 · recordMyShare: galat tersaring', () async {
+      await penulisBocor().recordMyShare(splitId: 's1', category: 'food');
+      tanpaIsi();
+    });
+
+    test('T14A.35 · delete: galat tersaring', () async {
+      await penulisBocor().delete(splitId: 's1', alsoDeleteTx: false);
+      tanpaIsi();
+    });
+
+    test('T14A.36 · undoDelete: galat tersaring', () async {
+      final w = await tercatat();
+      final snap = ambil(await w.delete(splitId: 's1', alsoDeleteTx: false));
+      await penulisBocor().undoDelete(snap);
+      tanpaIsi();
     });
   });
 }
