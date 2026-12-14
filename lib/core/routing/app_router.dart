@@ -290,7 +290,7 @@ Future<String?> _redirect(BuildContext context, GoRouterState state) async {
     // melewati `catch` di bawah dan go_router menampilkan halaman galat.
     return await redirectForAuthedUser(location);
   } catch (e, stack) {
-    FirebaseCrashlytics.instance.recordError(e, stack);
+    _keCrashlytics(tanpaIsi(e), stack); // M2 — tersaring & tak melempar
     return '/login';
   }
 }

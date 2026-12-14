@@ -259,6 +259,8 @@ void main() {
     c.reset();
     expect(c.isDone, false);
     await c.ensure();
+    // V1 — login berikutnya WAJIB mengikat pemilik lagi (bukan memo per proses).
+    verify(() => dataOwner.bindCurrentUser()).called(2);
     verify(
       () => prefsRepo.syncOnLaunch(
         budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
@@ -399,6 +401,79 @@ void main() {
     verify(() => splitRepo.reevaluatePayloadStates()).called(2);
   });
 
+  /// Semua langkah `_run` sesudah bind; masing-masing mencatat diri SEKETIKA
+  /// saat dipanggil, sehingga langkah yang berjalan sebelum bind selesai
+  /// pasti mendahului 'bind' di [urutan].
+  const semuaLangkah = [
+    'identity',
+    'budget',
+    'goal',
+    'bills',
+    'streak',
+    'challenge',
+    'split',
+    'reevaluate',
+    'prefs',
+    'bills-aktif',
+    'push-marks',
+    'push-challenges',
+  ];
+
+  void catatSemuaLangkah(List<String> urutan) {
+    when(() => syncUserSettings(any())).thenAnswer((_) async {
+      urutan.add('identity');
+      return const Right(unit);
+    });
+    when(() => budgetRepo.syncBudgetFromRemote()).thenAnswer((_) async {
+      urutan.add('budget');
+      return const Right(null);
+    });
+    when(() => goalRepo.syncGoalsFromRemote()).thenAnswer((_) async {
+      urutan.add('goal');
+      return const Right(0);
+    });
+    when(() => billRepo.syncBillsFromRemote()).thenAnswer((_) async {
+      urutan.add('bills');
+      return const Right(0);
+    });
+    when(() => streakRepo.syncMarksFromRemote()).thenAnswer((_) async {
+      urutan.add('streak');
+      return const Right(0);
+    });
+    when(() => challengeRepo.syncChallengesFromRemote()).thenAnswer((_) async {
+      urutan.add('challenge');
+      return const Right(null);
+    });
+    when(() => splitRepo.syncSplitsFromRemote()).thenAnswer((_) async {
+      urutan.add('split');
+      return const Right(0);
+    });
+    when(() => splitRepo.reevaluatePayloadStates()).thenAnswer((_) async {
+      urutan.add('reevaluate');
+      return const Right(0);
+    });
+    when(
+      () => prefsRepo.syncOnLaunch(
+        budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
+      ),
+    ).thenAnswer((_) async {
+      urutan.add('prefs');
+      return const Right(unit);
+    });
+    when(() => billRepo.watchActiveBills()).thenAnswer((_) {
+      urutan.add('bills-aktif');
+      return Stream.value(const Right(<BillEntity>[]));
+    });
+    when(() => streakRepo.pushPendingMarks()).thenAnswer((_) async {
+      urutan.add('push-marks');
+      return 0;
+    });
+    when(() => challengeRepo.pushPendingChallenges()).thenAnswer((_) async {
+      urutan.add('push-challenges');
+      return const Right(null);
+    });
+  }
+
   test('T14A.6 · V1: pemilik diikat SEBELUM restore apa pun', () async {
     final urutan = <String>[];
     // Bind SELESAI baru dicatat: mutan paralel yang menaruh bind di urutan
@@ -407,13 +482,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       urutan.add('bind');
     });
-    when(() => splitRepo.syncSplitsFromRemote()).thenAnswer((_) async {
-      urutan.add('restore-split');
-      return const Right(0);
-    });
+    catatSemuaLangkah(urutan);
     await build().ensure();
     expect(urutan.first, 'bind');
-    expect(urutan, contains('restore-split'));
+    expect(urutan, containsAll(semuaLangkah));
   });
 
   test(
@@ -422,8 +494,30 @@ void main() {
       when(
         () => dataOwner.bindCurrentUser(),
       ).thenThrow(StateError('sapuan gagal'));
+      final urutan = <String>[];
+      catatSemuaLangkah(urutan);
       await expectLater(build().ensure(), throwsStateError);
+      expect(
+        urutan,
+        isEmpty,
+        reason: 'tak satu pun langkah restore boleh jalan',
+      );
+      verifyNever(() => syncUserSettings(any()));
+      verifyNever(() => budgetRepo.syncBudgetFromRemote());
+      verifyNever(() => goalRepo.syncGoalsFromRemote());
+      verifyNever(() => billRepo.syncBillsFromRemote());
+      verifyNever(() => streakRepo.syncMarksFromRemote());
+      verifyNever(() => challengeRepo.syncChallengesFromRemote());
       verifyNever(() => splitRepo.syncSplitsFromRemote());
+      verifyNever(() => splitRepo.reevaluatePayloadStates());
+      verifyNever(
+        () => prefsRepo.syncOnLaunch(
+          budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
+        ),
+      );
+      verifyNever(() => billRepo.watchActiveBills());
+      verifyNever(() => streakRepo.pushPendingMarks());
+      verifyNever(() => challengeRepo.pushPendingChallenges());
       expect(onCompleteCalls, 0);
     },
   );

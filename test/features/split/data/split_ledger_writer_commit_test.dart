@@ -1022,6 +1022,16 @@ void main() {
       },
     );
 
+    test('T14A.41 · M4: turunan Error (StateError) juga tersaring', () async {
+      await penulis(
+        recordError: catat,
+        hooks: SplitLedgerDebugHooks(
+          beforeTransaction: () => throw StateError('Budi'),
+        ),
+      ).commitSave(_req(_rata(90000)));
+      tanpaIsi();
+    });
+
     test('T14A.29 · FirebaseException diteruskan utuh', () async {
       final galat = FirebaseException(plugin: 'firestore', code: 'unavailable');
       await penulis(
