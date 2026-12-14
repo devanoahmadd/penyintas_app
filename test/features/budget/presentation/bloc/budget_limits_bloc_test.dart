@@ -91,7 +91,9 @@ BudgetOverviewEntity _emptyOverview() => const BudgetOverviewEntity(
   totalLimitSet: 0,
   totalSpentInLimited: 0,
   overallStatus: BudgetStatus.safe,
-  remainingDays: 10,
+  // Mustahil sama dengan hasil hitungan jam dinding: seed yang kebetulan identik
+  // membuat bloc tak memancarkan state (dedup) dan test merah di hari tertentu.
+  remainingDays: 999,
   daysElapsed: 20,
 );
 
