@@ -1,0 +1,1382 @@
+[
+  {
+    "nama": "maksimum Per item: 20 orang, 100 item, total 10⁹, judul ASCII 60, meName 80",
+    "docId": "kontrak-1",
+    "data": {
+      "id": "kontrak-1",
+      "title": "JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ",
+      "dayKey": 20260924,
+      "mode": "itemized",
+      "total": 1000000000,
+      "myShare": 50000000,
+      "paidByMe": true,
+      "payload": {
+        "v": 1,
+        "currency": "IDR",
+        "payerId": "p0",
+        "participants": [
+          {
+            "id": "p0",
+            "name": "",
+            "isMe": true,
+            "sharing": true
+          },
+          {
+            "id": "p1",
+            "name": "Teman01xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p2",
+            "name": "Teman02xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p3",
+            "name": "Teman03xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p4",
+            "name": "Teman04xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p5",
+            "name": "Teman05xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p6",
+            "name": "Teman06xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p7",
+            "name": "Teman07xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p8",
+            "name": "Teman08xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p9",
+            "name": "Teman09xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p10",
+            "name": "Teman10xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p11",
+            "name": "Teman11xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p12",
+            "name": "Teman12xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p13",
+            "name": "Teman13xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p14",
+            "name": "Teman14xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p15",
+            "name": "Teman15xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p16",
+            "name": "Teman16xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p17",
+            "name": "Teman17xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p18",
+            "name": "Teman18xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p19",
+            "name": "Teman19xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          }
+        ],
+        "items": [
+          {
+            "id": "i0",
+            "name": "Item000yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p0"
+            ]
+          },
+          {
+            "id": "i1",
+            "name": "Item001yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p1"
+            ]
+          },
+          {
+            "id": "i2",
+            "name": "Item002yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p2"
+            ]
+          },
+          {
+            "id": "i3",
+            "name": "Item003yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p3"
+            ]
+          },
+          {
+            "id": "i4",
+            "name": "Item004yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p4"
+            ]
+          },
+          {
+            "id": "i5",
+            "name": "Item005yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p5"
+            ]
+          },
+          {
+            "id": "i6",
+            "name": "Item006yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p6"
+            ]
+          },
+          {
+            "id": "i7",
+            "name": "Item007yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p7"
+            ]
+          },
+          {
+            "id": "i8",
+            "name": "Item008yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p8"
+            ]
+          },
+          {
+            "id": "i9",
+            "name": "Item009yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p9"
+            ]
+          },
+          {
+            "id": "i10",
+            "name": "Item010yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p10"
+            ]
+          },
+          {
+            "id": "i11",
+            "name": "Item011yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p11"
+            ]
+          },
+          {
+            "id": "i12",
+            "name": "Item012yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p12"
+            ]
+          },
+          {
+            "id": "i13",
+            "name": "Item013yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p13"
+            ]
+          },
+          {
+            "id": "i14",
+            "name": "Item014yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p14"
+            ]
+          },
+          {
+            "id": "i15",
+            "name": "Item015yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p15"
+            ]
+          },
+          {
+            "id": "i16",
+            "name": "Item016yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p16"
+            ]
+          },
+          {
+            "id": "i17",
+            "name": "Item017yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p17"
+            ]
+          },
+          {
+            "id": "i18",
+            "name": "Item018yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p18"
+            ]
+          },
+          {
+            "id": "i19",
+            "name": "Item019yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p19"
+            ]
+          },
+          {
+            "id": "i20",
+            "name": "Item020yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p0"
+            ]
+          },
+          {
+            "id": "i21",
+            "name": "Item021yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p1"
+            ]
+          },
+          {
+            "id": "i22",
+            "name": "Item022yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p2"
+            ]
+          },
+          {
+            "id": "i23",
+            "name": "Item023yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p3"
+            ]
+          },
+          {
+            "id": "i24",
+            "name": "Item024yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p4"
+            ]
+          },
+          {
+            "id": "i25",
+            "name": "Item025yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p5"
+            ]
+          },
+          {
+            "id": "i26",
+            "name": "Item026yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p6"
+            ]
+          },
+          {
+            "id": "i27",
+            "name": "Item027yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p7"
+            ]
+          },
+          {
+            "id": "i28",
+            "name": "Item028yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p8"
+            ]
+          },
+          {
+            "id": "i29",
+            "name": "Item029yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p9"
+            ]
+          },
+          {
+            "id": "i30",
+            "name": "Item030yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p10"
+            ]
+          },
+          {
+            "id": "i31",
+            "name": "Item031yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p11"
+            ]
+          },
+          {
+            "id": "i32",
+            "name": "Item032yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p12"
+            ]
+          },
+          {
+            "id": "i33",
+            "name": "Item033yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p13"
+            ]
+          },
+          {
+            "id": "i34",
+            "name": "Item034yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p14"
+            ]
+          },
+          {
+            "id": "i35",
+            "name": "Item035yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p15"
+            ]
+          },
+          {
+            "id": "i36",
+            "name": "Item036yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p16"
+            ]
+          },
+          {
+            "id": "i37",
+            "name": "Item037yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p17"
+            ]
+          },
+          {
+            "id": "i38",
+            "name": "Item038yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p18"
+            ]
+          },
+          {
+            "id": "i39",
+            "name": "Item039yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p19"
+            ]
+          },
+          {
+            "id": "i40",
+            "name": "Item040yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p0"
+            ]
+          },
+          {
+            "id": "i41",
+            "name": "Item041yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p1"
+            ]
+          },
+          {
+            "id": "i42",
+            "name": "Item042yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p2"
+            ]
+          },
+          {
+            "id": "i43",
+            "name": "Item043yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p3"
+            ]
+          },
+          {
+            "id": "i44",
+            "name": "Item044yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p4"
+            ]
+          },
+          {
+            "id": "i45",
+            "name": "Item045yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p5"
+            ]
+          },
+          {
+            "id": "i46",
+            "name": "Item046yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p6"
+            ]
+          },
+          {
+            "id": "i47",
+            "name": "Item047yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p7"
+            ]
+          },
+          {
+            "id": "i48",
+            "name": "Item048yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p8"
+            ]
+          },
+          {
+            "id": "i49",
+            "name": "Item049yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p9"
+            ]
+          },
+          {
+            "id": "i50",
+            "name": "Item050yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p10"
+            ]
+          },
+          {
+            "id": "i51",
+            "name": "Item051yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p11"
+            ]
+          },
+          {
+            "id": "i52",
+            "name": "Item052yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p12"
+            ]
+          },
+          {
+            "id": "i53",
+            "name": "Item053yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p13"
+            ]
+          },
+          {
+            "id": "i54",
+            "name": "Item054yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p14"
+            ]
+          },
+          {
+            "id": "i55",
+            "name": "Item055yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p15"
+            ]
+          },
+          {
+            "id": "i56",
+            "name": "Item056yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p16"
+            ]
+          },
+          {
+            "id": "i57",
+            "name": "Item057yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p17"
+            ]
+          },
+          {
+            "id": "i58",
+            "name": "Item058yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p18"
+            ]
+          },
+          {
+            "id": "i59",
+            "name": "Item059yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p19"
+            ]
+          },
+          {
+            "id": "i60",
+            "name": "Item060yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p0"
+            ]
+          },
+          {
+            "id": "i61",
+            "name": "Item061yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p1"
+            ]
+          },
+          {
+            "id": "i62",
+            "name": "Item062yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p2"
+            ]
+          },
+          {
+            "id": "i63",
+            "name": "Item063yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p3"
+            ]
+          },
+          {
+            "id": "i64",
+            "name": "Item064yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p4"
+            ]
+          },
+          {
+            "id": "i65",
+            "name": "Item065yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p5"
+            ]
+          },
+          {
+            "id": "i66",
+            "name": "Item066yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p6"
+            ]
+          },
+          {
+            "id": "i67",
+            "name": "Item067yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p7"
+            ]
+          },
+          {
+            "id": "i68",
+            "name": "Item068yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p8"
+            ]
+          },
+          {
+            "id": "i69",
+            "name": "Item069yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p9"
+            ]
+          },
+          {
+            "id": "i70",
+            "name": "Item070yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p10"
+            ]
+          },
+          {
+            "id": "i71",
+            "name": "Item071yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p11"
+            ]
+          },
+          {
+            "id": "i72",
+            "name": "Item072yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p12"
+            ]
+          },
+          {
+            "id": "i73",
+            "name": "Item073yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p13"
+            ]
+          },
+          {
+            "id": "i74",
+            "name": "Item074yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p14"
+            ]
+          },
+          {
+            "id": "i75",
+            "name": "Item075yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p15"
+            ]
+          },
+          {
+            "id": "i76",
+            "name": "Item076yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p16"
+            ]
+          },
+          {
+            "id": "i77",
+            "name": "Item077yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p17"
+            ]
+          },
+          {
+            "id": "i78",
+            "name": "Item078yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p18"
+            ]
+          },
+          {
+            "id": "i79",
+            "name": "Item079yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p19"
+            ]
+          },
+          {
+            "id": "i80",
+            "name": "Item080yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p0"
+            ]
+          },
+          {
+            "id": "i81",
+            "name": "Item081yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p1"
+            ]
+          },
+          {
+            "id": "i82",
+            "name": "Item082yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p2"
+            ]
+          },
+          {
+            "id": "i83",
+            "name": "Item083yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p3"
+            ]
+          },
+          {
+            "id": "i84",
+            "name": "Item084yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p4"
+            ]
+          },
+          {
+            "id": "i85",
+            "name": "Item085yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p5"
+            ]
+          },
+          {
+            "id": "i86",
+            "name": "Item086yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p6"
+            ]
+          },
+          {
+            "id": "i87",
+            "name": "Item087yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p7"
+            ]
+          },
+          {
+            "id": "i88",
+            "name": "Item088yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p8"
+            ]
+          },
+          {
+            "id": "i89",
+            "name": "Item089yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p9"
+            ]
+          },
+          {
+            "id": "i90",
+            "name": "Item090yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p10"
+            ]
+          },
+          {
+            "id": "i91",
+            "name": "Item091yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p11"
+            ]
+          },
+          {
+            "id": "i92",
+            "name": "Item092yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p12"
+            ]
+          },
+          {
+            "id": "i93",
+            "name": "Item093yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p13"
+            ]
+          },
+          {
+            "id": "i94",
+            "name": "Item094yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p14"
+            ]
+          },
+          {
+            "id": "i95",
+            "name": "Item095yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p15"
+            ]
+          },
+          {
+            "id": "i96",
+            "name": "Item096yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p16"
+            ]
+          },
+          {
+            "id": "i97",
+            "name": "Item097yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p17"
+            ]
+          },
+          {
+            "id": "i98",
+            "name": "Item098yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p18"
+            ]
+          },
+          {
+            "id": "i99",
+            "name": "Item099yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "amount": 10000000,
+            "assignees": [
+              "p19"
+            ]
+          }
+        ],
+        "equalTotal": null,
+        "taxBp": 0,
+        "serviceBp": 0,
+        "discount": 0,
+        "totalOverride": null,
+        "result": {
+          "cv": 1,
+          "grandTotal": 1000000000,
+          "shares": {
+            "p0": 50000000,
+            "p1": 50000000,
+            "p2": 50000000,
+            "p3": 50000000,
+            "p4": 50000000,
+            "p5": 50000000,
+            "p6": 50000000,
+            "p7": 50000000,
+            "p8": 50000000,
+            "p9": 50000000,
+            "p10": 50000000,
+            "p11": 50000000,
+            "p12": 50000000,
+            "p13": 50000000,
+            "p14": 50000000,
+            "p15": 50000000,
+            "p16": 50000000,
+            "p17": 50000000,
+            "p18": 50000000,
+            "p19": 50000000
+          },
+          "meName": "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"
+        }
+      },
+      "createdAt": 1790253000000,
+      "updatedAt": 1790253000000
+    }
+  },
+  {
+    "nama": "judul emoji ZWJ tepat 240 byte",
+    "docId": "kontrak-2",
+    "data": {
+      "id": "kontrak-2",
+      "title": "👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦aaaaaaaaaaaaaaa",
+      "dayKey": 20260924,
+      "mode": "equal",
+      "total": 50000,
+      "myShare": 25000,
+      "paidByMe": true,
+      "payload": {
+        "v": 1,
+        "currency": "IDR",
+        "payerId": "p0",
+        "participants": [
+          {
+            "id": "p0",
+            "name": "",
+            "isMe": true,
+            "sharing": true
+          },
+          {
+            "id": "p1",
+            "name": "Raka",
+            "isMe": false,
+            "sharing": true
+          }
+        ],
+        "items": [],
+        "equalTotal": 50000,
+        "taxBp": 0,
+        "serviceBp": 0,
+        "discount": 0,
+        "totalOverride": null,
+        "result": {
+          "cv": 1,
+          "grandTotal": 50000,
+          "shares": {
+            "p0": 25000,
+            "p1": 25000
+          },
+          "meName": "Devano"
+        }
+      },
+      "createdAt": 1790253000000,
+      "updatedAt": 1790253000000
+    }
+  },
+  {
+    "nama": "judul zalgo tepat 240 byte",
+    "docId": "kontrak-3",
+    "data": {
+      "id": "kontrak-3",
+      "title": "á́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́b",
+      "dayKey": 20260924,
+      "mode": "equal",
+      "total": 50000,
+      "myShare": 25000,
+      "paidByMe": true,
+      "payload": {
+        "v": 1,
+        "currency": "IDR",
+        "payerId": "p0",
+        "participants": [
+          {
+            "id": "p0",
+            "name": "",
+            "isMe": true,
+            "sharing": true
+          },
+          {
+            "id": "p1",
+            "name": "Raka",
+            "isMe": false,
+            "sharing": true
+          }
+        ],
+        "items": [],
+        "equalTotal": 50000,
+        "taxBp": 0,
+        "serviceBp": 0,
+        "discount": 0,
+        "totalOverride": null,
+        "result": {
+          "cv": 1,
+          "grandTotal": 50000,
+          "shares": {
+            "p0": 25000,
+            "p1": 25000
+          },
+          "meName": "Devano"
+        }
+      },
+      "createdAt": 1790253000000,
+      "updatedAt": 1790253000000
+    }
+  },
+  {
+    "nama": "Rata 20 orang, Aku menalangi, total 10⁹, meName null",
+    "docId": "kontrak-4",
+    "data": {
+      "id": "kontrak-4",
+      "title": "",
+      "dayKey": 20260924,
+      "mode": "equal",
+      "total": 1000000000,
+      "myShare": 0,
+      "paidByMe": true,
+      "payload": {
+        "v": 1,
+        "currency": "IDR",
+        "payerId": "p0",
+        "participants": [
+          {
+            "id": "p0",
+            "name": "",
+            "isMe": true,
+            "sharing": false
+          },
+          {
+            "id": "p1",
+            "name": "Teman01xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p2",
+            "name": "Teman02xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p3",
+            "name": "Teman03xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p4",
+            "name": "Teman04xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p5",
+            "name": "Teman05xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p6",
+            "name": "Teman06xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p7",
+            "name": "Teman07xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p8",
+            "name": "Teman08xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p9",
+            "name": "Teman09xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p10",
+            "name": "Teman10xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p11",
+            "name": "Teman11xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p12",
+            "name": "Teman12xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p13",
+            "name": "Teman13xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p14",
+            "name": "Teman14xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p15",
+            "name": "Teman15xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p16",
+            "name": "Teman16xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p17",
+            "name": "Teman17xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p18",
+            "name": "Teman18xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          },
+          {
+            "id": "p19",
+            "name": "Teman19xxxxxxxxxxxxxxxxxxxxxxx",
+            "isMe": false,
+            "sharing": true
+          }
+        ],
+        "items": [],
+        "equalTotal": 1000000000,
+        "taxBp": 0,
+        "serviceBp": 0,
+        "discount": 0,
+        "totalOverride": null,
+        "result": {
+          "cv": 1,
+          "grandTotal": 1000000000,
+          "shares": {
+            "p1": 52631596,
+            "p2": 52631578,
+            "p3": 52631578,
+            "p4": 52631578,
+            "p5": 52631578,
+            "p6": 52631578,
+            "p7": 52631578,
+            "p8": 52631578,
+            "p9": 52631578,
+            "p10": 52631578,
+            "p11": 52631578,
+            "p12": 52631578,
+            "p13": 52631578,
+            "p14": 52631578,
+            "p15": 52631578,
+            "p16": 52631578,
+            "p17": 52631578,
+            "p18": 52631578,
+            "p19": 52631578
+          },
+          "meName": null
+        }
+      },
+      "createdAt": 1790253000000,
+      "updatedAt": 1790253000000
+    }
+  },
+  {
+    "nama": "Per item pajak + service + diskon",
+    "docId": "kontrak-5",
+    "data": {
+      "id": "kontrak-5",
+      "title": "Warung Bu Tini",
+      "dayKey": 20200101,
+      "mode": "itemized",
+      "total": 47388,
+      "myShare": 28433,
+      "paidByMe": true,
+      "payload": {
+        "v": 1,
+        "currency": "IDR",
+        "payerId": "p0",
+        "participants": [
+          {
+            "id": "p0",
+            "name": "",
+            "isMe": true,
+            "sharing": true
+          },
+          {
+            "id": "p1",
+            "name": "Raka",
+            "isMe": false,
+            "sharing": true
+          }
+        ],
+        "items": [
+          {
+            "id": "i1",
+            "name": "nasi",
+            "amount": 30000,
+            "assignees": [
+              "p0"
+            ]
+          },
+          {
+            "id": "i2",
+            "name": "mie",
+            "amount": 20000,
+            "assignees": [
+              "p1"
+            ]
+          }
+        ],
+        "equalTotal": null,
+        "taxBp": 1150,
+        "serviceBp": 500,
+        "discount": 10000,
+        "totalOverride": null,
+        "result": {
+          "cv": 1,
+          "grandTotal": 47388,
+          "shares": {
+            "p0": 28433,
+            "p1": 18955
+          },
+          "meName": "Devano"
+        }
+      },
+      "createdAt": 1790253000000,
+      "updatedAt": 1790253000000
+    }
+  },
+  {
+    "nama": "override aktif + persen di luar rentang (P13 → 0)",
+    "docId": "kontrak-6",
+    "data": {
+      "id": "kontrak-6",
+      "title": "Struk",
+      "dayKey": 20260924,
+      "mode": "itemized",
+      "total": 61000,
+      "myShare": 36600,
+      "paidByMe": true,
+      "payload": {
+        "v": 1,
+        "currency": "IDR",
+        "payerId": "p0",
+        "participants": [
+          {
+            "id": "p0",
+            "name": "",
+            "isMe": true,
+            "sharing": true
+          },
+          {
+            "id": "p1",
+            "name": "Raka",
+            "isMe": false,
+            "sharing": true
+          }
+        ],
+        "items": [
+          {
+            "id": "i1",
+            "name": "nasi",
+            "amount": 30000,
+            "assignees": [
+              "p0"
+            ]
+          },
+          {
+            "id": "i2",
+            "name": "mie",
+            "amount": 20000,
+            "assignees": [
+              "p1"
+            ]
+          }
+        ],
+        "equalTotal": null,
+        "taxBp": 0,
+        "serviceBp": 0,
+        "discount": 0,
+        "totalOverride": 61000,
+        "result": {
+          "cv": 1,
+          "grandTotal": 61000,
+          "shares": {
+            "p0": 36600,
+            "p1": 24400
+          },
+          "meName": "Devano"
+        }
+      },
+      "createdAt": 1790253000000,
+      "updatedAt": 1790253000000
+    }
+  }
+]
