@@ -1019,6 +1019,148 @@ class AppLocalizations {
       _isi('split_default_title', {'date': date});
   String get splitListAnd => _t('split_list_and');
   String get splitShareUntitled => _t('split_share_untitled');
+
+  // ── A3 Bagi Tagihan — UI (Task 16). V17: placeholder lewat `_isi` (satu-lintasan). ──
+  String get splitListTitle => _t('split_list_title');
+  String get splitNew => _t('split_new');
+  String get splitEmptyBody => _t('split_empty_body');
+  String get splitEmptyCta => _t('split_empty_cta');
+  String get splitBadgeRecorded => _t('split_badge_recorded');
+  String get splitBadgeUnrecorded => _t('split_badge_unrecorded');
+  String get splitBadgeNewer => _t('split_badge_newer');
+  String get splitBadgeCorrupt => _t('split_badge_corrupt');
+  String splitRowShare(String amount) =>
+      _isi('split_row_share', {'amount': amount});
+  String splitMonthCount(int n) => _isi('split_month_count', {'n': '$n'});
+  String splitMonthYourShare(String amount) =>
+      _isi('split_month_your_share', {'amount': amount});
+  String splitMonthCovered(String amount) =>
+      _isi('split_month_covered', {'amount': amount});
+  String splitMonthUnrecorded(String amount) =>
+      _isi('split_month_unrecorded', {'amount': amount});
+  String get splitEditorTitleNew => _t('split_editor_title_new');
+  String get splitEditorTitleEdit => _t('split_editor_title_edit');
+  String get splitModeEqual => _t('split_mode_equal');
+  String get splitModeItemized => _t('split_mode_itemized');
+  String get splitAddPerson => _t('split_add_person');
+  String get splitMeSharing => _t('split_me_sharing');
+  String splitPayerRow(String name) => _isi('split_payer_row', {'name': name});
+  String get splitPayerSheetTitle => _t('split_payer_sheet_title');
+  String get splitTotalOnReceipt => _t('split_total_on_receipt');
+  String get splitAddItem => _t('split_add_item');
+  String get splitItemUnassigned => _t('split_item_unassigned');
+  String splitItemAssignSemantics(String item, String names) =>
+      _isi('split_item_assign_semantics', {'item': item, 'names': names});
+  String get splitTaxLabel => _t('split_tax_label');
+  String get splitServiceLabel => _t('split_service_label');
+  String get splitDiscountLabel => _t('split_discount_label');
+  String get splitOverrideInactive => _t('split_override_inactive');
+  String get splitUseAutoTotal => _t('split_use_auto_total');
+  String get splitOverrideWarning => _t('split_override_warning');
+  String get splitPercentHint => _t('split_percent_hint');
+  String get splitTitleLabel => _t('split_title_label');
+  String get splitDateLabel => _t('split_date_label');
+  String get splitDateMovesRecord => _t('split_date_moves_record');
+  String get splitYourShare => _t('split_your_share');
+  String get splitSeeResult => _t('split_see_result');
+  String get splitDiscardTitle => _t('split_discard_title');
+  String get splitDiscardBody => _t('split_discard_body');
+  String get splitDiscardConfirm => _t('split_discard_confirm');
+  // V25 — batas diisi dari konstanta (kSplitMax*), tak pernah ditulis di JSON.
+  String splitLimitPeople(int n) => _isi('split_limit_people', {'n': '$n'});
+  String splitLimitItems(int n) => _isi('split_limit_items', {'n': '$n'});
+  String splitInvalidMore(int n) => _isi('split_invalid_more', {'n': '$n'});
+  String get splitInvalidTooFewPeople => _t('split_invalid_too_few_people');
+  String get splitInvalidNoSharer => _t('split_invalid_no_sharer');
+  String get splitInvalidEmptyItems => _t('split_invalid_empty_items');
+  String get splitInvalidUnassignedItem => _t('split_invalid_unassigned_item');
+  String splitInvalidItemAmount(String min, String max) =>
+      _isi('split_invalid_item_amount', {'min': min, 'max': max});
+  String get splitInvalidTax => _t('split_invalid_tax');
+  String get splitInvalidService => _t('split_invalid_service');
+  String get splitInvalidDiscount => _t('split_invalid_discount');
+  String splitInvalidSubtotal(String amount) =>
+      _isi('split_invalid_subtotal', {'amount': amount});
+  String get splitInvalidTotalEmpty => _t('split_invalid_total_empty');
+  String splitInvalidTotalLarge(String amount) =>
+      _isi('split_invalid_total_large', {'amount': amount});
+  String splitInvalidSharerWithoutItem(String name) =>
+      _isi('split_invalid_sharer_without_item', {'name': name});
+  String splitInvalidTotalBelowSharers(int n) =>
+      _isi('split_invalid_total_below_sharers', {'n': '$n'});
+  String splitNameSameAsYou(String name) =>
+      _isi('split_name_same_as_you', {'name': name});
+  String splitNameDuplicate(String name) =>
+      _isi('split_name_duplicate', {'name': name});
+  String splitActionRemoveFriend(String name) =>
+      _isi('split_action_remove_friend', {'name': name});
+  String get splitActionStopSharing => _t('split_action_stop_sharing');
+  String splitYouCovered(String amount) =>
+      _isi('split_you_covered', {'amount': amount});
+  String get splitYouNotSharing => _t('split_you_not_sharing');
+  String get splitTextTooLong => _t('split_text_too_long');
+  String get splitSessionExpired => _t('split_session_expired');
+  String splitE8Body(String zero, String amount) =>
+      _isi('split_e8_body', {'zero': zero, 'amount': amount});
+  String get splitE8Delete => _t('split_e8_delete');
+  String get splitE8Cancel => _t('split_e8_cancel');
+  String get splitSaveFailed => _t('split_save_failed');
+  String get splitNameSheetTitle => _t('split_name_sheet_title');
+  String get splitNameHint => _t('split_name_hint');
+  String get splitNameSuggestions => _t('split_name_suggestions');
+  String get splitAddConfirm => _t('split_add_confirm');
+  String get splitItemSheetTitle => _t('split_item_sheet_title');
+  String get splitItemSheetTitleEdit => _t('split_item_sheet_title_edit');
+  String get splitItemNameHint => _t('split_item_name_hint');
+  String get splitItemDelete => _t('split_item_delete');
+  String splitItemAmountInvalid(String min, String max) =>
+      _isi('split_item_amount_invalid', {'min': min, 'max': max});
+  String get splitDetailTitle => _t('split_detail_title');
+  String splitPaidByMeNote(String amount) =>
+      _isi('split_paid_by_me_note', {'amount': amount});
+  String splitRecordedRow(String category) =>
+      _isi('split_recorded_row', {'category': category});
+  String get splitRecordMyShare => _t('split_record_my_share');
+  String get splitAlreadyRecorded => _t('split_already_recorded');
+  String get splitRecordedDone => _t('split_recorded_done');
+  String get splitRecordCategory => _t('split_record_category');
+  String get splitRecordDateNote => _t('split_record_date_note');
+  String get splitRecordSave => _t('split_record_save');
+  String get splitMenuEdit => _t('split_menu_edit');
+  String get splitMenuDelete => _t('split_menu_delete');
+  String get splitDeleteTitle => _t('split_delete_title');
+  String splitDeleteAlsoRecord(String amount) =>
+      _isi('split_delete_also_record', {'amount': amount});
+  String get splitDeleted => _t('split_deleted');
+  String get splitUndo => _t('split_undo');
+  String get splitDeleteFailed => _t('split_delete_failed');
+  String get splitUnopenableNewer => _t('split_unopenable_newer');
+  String get splitUnopenableCorrupt => _t('split_unopenable_corrupt');
+  String get splitNotFound => _t('split_not_found');
+  String get splitShare => _t('split_share');
+  String get splitShareSendText => _t('split_share_send_text');
+  String get splitShareSendImage => _t('split_share_send_image');
+  String get splitShareCopy => _t('split_share_copy');
+  String get splitShareCopied => _t('split_share_copied');
+  String get splitPreviewTitle => _t('split_preview_title');
+  String get splitPreviewSend => _t('split_preview_send');
+  String get splitPreviewCompactNote => _t('split_preview_compact_note');
+  String get splitImageFailed => _t('split_image_failed');
+  String get txSplitChip => _t('tx_split_chip');
+  String txSplitLockedNote(String title) =>
+      _isi('tx_split_locked_note', {'title': title});
+  String get txSplitOriginUnopenable => _t('tx_split_origin_unopenable');
+  String get logoutPendingTitle => _t('logout_pending_title');
+  String get logoutPendingBody => _t('logout_pending_body');
+  String get logoutPendingWait => _t('logout_pending_wait');
+  String get logoutPendingLeave => _t('logout_pending_leave');
+  // Rev 12
+  String get splitListLoadFailed => _t('split_list_load_failed');
+  String get splitUndoFailed => _t('split_undo_failed');
+  String get splitDeletePermanent => _t('split_delete_permanent');
+  String splitZeroShareWarning(String amount) =>
+      _isi('split_zero_share_warning', {'amount': amount});
+  String get logoutPendingRetry => _t('logout_pending_retry');
 }
 
 class _AppLocalizationsDelegate

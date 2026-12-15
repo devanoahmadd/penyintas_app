@@ -72,8 +72,18 @@ void main() {
   test(
     'T6.3 · arah balik: semua kunci split_share_* di id.json terdaftar di tabel',
     () {
+      // Kunci tombol UI Task 16, bukan bagian teks share.
+      const ui = {
+        'split_share_send_text',
+        'split_share_send_image',
+        'split_share_copy',
+        'split_share_copied',
+      };
       final liar = id.keys.where(
-        (k) => k.startsWith('split_share_') && !tabel.containsKey(k),
+        (k) =>
+            k.startsWith('split_share_') &&
+            !tabel.containsKey(k) &&
+            !ui.contains(k),
       );
       expect(liar, isEmpty);
     },
