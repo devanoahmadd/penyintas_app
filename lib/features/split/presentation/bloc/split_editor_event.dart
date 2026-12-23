@@ -128,3 +128,17 @@ final class SplitDateChanged extends SplitEditorEvent {
   @override
   List<Object?> get props => [dayKey];
 }
+
+final class SplitSaveRequested extends SplitEditorEvent {
+  const SplitSaveRequested();
+}
+
+/// E8 — "Hapus": izinkan menghapus transaksi tertaut karena bagianku 0.
+final class SplitDeleteRecordConfirmed extends SplitEditorEvent {
+  const SplitDeleteRecordConfirmed();
+}
+
+/// E8 — "Batal simpan".
+final class SplitDeleteRecordCancelled extends SplitEditorEvent {
+  const SplitDeleteRecordCancelled();
+}

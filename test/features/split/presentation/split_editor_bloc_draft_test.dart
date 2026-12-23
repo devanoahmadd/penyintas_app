@@ -18,7 +18,9 @@ import 'package:penyintas_app/features/split/domain/entities/split_payload.dart'
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_record.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_snapshot.dart';
+import 'package:penyintas_app/features/split/domain/usecases/commit_save_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/get_split_defaults.dart';
+import 'package:penyintas_app/features/split/domain/usecases/preview_save_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_split.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
 
@@ -27,6 +29,10 @@ class _Defaults extends Mock implements GetSplitDefaults {}
 class _Watch extends Mock implements WatchSplit {}
 
 class _Prefs extends Mock implements PreferencesRepository {}
+
+class _Preview extends Mock implements PreviewSaveSplit {}
+
+class _Commit extends Mock implements CommitSaveSplit {}
 
 final _uuidV4 = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
@@ -56,6 +62,8 @@ void main() {
     watchSplit: watch,
     preferences: prefs,
     clock: FixedClock(DateTime(2026, 9, 24, 19, 30)),
+    previewSave: _Preview(),
+    commitSave: _Commit(),
   );
 
   Future<SplitEditorBloc> terbuka({String? splitId}) async {

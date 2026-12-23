@@ -68,6 +68,8 @@ void registerSplit(GetIt g) {
       watchSplit: g(),
       preferences: g(),
       clock: g(),
+      previewSave: g(),
+      commitSave: g(),
     ),
   );
 }

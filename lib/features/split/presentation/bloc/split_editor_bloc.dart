@@ -11,10 +11,14 @@ import 'package:penyintas_app/features/split/domain/entities/split_load.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_participant.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_result.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_save_outcome.dart';
 import 'package:penyintas_app/features/split/domain/services/split_calculator.dart';
 import 'package:penyintas_app/features/split/domain/services/split_text_limits.dart';
 import 'package:penyintas_app/features/split/domain/split_constants.dart';
+import 'package:penyintas_app/features/split/domain/usecases/commit_save_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/get_split_defaults.dart';
+import 'package:penyintas_app/features/split/domain/usecases/preview_save_split.dart';
+import 'package:penyintas_app/features/split/domain/usecases/split_save_params.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_split.dart';
 import 'package:uuid/uuid.dart';
 
@@ -29,10 +33,14 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     required WatchSplit watchSplit,
     required PreferencesRepository preferences,
     required AppClock clock,
+    required PreviewSaveSplit previewSave,
+    required CommitSaveSplit commitSave,
   }) : _getDefaults = getDefaults,
        _watchSplit = watchSplit,
        _prefs = preferences,
        _clock = clock,
+       _previewSave = previewSave,
+       _commitSave = commitSave,
        super(SplitEditorState.awal()) {
     on<SplitEditorOpened>(_onOpened);
     // V10 — setiap handler ubah-draft diam bila form BEKU (saving /
@@ -99,6 +107,18 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     on<SplitDateChanged>((e, emit) {
       if (!_beku) emit(state.copyWith(dayKey: e.dayKey, dirty: true));
     });
+    on<SplitSaveRequested>(_onSaveRequested);
+    on<SplitDeleteRecordConfirmed>(_onDeleteRecordConfirmed);
+    on<SplitDeleteRecordCancelled>((e, emit) {
+      if (state.status == SplitEditorStatus.confirmDeleteRecord) {
+        emit(
+          state.copyWith(
+            status: SplitEditorStatus.editing,
+            confirmAmount: null,
+          ),
+        );
+      }
+    });
   }
 
   /// V10 — hanya status `editing` yang menerima perubahan draft.
@@ -108,6 +128,8 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
   final WatchSplit _watchSplit;
   final PreferencesRepository _prefs;
   final AppClock _clock;
+  final PreviewSaveSplit _previewSave;
+  final CommitSaveSplit _commitSave;
   static const _uuid = Uuid();
 
   Future<void> _onOpened(
@@ -172,6 +194,64 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
         ),
       ),
     );
+  }
+
+  SplitSaveParams _params({required bool hapusCatatan}) => SplitSaveParams(
+    id: state.splitId,
+    title: state.title,
+    dayKey: state.dayKey,
+    draft: state.draft,
+    deleteRecordIfZero: hapusCatatan,
+  );
+
+  /// C9 — `SessionChangedFailure` DIAM (pengguna sedang keluar); lainnya terlihat.
+  SplitEditorState _gagal(Failure f) => state.copyWith(
+    status: SplitEditorStatus.editing,
+    failure: f is SessionChangedFailure ? null : f,
+  );
+
+  SplitEditorState _dariHasil(SplitSaveOutcome o) => switch (o) {
+    SplitSaveOk() => state.copyWith(
+      status: SplitEditorStatus.saved,
+      dirty: false,
+      confirmAmount: null,
+    ),
+    SplitSaveNeedsConfirm(:final recordedAmount) => state.copyWith(
+      status: SplitEditorStatus.confirmDeleteRecord,
+      confirmAmount: recordedAmount,
+    ),
+    SplitSaveInvalid() => state.copyWith(status: SplitEditorStatus.editing),
+  };
+
+  Future<void> _onSaveRequested(
+    SplitSaveRequested e,
+    Emitter<SplitEditorState> emit,
+  ) async {
+    // Termasuk status `saving` — tap ganda diabaikan.
+    if (!state.canSave) return;
+    emit(state.copyWith(status: SplitEditorStatus.saving, failure: null));
+    final params = _params(hapusCatatan: false);
+    final pratinjau = await _previewSave(params);
+    final lanjut = pratinjau.fold<SplitEditorState?>(
+      _gagal,
+      (o) => o is SplitSaveOk ? null : _dariHasil(o),
+    );
+    if (lanjut != null) {
+      emit(lanjut);
+      return;
+    }
+    final hasil = await _commitSave(params);
+    emit(hasil.fold(_gagal, _dariHasil));
+  }
+
+  Future<void> _onDeleteRecordConfirmed(
+    SplitDeleteRecordConfirmed e,
+    Emitter<SplitEditorState> emit,
+  ) async {
+    if (state.status != SplitEditorStatus.confirmDeleteRecord) return;
+    emit(state.copyWith(status: SplitEditorStatus.saving));
+    final hasil = await _commitSave(_params(hapusCatatan: true));
+    emit(hasil.fold(_gagal, _dariHasil));
   }
 
   SplitEditorState _hitung(SplitEditorState s) => s.copyWith(
