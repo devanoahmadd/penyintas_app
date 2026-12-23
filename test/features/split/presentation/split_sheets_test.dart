@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
@@ -343,6 +344,101 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byType(SplitItemSheet), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T20.13 · teks galat (nama, nama item, nominal) kontras >= 4,5:1 di surfaceLight & surfaceDark',
+    (tester) async {
+      Widget app({
+        required bool dark,
+        required Future<void> Function(BuildContext) buka,
+      }) => splitTestApp(
+        l10n: l10n,
+        dark: dark,
+        home: Builder(
+          builder: (c) =>
+              TextButton(onPressed: () => buka(c), child: const Text('buka')),
+        ),
+      );
+
+      // Warna AKHIR yang dirender (RenderParagraph), bukan Text.style.
+      Color warnaRender(String pesan) {
+        final rp = tester.renderObject<RenderParagraph>(find.text(pesan));
+        return rp.text.style!.color!;
+      }
+
+      Future<void> periksa({
+        required Future<void> Function(BuildContext) buka,
+        required Future<void> Function() siapkan,
+        required String pesan,
+      }) async {
+        await tester.pumpWidget(app(dark: false, buka: buka));
+        await tester.tap(find.text('buka'));
+        await tester.pumpAndSettle();
+        await siapkan();
+        for (final dark in [false, true]) {
+          await tester.pumpWidget(app(dark: dark, buka: buka));
+          await tester
+              .pumpAndSettle(); // tanpa ini warna terbaca di tengah animasi
+          final latar = dark ? AppColors.surfaceDark : AppColors.surfaceLight;
+          expect(
+            rasioKontras(warnaRender(pesan), latar),
+            greaterThanOrEqualTo(4.5),
+            reason: '"$pesan" dark=$dark',
+          );
+        }
+        Navigator.of(tester.element(find.text(pesan))).pop();
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> bukaNama(BuildContext c) async {
+        await showSplitNameSheet(
+          c,
+          suggestions: Future.value(const []),
+          takenKeys: const {'raka'},
+          selfKeys: const {'aku', 'me'},
+        );
+      }
+
+      Future<void> bukaItem(BuildContext c) async {
+        await showSplitItemSheet(c);
+      }
+
+      await periksa(
+        buka: bukaNama,
+        siapkan: () async {
+          await tester.enterText(find.byType(TextField), 'a' * 31);
+          await tester.pump();
+        },
+        pesan: l10n.splitTextTooLong,
+      );
+      await periksa(
+        buka: bukaNama,
+        siapkan: () async {
+          await tester.enterText(find.byType(TextField), 'RAKA');
+          await tester.pump();
+        },
+        pesan: l10n.splitNameDuplicate('RAKA'),
+      );
+      await periksa(
+        buka: bukaItem,
+        siapkan: () async {
+          await tester.enterText(find.byType(TextField), 'b' * 41);
+          await tester.pump();
+        },
+        pesan: l10n.splitTextTooLong,
+      );
+      await periksa(
+        buka: bukaItem,
+        siapkan: () async {
+          await tester.enterText(find.byType(TextField), 'es teh');
+          await tester.pump();
+          await tester.tap(find.text(l10n.splitAddConfirm));
+          await tester.pump();
+        },
+        pesan: l10n.splitItemAmountInvalid('Rp 1', 'Rp 100.000.000'),
+      );
     },
   );
 }

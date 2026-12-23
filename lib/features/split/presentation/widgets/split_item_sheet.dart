@@ -126,6 +126,11 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
                   decoration: InputDecoration(
                     hintText: l10n.splitItemNameHint,
                     errorText: namaGalat,
+                    // warn di surface hanya 2,31:1 → teks galat pakai text*.
+                    errorStyle: AppTextStyles.caption.copyWith(
+                      color: textColor,
+                    ),
+                    errorMaxLines: 3,
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -137,14 +142,27 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
                 if (_tampilkanGalatNominal && !_nominalSah)
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.xs),
-                    child: Text(
-                      l10n.splitItemAmountInvalid(
-                        formatRupiah(kSplitItemAmountMin),
-                        formatRupiah(kSplitItemAmountMax),
-                      ),
-                      style: AppTextStyles.caption.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          size: 16,
+                          color: AppColors.warn,
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: Text(
+                            l10n.splitItemAmountInvalid(
+                              formatRupiah(kSplitItemAmountMin),
+                              formatRupiah(kSplitItemAmountMax),
+                            ),
+                            style: AppTextStyles.caption.copyWith(
+                              color: textColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 const SizedBox(height: AppSpacing.md),

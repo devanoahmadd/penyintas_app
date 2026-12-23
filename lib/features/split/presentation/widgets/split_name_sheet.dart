@@ -79,6 +79,7 @@ class _SplitNameSheetState extends State<SplitNameSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? AppColors.textDark : AppColors.textLight;
     final textSoft = isDark ? AppColors.textSoftDark : AppColors.textSoftLight;
     final galat = _galat(_ctrl.text);
     return Padding(
@@ -112,6 +113,11 @@ class _SplitNameSheetState extends State<SplitNameSheet> {
                   decoration: InputDecoration(
                     hintText: l10n.splitNameHint,
                     errorText: galat,
+                    // warn di surface hanya 2,31:1 → teks galat pakai text*.
+                    errorStyle: AppTextStyles.caption.copyWith(
+                      color: textColor,
+                    ),
+                    errorMaxLines: 3,
                   ),
                   onChanged: (_) => setState(() {}),
                   onSubmitted: _kirim,
