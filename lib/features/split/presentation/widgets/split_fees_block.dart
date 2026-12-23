@@ -155,7 +155,13 @@ class _SplitFeesBlockState extends State<SplitFeesBlock> {
                 ),
               ),
               TextButton(
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  // primary di bgDark hanya 3,17:1.
+                  foregroundColor: isDark
+                      ? AppColors.shoot
+                      : AppColors.primaryDeep,
+                ),
                 onPressed: () =>
                     widget.onEvent(const SplitTotalOverrideChanged(null)),
                 child: Text(l10n.splitUseAutoTotal),

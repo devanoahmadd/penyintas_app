@@ -274,6 +274,10 @@ class _SplitEditorPageState extends State<SplitEditorPage> {
                                     TextButton.icon(
                                       style: TextButton.styleFrom(
                                         minimumSize: const Size(48, 48),
+                                        // primary di bgDark hanya 3,17:1.
+                                        foregroundColor: isDark
+                                            ? AppColors.shoot
+                                            : AppColors.primaryDeep,
                                       ),
                                       onPressed: () => _ubahItem(),
                                       icon: const Icon(Icons.add_rounded),

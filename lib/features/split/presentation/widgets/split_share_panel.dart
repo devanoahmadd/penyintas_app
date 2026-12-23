@@ -302,7 +302,7 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
                     ? AppColors.bgDark
                     : AppColors.primaryDeep,
                 // Nonaktif eksplisit: bawaan tema tak terbaca di atas panel.
-                disabledBackgroundColor: teks.withValues(alpha: 0.16),
+                disabledBackgroundColor: teks.withValues(alpha: 0.08),
                 disabledForegroundColor: teks,
               ),
               onPressed: s.canSave ? widget.onSave : null,

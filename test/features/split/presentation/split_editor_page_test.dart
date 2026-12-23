@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -623,7 +624,7 @@ void main() {
 
   for (final dark in [false, true]) {
     testWidgets(
-      'T21.26 · saving (${dark ? 'gelap' : 'terang'}): spinner ≥ 3:1 dari latar panel; label tombol nonaktif ≥ 3:1',
+      'T21.26 · saving (${dark ? 'gelap' : 'terang'}): spinner ≥ 3:1 dari latar panel; label tombol nonaktif ≥ 4,5:1',
       (tester) async {
         when(() => bloc.state).thenReturn(st(status: SplitEditorStatus.saving));
         await buka(tester, dark: dark, spinner: true);
@@ -647,7 +648,7 @@ void main() {
           WidgetState.disabled,
         })!;
         final bgNyata = Color.alphaBlend(bgTombol, latar);
-        expect(rasioKontras(fgTombol, bgNyata), greaterThanOrEqualTo(3));
+        expect(rasioKontras(fgTombol, bgNyata), greaterThanOrEqualTo(4.5));
       },
     );
   }
@@ -763,6 +764,56 @@ void main() {
         final latar = dark ? AppColors.bgDark : AppColors.bgLight;
         expect(
           rasioKontras(galat.style!.color!, latar),
+          greaterThanOrEqualTo(4.5),
+        );
+      },
+    );
+  }
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'T21.29 · kontras TextButton di editor ≥ 4,5:1 (${dark ? 'gelap' : 'terang'}): "Tambah item", ikonnya, "Pakai hitungan otomatis"',
+      (tester) async {
+        layarSempit(tester, lebar: 400, tinggi: 2400);
+        when(() => bloc.state).thenReturn(
+          st(
+            mode: SplitMode.itemized,
+            equalTotal: null,
+            items: const [
+              SplitItem(
+                id: 'i0',
+                name: 'nasi',
+                amount: 50000,
+                assignees: ['p0', 'p1', 'p2'],
+              ),
+            ],
+            totalOverride: 60000,
+          ),
+        );
+        await buka(tester, dark: dark);
+        await tester.pumpAndSettle();
+        final latar = dark ? AppColors.bgDark : AppColors.bgLight;
+        Color warnaTeks(String t) {
+          final rp = tester.renderObject<RenderParagraph>(find.text(t));
+          return rp.text.style!.color!;
+        }
+
+        expect(
+          rasioKontras(warnaTeks(l10n.splitAddItem), latar),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          rasioKontras(warnaTeks(l10n.splitUseAutoTotal), latar),
+          greaterThanOrEqualTo(4.5),
+        );
+        final ikon = tester.element(
+          find.descendant(
+            of: find.widgetWithText(TextButton, l10n.splitAddItem),
+            matching: find.byIcon(Icons.add_rounded),
+          ),
+        );
+        expect(
+          rasioKontras(IconTheme.of(ikon).color!, latar),
           greaterThanOrEqualTo(4.5),
         );
       },
