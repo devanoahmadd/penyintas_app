@@ -124,4 +124,41 @@ void main() {
       expect([d.totalOverride, d.taxBp, d.serviceBp], [150000, 0, 0]);
     },
   );
+
+  // Writer tak tahu ada persen tak terbaca: total tersimpan harus tetap sama
+  // dengan yang ditampilkan, apa pun bp sah terakhirnya.
+  for (final (bp, total, bpSimpan) in [
+    (1100, 111000, 1100), // = hitungan, bp dalam rentang
+    (1100, 120000, 1100), // ≠ hitungan
+    (5000, 150000, 0), // = hitungan, bp di luar rentang
+    (5000, 120000, 0),
+  ]) {
+    test(
+      'M12 · persen tak terbaca (bp sah terakhir $bp) + total $total → tersimpan = yang ditampilkan',
+      () async {
+        bloc
+          ..add(const SplitPersonAdded('Raka'))
+          ..add(const SplitItemAdded('nasi', 100000))
+          ..add(const SplitItemAssigneeToggled('i0', 'p0'))
+          ..add(const SplitItemAssigneeToggled('i0', 'p1'))
+          ..add(SplitTaxChanged(bp))
+          ..add(const SplitTaxInputRejected())
+          ..add(SplitTotalOverrideChanged(total));
+        await pumpEventQueue();
+        expect(bloc.state.canSave, isTrue);
+        final tampil = bloc.state.result;
+        expect(tampil.grandTotal, total);
+
+        bloc.add(const SplitSaveRequested());
+        await bloc.stream
+            .firstWhere((s) => s.status != SplitEditorStatus.saving)
+            .timeout(const Duration(seconds: 5));
+        expect(bloc.state.status, SplitEditorStatus.saved);
+        final row = await db.select(db.splits).getSingle();
+        expect([row.total, row.myShare], [tampil.grandTotal, tampil.myShare]);
+        final payload = jsonDecode(row.payload) as Map<String, dynamic>;
+        expect(payload['taxBp'], bpSimpan);
+      },
+    );
+  }
 }

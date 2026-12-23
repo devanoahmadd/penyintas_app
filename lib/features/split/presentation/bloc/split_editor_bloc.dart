@@ -86,8 +86,10 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     on<SplitTaxChanged>((e, emit) {
       if (!_beku) {
         emit(
-          _hitung(
-            state.copyWith(taxBp: e.bp, taxInputInvalid: false, dirty: true),
+          _lepasOverrideBerlebih(
+            _hitung(
+              state.copyWith(taxBp: e.bp, taxInputInvalid: false, dirty: true),
+            ),
           ),
         );
       }
@@ -98,11 +100,13 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     on<SplitServiceChanged>((e, emit) {
       if (!_beku) {
         emit(
-          _hitung(
-            state.copyWith(
-              serviceBp: e.bp,
-              serviceInputInvalid: false,
-              dirty: true,
+          _lepasOverrideBerlebih(
+            _hitung(
+              state.copyWith(
+                serviceBp: e.bp,
+                serviceInputInvalid: false,
+                dirty: true,
+              ),
             ),
           ),
         );
@@ -125,7 +129,10 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     on<SplitTotalOverrideChanged>((e, emit) {
       if (_beku) return;
       // Simpan tanpa mengubah angka ≠ menyematkan total: tetap otomatis.
+      // Kecuali persen tak terbaca: hitungannya bukan yang di layar, dan total
+      // inilah yang membuka kunci simpan.
       final samaHitungan =
+          !state.percentInputInvalid &&
           e.total == state.result.helperTotal &&
           SplitCalculator.helperBpValid(state.draft);
       emit(
@@ -349,6 +356,16 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     ),
   );
 
+  /// Persen baru saja terbaca lagi dan override == hitungan: kembali otomatis
+  /// (aturan M2), supaya total tak tersemat diam-diam. [s] sudah dihitung.
+  SplitEditorState _lepasOverrideBerlebih(SplitEditorState s) =>
+      state.percentInputInvalid &&
+          !s.percentInputInvalid &&
+          s.totalOverride != null &&
+          !s.overrideActive
+      ? _hitung(s.copyWith(totalOverride: null))
+      : s;
+
   static String _idBerikut(String awalan, Iterable<String> ada) {
     var maks = -1;
     for (final id in ada) {
@@ -362,12 +379,9 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
   SplitEditorState _ubahMode(SplitMode m) {
     if (m == state.mode) return state;
     // SplitFeesBlock dibuang & diisi ulang dari bp sah → flag galat ikut reset.
-    var s = state.copyWith(
-      mode: m,
-      taxInputInvalid: false,
-      serviceInputInvalid: false,
-      dirty: true,
-    );
+    var s = _lepasOverrideBerlebih(
+      state.copyWith(taxInputInvalid: false, serviceInputInvalid: false),
+    ).copyWith(mode: m, dirty: true);
     // S-B3 — Per item → Rata dengan total Rata kosong: isi otomatis.
     if (m == SplitMode.equal &&
         state.equalTotal == null &&

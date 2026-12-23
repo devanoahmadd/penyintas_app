@@ -140,23 +140,27 @@ class SplitEditorState extends Equatable {
   bool get zeroShareWarning =>
       result.isValid && result.shares.values.any((v) => v == 0);
 
-  /// Mode Per item dengan teks persen PPN/Service tak sah (berlaku juga saat
-  /// override aktif, karena bp tetap ikut tersimpan).
+  /// Mode Per item dengan teks persen PPN/Service tak sah di layar.
   bool get percentInputInvalid =>
       mode == SplitMode.itemized && (taxInputInvalid || serviceInputInvalid);
+
+  /// Persen tak terbaca hanya mengunci bila total bergantung padanya; dengan
+  /// Total di struk terisi, persen tak dipakai (M12).
+  bool get percentBlocksSave => percentInputInvalid && totalOverride == null;
 
   bool get canSave =>
       status == SplitEditorStatus.editing &&
       result.isValid &&
       !titleTooLong &&
-      !percentInputInvalid;
+      !percentBlocksSave;
 
   /// Selaras `SplitCalculator.normalize`: override == hitungan tetap aktif bila
-  /// persennya di luar rentang.
+  /// persennya di luar rentang atau tak terbaca.
   bool get overrideActive =>
       mode == SplitMode.itemized &&
       totalOverride != null &&
       (totalOverride != result.helperTotal ||
+          percentInputInvalid ||
           !SplitCalculator.helperBpValid(draft));
 
   /// E4 — non-blokir: override > 2× atau < ½ subtotal.

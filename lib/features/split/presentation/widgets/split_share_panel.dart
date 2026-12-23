@@ -128,7 +128,7 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
       }
       // Persen PPN/Service tak sah: angka di bloc ≠ teks di layar, jadi
       // jangan tampilkan "Bagianmu" yang menyesatkan.
-      if (s.percentInputInvalid) {
+      if (s.percentBlocksSave) {
         return Semantics(
           liveRegion: true,
           child: Container(
@@ -183,7 +183,7 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
     ];
 
     Widget? bawahRingkasan() {
-      if (keyboard || !r.isValid || s.percentInputInvalid) return null;
+      if (keyboard || !r.isValid || s.percentBlocksSave) return null;
       if (_terbuka) {
         return ConstrainedBox(
           key: const ValueKey('panel-rincian'),

@@ -978,6 +978,35 @@ void main() {
   );
 
   testWidgets(
+    'M12 · persen salah ketik + total diisi → Bagianmu tampil & tombol aktif, galat di field tetap; dihapus → terkunci lagi',
+    (tester) async {
+      layarSempit(tester, lebar: 400, tinggi: 2400);
+      nyata = await blocNyata(tester, 1);
+      await buka(tester);
+      await tester.enterText(kolomTax(), '11,555');
+      await tester.pump();
+      expect(tombolAktif(tester), isFalse);
+
+      nyata!.add(const SplitTotalOverrideChanged(10000)); // = hitungan
+      await tester.pumpAndSettle();
+      expect(tombolAktif(tester), isTrue);
+      expect(find.text(l10n.splitYourShare), findsOneWidget);
+      expect(find.byKey(const ValueKey('panel-persen-tak-sah')), findsNothing);
+      expect(find.byKey(const ValueKey('panel-ringkas-lain')), findsOneWidget);
+      expect(find.text(l10n.splitPercentHint), findsOneWidget); // hanya field
+      expect(find.text(l10n.splitOverrideInactive), findsOneWidget);
+
+      await tester.tap(find.text(l10n.splitUseAutoTotal));
+      await tester.pumpAndSettle();
+      expect(tombolAktif(tester), isFalse);
+      expect(
+        find.byKey(const ValueKey('panel-persen-tak-sah')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'T21.33 · 30 item: galat bertahan lintas gulir jauh & tambah item (tak pernah "galat tak terlihat tetapi terkunci")',
     (tester) async {
       layarSempit(tester, lebar: 400, tinggi: 800);

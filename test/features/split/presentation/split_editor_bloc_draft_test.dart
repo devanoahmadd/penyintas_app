@@ -559,13 +559,79 @@ void main() {
   );
 
   test(
-    'T21.30b · kunci simpan berlaku juga saat override aktif (bp tetap tersimpan)',
+    'T21.30b · M12: persen tak sah TIDAK mengunci simpan saat override aktif; override dihapus → terkunci',
     () async {
       final b = await perItemSah();
       await setelah(b, [const SplitTotalOverrideChanged(60000)]);
       expect(b.state.overrideActive, isTrue);
-      final s = await setelah(b, [const SplitTaxInputRejected()]);
+      var s = await setelah(b, [const SplitTaxInputRejected()]);
+      expect([s.canSave, s.result.grandTotal], [true, 60000]);
+      s = await setelah(b, [const SplitTotalOverrideChanged(null)]);
       expect(s.canSave, isFalse);
+    },
+  );
+
+  test(
+    'M12 · persen tak terbaca + total diisi (≠ / = hitungan) → bisa simpan, override dipertahankan & aktif; dihapus → terkunci lagi',
+    () async {
+      for (final galat in const [
+        SplitTaxInputRejected(),
+        SplitServiceInputRejected(),
+      ]) {
+        final b = await perItemSah();
+        var s = await setelah(b, [galat]);
+        expect(s.canSave, isFalse); // tanpa override: tetap terkunci
+        for (final total in [60000, 50000]) {
+          s = await setelah(b, [SplitTotalOverrideChanged(total)]);
+          expect(s.result.helperTotal, 50000);
+          expect([s.totalOverride, s.result.grandTotal], [total, total]);
+          expect([s.overrideActive, s.canSave], [true, true]);
+        }
+        s = await setelah(b, [const SplitTotalOverrideChanged(null)]);
+        expect([s.overrideActive, s.canSave], [false, false]);
+      }
+    },
+  );
+
+  test(
+    'M12 · urutan sebaliknya: total = hitungan → null, lalu persen salah ketik → terkunci, Simpan total → terbuka',
+    () async {
+      final b = await perItemSah();
+      var s = await setelah(b, [const SplitTotalOverrideChanged(50000)]);
+      expect([s.totalOverride, s.canSave], [null, true]);
+      s = await setelah(b, [const SplitTaxInputRejected()]);
+      expect(s.canSave, isFalse);
+      s = await setelah(b, [const SplitTotalOverrideChanged(50000)]);
+      expect([s.totalOverride, s.canSave], [50000, true]);
+    },
+  );
+
+  test(
+    'M12 × M2 · persen dibetulkan / ganti mode → override yang sama dengan hitungan lepas, yang berbeda tetap',
+    () async {
+      for (final (sembuh, total, sisa) in const [
+        (SplitTaxChanged(0), 50000, null),
+        (SplitTaxChanged(0), 60000, 60000),
+        (SplitModeChanged(SplitMode.equal), 50000, null),
+        (SplitModeChanged(SplitMode.equal), 60000, 60000),
+      ]) {
+        final b = await perItemSah();
+        final s = await setelah(b, [
+          const SplitTaxInputRejected(),
+          SplitTotalOverrideChanged(total),
+          sembuh,
+        ]);
+        expect(s.totalOverride, sisa, reason: '$sembuh $total');
+      }
+      // Service masih galat: override belum boleh lepas.
+      final b = await perItemSah();
+      final s = await setelah(b, [
+        const SplitTaxInputRejected(),
+        const SplitServiceInputRejected(),
+        const SplitTotalOverrideChanged(50000),
+        const SplitTaxChanged(0),
+      ]);
+      expect([s.totalOverride, s.canSave], [50000, true]);
     },
   );
 
