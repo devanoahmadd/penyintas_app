@@ -105,6 +105,28 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
           ],
         );
       }
+      // Persen PPN/Service tak sah: angka di bloc ≠ teks di layar, jadi
+      // jangan tampilkan "Bagianmu" yang menyesatkan.
+      if (s.percentInputInvalid) {
+        return Semantics(
+          liveRegion: true,
+          child: Container(
+            key: const ValueKey('panel-persen-tak-sah'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.caution,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            child: Text(
+              l10n.splitPercentHint,
+              style: AppTextStyles.bodySmall.copyWith(color: AppColors.bgDark),
+            ),
+          ),
+        );
+      }
       final me = s.me;
       if (!me.sharing) {
         return Text(
@@ -140,7 +162,7 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
     ];
 
     Widget? bawahRingkasan() {
-      if (keyboard || !r.isValid) return null;
+      if (keyboard || !r.isValid || s.percentInputInvalid) return null;
       if (_terbuka) {
         return ConstrainedBox(
           key: const ValueKey('panel-rincian'),

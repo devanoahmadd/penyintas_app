@@ -100,6 +100,16 @@ final class SplitServiceChanged extends SplitEditorEvent {
   List<Object?> get props => [bp];
 }
 
+/// Teks PPN di layar tak sah (mis. "11,555"): bp TIDAK berubah, simpan terkunci.
+final class SplitTaxInputRejected extends SplitEditorEvent {
+  const SplitTaxInputRejected();
+}
+
+/// Teks Service di layar tak sah: bp TIDAK berubah, simpan terkunci.
+final class SplitServiceInputRejected extends SplitEditorEvent {
+  const SplitServiceInputRejected();
+}
+
 final class SplitDiscountChanged extends SplitEditorEvent {
   const SplitDiscountChanged(this.amount);
   final int amount;

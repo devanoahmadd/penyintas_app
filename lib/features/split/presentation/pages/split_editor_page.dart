@@ -288,7 +288,13 @@ class _SplitEditorPageState extends State<SplitEditorPage> {
                                       l10n.splitLimitItems(kSplitMaxItems),
                                       style: AppTextStyles.caption,
                                     ), // V25
-                                  SplitFeesBlock(state: s, onEvent: _kirim),
+                                  // Key tetap: indeks bergeser saat item bertambah,
+                                  // state (teks galat) tak boleh dibuat ulang.
+                                  SplitFeesBlock(
+                                    key: const ValueKey('split-fees-block'),
+                                    state: s,
+                                    onEvent: _kirim,
+                                  ),
                                 ],
                                 const SizedBox(height: AppSpacing.xl),
                                 _BlokJudulTanggal(

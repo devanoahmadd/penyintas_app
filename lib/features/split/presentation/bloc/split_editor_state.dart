@@ -33,6 +33,8 @@ class SplitEditorState extends Equatable {
     required this.meName,
     required this.result,
     required this.dirty,
+    this.taxInputInvalid = false,
+    this.serviceInputInvalid = false,
     this.meItemMemory = const {},
     this.confirmAmount,
     this.failure,
@@ -100,6 +102,12 @@ class SplitEditorState extends Equatable {
   final SplitResult result;
   final bool dirty;
 
+  /// Teks field PPN / Service di layar tak sah (mis. "11,555"), sementara
+  /// `taxBp` / `serviceBp` masih memegang nilai sah terakhir. Selama true,
+  /// simpan terkunci supaya angka tersimpan = angka yang terlihat.
+  final bool taxInputInvalid;
+  final bool serviceInputInvalid;
+
   /// L6 — memori SESI editor: item yang ditanggung Aku sebelum sakelar dimatikan.
   final Set<String> meItemMemory;
 
@@ -132,8 +140,16 @@ class SplitEditorState extends Equatable {
   bool get zeroShareWarning =>
       result.isValid && result.shares.values.any((v) => v == 0);
 
+  /// Mode Per item dengan teks persen PPN/Service tak sah (berlaku juga saat
+  /// override aktif, karena bp tetap ikut tersimpan).
+  bool get percentInputInvalid =>
+      mode == SplitMode.itemized && (taxInputInvalid || serviceInputInvalid);
+
   bool get canSave =>
-      status == SplitEditorStatus.editing && result.isValid && !titleTooLong;
+      status == SplitEditorStatus.editing &&
+      result.isValid &&
+      !titleTooLong &&
+      !percentInputInvalid;
 
   bool get overrideActive =>
       mode == SplitMode.itemized &&
@@ -169,6 +185,8 @@ class SplitEditorState extends Equatable {
     Object? meName = _kTetap,
     SplitResult? result,
     bool? dirty,
+    bool? taxInputInvalid,
+    bool? serviceInputInvalid,
     Set<String>? meItemMemory,
     Object? confirmAmount = _kTetap,
     Object? failure = _kTetap,
@@ -199,6 +217,8 @@ class SplitEditorState extends Equatable {
     meName: identical(meName, _kTetap) ? this.meName : meName as String?,
     result: result ?? this.result,
     dirty: dirty ?? this.dirty,
+    taxInputInvalid: taxInputInvalid ?? this.taxInputInvalid,
+    serviceInputInvalid: serviceInputInvalid ?? this.serviceInputInvalid,
     meItemMemory: meItemMemory ?? this.meItemMemory,
     confirmAmount: identical(confirmAmount, _kTetap)
         ? this.confirmAmount
@@ -228,6 +248,8 @@ class SplitEditorState extends Equatable {
     meName,
     result,
     dirty,
+    taxInputInvalid,
+    serviceInputInvalid,
     meItemMemory,
     confirmAmount,
     failure,

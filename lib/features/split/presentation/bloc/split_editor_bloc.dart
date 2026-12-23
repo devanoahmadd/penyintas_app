@@ -80,10 +80,32 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
       if (!_beku) emit(_tugaskan(e.itemId, e.participantId));
     });
     on<SplitTaxChanged>((e, emit) {
-      if (!_beku) emit(_hitung(state.copyWith(taxBp: e.bp, dirty: true)));
+      if (!_beku) {
+        emit(
+          _hitung(
+            state.copyWith(taxBp: e.bp, taxInputInvalid: false, dirty: true),
+          ),
+        );
+      }
+    });
+    on<SplitTaxInputRejected>((e, emit) {
+      if (!_beku) emit(state.copyWith(taxInputInvalid: true, dirty: true));
     });
     on<SplitServiceChanged>((e, emit) {
-      if (!_beku) emit(_hitung(state.copyWith(serviceBp: e.bp, dirty: true)));
+      if (!_beku) {
+        emit(
+          _hitung(
+            state.copyWith(
+              serviceBp: e.bp,
+              serviceInputInvalid: false,
+              dirty: true,
+            ),
+          ),
+        );
+      }
+    });
+    on<SplitServiceInputRejected>((e, emit) {
+      if (!_beku) emit(state.copyWith(serviceInputInvalid: true, dirty: true));
     });
     on<SplitDiscountChanged>((e, emit) {
       // Diskon negatif dijepit ke 0: writer & rules menolaknya, sedangkan
@@ -273,7 +295,13 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
 
   SplitEditorState _ubahMode(SplitMode m) {
     if (m == state.mode) return state;
-    var s = state.copyWith(mode: m, dirty: true);
+    // SplitFeesBlock dibuang & diisi ulang dari bp sah → flag galat ikut reset.
+    var s = state.copyWith(
+      mode: m,
+      taxInputInvalid: false,
+      serviceInputInvalid: false,
+      dirty: true,
+    );
     // S-B3 — Per item → Rata dengan total Rata kosong: isi otomatis.
     if (m == SplitMode.equal &&
         state.equalTotal == null &&

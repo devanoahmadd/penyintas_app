@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,6 +12,16 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
+import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/core/utils/app_clock.dart';
+import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
+import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_defaults.dart';
+import 'package:penyintas_app/features/split/domain/usecases/commit_save_split.dart';
+import 'package:penyintas_app/features/split/domain/usecases/get_split_defaults.dart';
+import 'package:penyintas_app/features/split/domain/usecases/preview_save_split.dart';
+import 'package:penyintas_app/features/split/domain/usecases/watch_split.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_fees_block.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_item.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_participant.dart';
@@ -21,6 +32,16 @@ import 'package:penyintas_app/features/split/presentation/widgets/split_particip
 import 'package:penyintas_app/features/split/presentation/widgets/split_share_panel.dart';
 
 import 'split_test_app.dart';
+
+class _Defaults extends Mock implements GetSplitDefaults {}
+
+class _Watch extends Mock implements WatchSplit {}
+
+class _Prefs extends Mock implements PreferencesRepository {}
+
+class _Preview extends Mock implements PreviewSaveSplit {}
+
+class _Commit extends Mock implements CommitSaveSplit {}
 
 class _MockEditor extends MockBloc<SplitEditorEvent, SplitEditorState>
     implements SplitEditorBloc {}
@@ -86,12 +107,18 @@ void main() {
   late AppLocalizations l10n;
   late _MockEditor bloc;
 
+  /// Bila diisi, halaman memakai bloc SUNGGUHAN (alur persen tak sah).
+  SplitEditorBloc? nyata;
+
   setUpAll(() async {
     initializeDateFormatting();
     l10n = await muatL10n();
     registerFallbackValue(const SplitSaveRequested());
   });
-  setUp(() => bloc = _MockEditor());
+  setUp(() {
+    bloc = _MockEditor();
+    nyata = null;
+  });
 
   GoRouter router({String awal = '/split/new'}) => GoRouter(
     initialLocation: '/split',
@@ -103,7 +130,7 @@ void main() {
           GoRoute(
             path: 'new',
             builder: (_, _) => BlocProvider<SplitEditorBloc>.value(
-              value: bloc,
+              value: nyata ?? bloc,
               child: SplitEditorPage(loadSuggestions: (_) async => const []),
             ),
           ),
@@ -819,4 +846,170 @@ void main() {
       },
     );
   }
+
+  /// Bloc sungguhan, mode Per item, [n] item ditanggung Aku + Raka.
+  Future<SplitEditorBloc> blocNyata(WidgetTester tester, int n) async {
+    final defaults = _Defaults();
+    final prefs = _Prefs();
+    registerFallbackValue(const NoParams());
+    when(() => defaults(any())).thenAnswer(
+      (_) async => const Right(
+        SplitDefaults(mode: SplitMode.itemized, category: 'food'),
+      ),
+    );
+    when(() => prefs.read()).thenAnswer(
+      (_) async => PreferencesEntity.defaults.copyWith(displayName: 'Devano'),
+    );
+    final b = SplitEditorBloc(
+      getDefaults: defaults,
+      watchSplit: _Watch(),
+      preferences: prefs,
+      clock: FixedClock(DateTime(2026, 9, 24, 19, 30)),
+      previewSave: _Preview(),
+      commitSave: _Commit(),
+    )..add(const SplitEditorOpened());
+    // testWidgets memakai FakeAsync: tunggu stream bloc di zona asli.
+    await tester.runAsync(
+      () => b.stream.firstWhere((s) => s.status != SplitEditorStatus.loading),
+    );
+    b.add(const SplitPersonAdded('Raka'));
+    for (var i = 0; i < n; i++) {
+      b
+        ..add(SplitItemAdded('item $i', 10000))
+        ..add(SplitItemAssigneeToggled('i$i', 'p0'))
+        ..add(SplitItemAssigneeToggled('i$i', 'p1'));
+    }
+    await tester.runAsync(pumpEventQueue);
+    addTearDown(b.close);
+    return b;
+  }
+
+  Finder kolomTax() => find.widgetWithText(TextField, l10n.splitTaxLabel);
+  bool tombolAktif(WidgetTester t) =>
+      t
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, l10n.splitSeeResult),
+          )
+          .onPressed !=
+      null;
+
+  testWidgets(
+    'T21.32 · persen tak sah: galat di field + status di panel, "Lihat hasil" nonaktif; dibetulkan → pulih',
+    (tester) async {
+      layarSempit(tester, lebar: 400, tinggi: 2400);
+      nyata = await blocNyata(tester, 1);
+      await buka(tester);
+      expect(find.text(l10n.splitYourShare), findsOneWidget);
+      expect(tombolAktif(tester), isTrue);
+
+      await tester.enterText(kolomTax(), '11,555');
+      await tester.pump();
+      // Satu di field, satu di panel (kotak status `caution`).
+      expect(find.text(l10n.splitPercentHint), findsNWidgets(2));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('split-share-panel')),
+          matching: find.text(l10n.splitPercentHint),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.splitYourShare), findsNothing);
+      // Baris ringkas orang lain ikut disembunyikan selama galat.
+      expect(find.byKey(const ValueKey('panel-ringkas-lain')), findsNothing);
+      expect(tombolAktif(tester), isFalse);
+      expect(nyata!.state.taxBp, 0, reason: 'bp sah terakhir tak berubah');
+
+      await tester.enterText(kolomTax(), '11,5');
+      await tester.pump();
+      expect(find.text(l10n.splitPercentHint), findsNothing);
+      expect(find.text(l10n.splitYourShare), findsOneWidget);
+      expect(find.byKey(const ValueKey('panel-ringkas-lain')), findsOneWidget);
+      expect(tombolAktif(tester), isTrue);
+      expect(nyata!.state.taxBp, 1150);
+    },
+  );
+
+  testWidgets(
+    'T21.33 · 30 item: galat bertahan lintas gulir jauh & tambah item (tak pernah "galat tak terlihat tetapi terkunci")',
+    (tester) async {
+      layarSempit(tester, lebar: 400, tinggi: 800);
+      nyata = await blocNyata(tester, 30);
+      await buka(tester);
+      final daftar = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(kolomTax(), 300, scrollable: daftar);
+      await tester.enterText(kolomTax(), '11,555');
+      await tester.pump();
+      expect(nyata!.state.canSave, isFalse);
+      // Field yang berfokus ditahan hidup oleh EditableText sendiri; lepaskan
+      // fokus supaya yang diuji benar-benar keep-alive blok biaya.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+
+      // Gulir jauh ke atas (blok keluar dari viewport + cache extent).
+      await tester.drag(daftar, const Offset(0, 20000));
+      await tester.pumpAndSettle();
+      await tester.drag(daftar, const Offset(0, 20000));
+      await tester.pumpAndSettle();
+      // Tambah item saat blok di luar layar: indeksnya bergeser.
+      nyata!
+        ..add(const SplitItemAdded('baru', 5000))
+        ..add(const SplitItemAssigneeToggled('i30', 'p0'))
+        ..add(const SplitItemAssigneeToggled('i30', 'p1'));
+      await tester.pumpAndSettle();
+      expect(nyata!.state.canSave, isFalse, reason: 'terkunci selama galat');
+
+      await tester.scrollUntilVisible(kolomTax(), 300, scrollable: daftar);
+      await tester.pump();
+      // Terkunci ⇒ galat HARUS terlihat di field (teks lama masih ada).
+      expect(find.widgetWithText(TextField, '11,555'), findsOneWidget);
+      expect(find.text(l10n.splitPercentHint), findsWidgets);
+      expect(nyata!.state.taxInputInvalid, isTrue);
+      expect(tombolAktif(tester), isFalse);
+    },
+  );
+
+  testWidgets(
+    'T21.34 · blok dipasang baru saat flag galat true → kirim Changed(bp sah) supaya layar & state cocok',
+    (tester) async {
+      layarSempit(tester, lebar: 400, tinggi: 2400);
+      final kirim = <SplitEditorEvent>[];
+      final s = st(
+        mode: SplitMode.itemized,
+        equalTotal: null,
+        taxBp: 1150,
+      ).copyWith(taxInputInvalid: true);
+      await tester.pumpWidget(
+        splitTestApp(
+          l10n: l10n,
+          home: Scaffold(
+            body: ListView(
+              children: [SplitFeesBlock(state: s, onEvent: kirim.add)],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.widgetWithText(TextField, '11,5'), findsOneWidget);
+      expect(kirim, [const SplitTaxChanged(1150)]);
+    },
+  );
+
+  testWidgets('T21.34b · flag false saat dipasang → tak ada event sinkron', (
+    tester,
+  ) async {
+    final kirim = <SplitEditorEvent>[];
+    final s = st(mode: SplitMode.itemized, equalTotal: null, taxBp: 1150);
+    await tester.pumpWidget(
+      splitTestApp(
+        l10n: l10n,
+        home: Scaffold(
+          body: ListView(
+            children: [SplitFeesBlock(state: s, onEvent: kirim.add)],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(kirim, isEmpty);
+  });
 }

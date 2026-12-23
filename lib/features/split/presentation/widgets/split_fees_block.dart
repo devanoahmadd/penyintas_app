@@ -28,6 +28,12 @@ int? parsePercentToBp(String input) {
 ///
 /// V9 — `StatefulWidget`: controller diisi SEKALI dari state (mode Edit);
 /// tak disinkronkan ulang tiap rebuild supaya kursor tak melompat.
+///
+/// Teks persen tak sah (mis. "11,555") dilaporkan lewat event `...Rejected`
+/// (bp bloc tak berubah, simpan terkunci). Karena itu blok ini dijaga tetap
+/// hidup (`AutomaticKeepAliveClientMixin`) dan dipasang dengan key tetap oleh
+/// halaman; bila toh dipasang baru saat flag galat true, ia menyinkronkan
+/// ulang bloc ke bp sah yang kini tampil di layar.
 class SplitFeesBlock extends StatefulWidget {
   const SplitFeesBlock({super.key, required this.state, required this.onEvent});
 
@@ -38,10 +44,14 @@ class SplitFeesBlock extends StatefulWidget {
   State<SplitFeesBlock> createState() => _SplitFeesBlockState();
 }
 
-class _SplitFeesBlockState extends State<SplitFeesBlock> {
+class _SplitFeesBlockState extends State<SplitFeesBlock>
+    with AutomaticKeepAliveClientMixin {
   final _tax = TextEditingController();
   final _service = TextEditingController();
   bool _terisi = false;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void didChangeDependencies() {
@@ -55,6 +65,19 @@ class _SplitFeesBlockState extends State<SplitFeesBlock> {
     _service.text = s.serviceBp == 0
         ? ''
         : SplitShareFormatter.percent(s.serviceBp, tag);
+    // Dipasang baru saat flag galat masih true: layar kini menampilkan bp sah,
+    // jadi kabari bloc supaya flag (dan kunci simpan) ikut dibersihkan.
+    final sinkronTax = s.taxInputInvalid;
+    final sinkronService = s.serviceInputInvalid;
+    if (sinkronTax || sinkronService) {
+      final taxBp = s.taxBp;
+      final serviceBp = s.serviceBp;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (sinkronTax) widget.onEvent(SplitTaxChanged(taxBp));
+        if (sinkronService) widget.onEvent(SplitServiceChanged(serviceBp));
+      });
+    }
   }
 
   @override
@@ -68,6 +91,7 @@ class _SplitFeesBlockState extends State<SplitFeesBlock> {
     required TextEditingController ctrl,
     required String label,
     required ValueChanged<int> onBp,
+    required VoidCallback onRejected,
     required bool galatRentang,
     required Color warnaTeks,
   }) {
@@ -89,7 +113,12 @@ class _SplitFeesBlockState extends State<SplitFeesBlock> {
       ),
       onChanged: (v) {
         final bp = parsePercentToBp(v);
-        if (bp != null) onBp(bp);
+        // Tak sah → kabari bloc (bp tetap, simpan terkunci), bukan diam-diam.
+        if (bp != null) {
+          onBp(bp);
+        } else {
+          onRejected();
+        }
         setState(() {}); // segarkan galat lokal (input > 2 desimal)
       },
     );
@@ -97,6 +126,7 @@ class _SplitFeesBlockState extends State<SplitFeesBlock> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // wajib untuk AutomaticKeepAliveClientMixin
     final l10n = context.l10n;
     final s = widget.state;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -118,6 +148,7 @@ class _SplitFeesBlockState extends State<SplitFeesBlock> {
                 ctrl: _tax,
                 label: l10n.splitTaxLabel,
                 onBp: (bp) => widget.onEvent(SplitTaxChanged(bp)),
+                onRejected: () => widget.onEvent(const SplitTaxInputRejected()),
                 galatRentang: alasan.contains(SplitInvalidReason.taxOutOfRange),
                 warnaTeks: teks,
               ),
@@ -126,6 +157,8 @@ class _SplitFeesBlockState extends State<SplitFeesBlock> {
                 ctrl: _service,
                 label: l10n.splitServiceLabel,
                 onBp: (bp) => widget.onEvent(SplitServiceChanged(bp)),
+                onRejected: () =>
+                    widget.onEvent(const SplitServiceInputRejected()),
                 galatRentang: alasan.contains(
                   SplitInvalidReason.serviceOutOfRange,
                 ),

@@ -476,4 +476,86 @@ void main() {
       expect(s.discount, 0);
     },
   );
+
+  /// Per item sah: satu item ditanggung Aku (hasil sah, canSave true).
+  Future<SplitEditorBloc> perItemSah() async {
+    final b = await terbuka();
+    await setelah(b, [
+      const SplitPersonAdded('Raka'),
+      const SplitModeChanged(SplitMode.itemized),
+      const SplitItemAdded('nasi', 50000),
+      const SplitItemAssigneeToggled('i0', 'p0'),
+      const SplitItemAssigneeToggled('i0', 'p1'),
+    ]);
+    expect(b.state.canSave, isTrue);
+    return b;
+  }
+
+  test(
+    'T21.30 · persen tak sah (PPN/Service): Rejected mengunci simpan, bp tetap; Changed sah membukanya',
+    () async {
+      final b = await perItemSah();
+      await setelah(b, [const SplitTaxChanged(1150)]);
+
+      var s = await setelah(b, [const SplitTaxInputRejected()]);
+      expect(s.taxInputInvalid, isTrue);
+      expect(s.taxBp, 1150, reason: 'bp sah terakhir tak berubah');
+      expect(s.canSave, isFalse);
+      s = await setelah(b, [const SplitTaxChanged(1100)]);
+      expect(s.taxInputInvalid, isFalse);
+      expect(s.canSave, isTrue);
+
+      await setelah(b, [const SplitServiceChanged(500)]);
+      s = await setelah(b, [const SplitServiceInputRejected()]);
+      expect(s.serviceInputInvalid, isTrue);
+      expect(s.serviceBp, 500);
+      expect(s.canSave, isFalse);
+      s = await setelah(b, [const SplitServiceChanged(550)]);
+      expect(s.serviceInputInvalid, isFalse);
+      expect(s.canSave, isTrue);
+    },
+  );
+
+  test(
+    'T21.30b · kunci simpan berlaku juga saat override aktif (bp tetap tersimpan)',
+    () async {
+      final b = await perItemSah();
+      await setelah(b, [const SplitTotalOverrideChanged(60000)]);
+      expect(b.state.overrideActive, isTrue);
+      final s = await setelah(b, [const SplitTaxInputRejected()]);
+      expect(s.canSave, isFalse);
+    },
+  );
+
+  test(
+    'T21.31 · ganti mode ke Rata mereset kedua flag; di Rata flag tak memblokir',
+    () async {
+      final b = await perItemSah();
+      await setelah(b, [
+        const SplitTaxInputRejected(),
+        const SplitServiceInputRejected(),
+        const SplitEqualTotalChanged(90000),
+      ]);
+      // Flag diset tangan di mode Per item, lalu mode Rata.
+      var s = await setelah(b, [const SplitModeChanged(SplitMode.equal)]);
+      expect(s.taxInputInvalid, isFalse);
+      expect(s.serviceInputInvalid, isFalse);
+      expect(s.canSave, isTrue);
+      // Kembali ke Per item: tak ada flag basi.
+      s = await setelah(b, [const SplitModeChanged(SplitMode.itemized)]);
+      expect(s.canSave, isTrue);
+    },
+  );
+
+  test(
+    'T21.31b · flag yang tertinggal tak memblokir mode Rata (guard di canSave)',
+    () async {
+      final b = await perItemSah();
+      // Rejected saat Per item, lalu paksa mode Rata lewat state langsung.
+      await setelah(b, [const SplitTaxInputRejected()]);
+      final s = b.state.copyWith(mode: SplitMode.equal, equalTotal: 90000);
+      expect(s.taxInputInvalid, isTrue);
+      expect(s.percentInputInvalid, isFalse);
+    },
+  );
 }
