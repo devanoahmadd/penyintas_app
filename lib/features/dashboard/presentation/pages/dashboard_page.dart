@@ -726,7 +726,7 @@ class _BentoGrid extends StatelessWidget {
                 icon: Icons.people_outline_rounded,
                 label: l10n.dashboardBentoSplitLabel,
                 sub: l10n.dashboardBentoSplitSub,
-                onTap: () => _comingSoon(context),
+                onTap: () => context.push('/split'),
               ),
             ),
             const SizedBox(width: AppSpacing.sm2),

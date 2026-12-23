@@ -38,6 +38,8 @@ import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bill_form_page.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bills_list_page.dart';
+import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.dart';
+import 'package:penyintas_app/features/split/presentation/pages/split_list_page.dart';
 import 'package:penyintas_app/features/profile/presentation/pages/saya_page.dart';
 import 'package:penyintas_app/features/profile/presentation/pages/profile_edit_page.dart';
 import 'package:penyintas_app/features/transaction/presentation/pages/transaction_list_page.dart';
@@ -193,6 +195,7 @@ GoRouter createAppRouter() => GoRouter(
       ],
     ),
     buildBillsRoute(),
+    buildSplitRoute(),
     GoRoute(
       path: '/budget',
       pageBuilder: (context, state) => NoTransitionPage(
@@ -356,6 +359,19 @@ String? billEditGuard(Object? extra) => extra is BillEntity ? null : '/bills';
 /// isinya sudah berhenti memanggil `billEditGuard` sama sekali.
 String? billEditRedirect(BuildContext context, GoRouterState state) =>
     billEditGuard(state.extra);
+
+/// Subtree rute Bagi Tagihan (A3). Diekstrak (pola `buildBillsRoute`) agar
+/// bentuknya bisa diuji tanpa `createAppRouter()`. Task 21 & 23 menambah
+/// anak `new`, `:id/edit`, `:id`. BLoC `create:` (BUKAN `.value`) —
+/// factory per kunjungan (N1).
+GoRoute buildSplitRoute() => GoRoute(
+  path: '/split',
+  builder: (context, state) => BlocProvider(
+    create: (_) => sl<SplitListBloc>()..add(const SplitListStarted()),
+    child: const SplitListPage(),
+  ),
+  routes: [],
+);
 
 /// Subtree rute Tagihan.
 ///

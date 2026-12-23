@@ -1,19 +1,9 @@
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart' hide Transaction;
 import 'package:drift/native.dart';
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
-import 'package:penyintas_app/core/di/split_injection.dart';
-import 'package:penyintas_app/core/network/network_info.dart';
-import 'package:penyintas_app/core/session/session_guard.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
-import 'package:penyintas_app/core/utils/app_clock.dart';
-import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
 import 'package:penyintas_app/features/split/data/datasources/split_local_datasource.dart';
 import 'package:penyintas_app/features/split/data/datasources/split_remote_datasource.dart';
 import 'package:penyintas_app/features/split/data/repositories/split_ledger_writer.dart';
@@ -33,32 +23,7 @@ import 'package:penyintas_app/features/split/domain/usecases/undo_delete_split.d
 import 'package:penyintas_app/features/split/domain/usecases/watch_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_splits.dart';
 
-class _Net extends Mock implements NetworkInfo {}
-
-class _Auth extends Mock implements FirebaseAuth {}
-
-class _Prefs extends Mock implements PreferencesRepository {}
-
-class _Sync extends Mock implements SyncService {}
-
-class _User extends Mock implements User {}
-
-/// Menyiapkan `GetIt` terisolasi dengan dependensi luar palsu — `init()`
-/// sungguhan butuh Firebase penuh (preseden `challenge_bloc_test.dart`).
-GetIt siapkanGetIt(AppDatabase db, {FirebaseAuth? auth, SyncService? sync}) {
-  final g = GetIt.asNewInstance();
-  g.registerSingleton<AppDatabase>(db);
-  g.registerSingleton<FirebaseFirestore>(FakeFirebaseFirestore());
-  g.registerSingleton<NetworkInfo>(_Net());
-  g.registerSingleton<AppClock>(const SystemClock());
-  g.registerSingleton<SessionGuard>(
-    SessionGuard(db: db, auth: auth ?? _Auth()),
-  );
-  g.registerSingleton<PreferencesRepository>(_Prefs());
-  g.registerSingleton<SyncService>(sync ?? _Sync());
-  registerSplit(g);
-  return g;
-}
+import 'split_di_harness.dart';
 
 void main() {
   test(
@@ -117,11 +82,11 @@ void main() {
     () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final auth = _Auth();
-      final user = _User();
+      final auth = SplitMockAuth();
+      final user = SplitMockUser();
       when(() => user.uid).thenReturn('u1');
       when(() => auth.currentUser).thenReturn(user);
-      final sync = _Sync();
+      final sync = SplitMockSync();
       when(() => sync.requestFlush()).thenAnswer((_) async {});
       final g = siapkanGetIt(db, auth: auth, sync: sync);
       final r = await g<SplitRepository>().commitSave(
