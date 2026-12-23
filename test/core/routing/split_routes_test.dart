@@ -29,4 +29,17 @@ void main() {
       );
     },
   );
+
+  test(
+    'T23.11 · rute :id terpasang SETELAH :id/edit dan memakai splitIdRedirect',
+    () {
+      final anak = buildSplitRoute().routes.whereType<GoRoute>().toList();
+      final iDetail = anak.indexWhere((g) => g.path == ':id');
+      expect(
+        iDetail,
+        greaterThan(anak.indexWhere((g) => g.path == ':id/edit')),
+      );
+      expect(anak[iDetail].redirect, same(splitIdRedirect));
+    },
+  );
 }

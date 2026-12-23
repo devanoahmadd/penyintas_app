@@ -38,8 +38,10 @@ import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bill_form_page.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bills_list_page.dart';
+import 'package:penyintas_app/features/split/presentation/bloc/split_detail_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.dart';
+import 'package:penyintas_app/features/split/presentation/pages/split_detail_page.dart';
 import 'package:penyintas_app/features/split/presentation/pages/split_editor_page.dart';
 import 'package:penyintas_app/features/split/presentation/pages/split_list_page.dart';
 import 'package:penyintas_app/features/profile/presentation/pages/saya_page.dart';
@@ -377,8 +379,8 @@ String? splitIdRedirect(BuildContext context, GoRouterState state) =>
     splitIdGuard(state.pathParameters['id']);
 
 /// Subtree rute Bagi Tagihan (A3). Diekstrak (pola `buildBillsRoute`) agar
-/// bentuknya bisa diuji tanpa `createAppRouter()`. Task 23 menambah anak
-/// `:id`. BLoC `create:` (BUKAN `.value`) — factory per kunjungan (N1).
+/// bentuknya bisa diuji tanpa `createAppRouter()`. Anak
+/// `:id` = detail. BLoC `create:` (BUKAN `.value`) — factory per kunjungan (N1).
 GoRoute buildSplitRoute() => GoRoute(
   path: '/split',
   builder: (context, state) => BlocProvider(
@@ -403,6 +405,17 @@ GoRoute buildSplitRoute() => GoRoute(
               ..add(SplitEditorOpened(splitId: state.pathParameters['id'])),
         child: const SplitEditorPage(),
       ),
+    ),
+    GoRoute(
+      path: ':id',
+      redirect: splitIdRedirect,
+      builder: (context, state) {
+        final id = state.pathParameters['id']!;
+        return BlocProvider(
+          create: (_) => sl<SplitDetailBloc>()..add(SplitDetailStarted(id)),
+          child: SplitDetailPage(splitId: id),
+        );
+      },
     ),
   ],
 );
