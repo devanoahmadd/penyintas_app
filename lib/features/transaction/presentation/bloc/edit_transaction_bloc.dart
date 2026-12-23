@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/update_transaction_usecase.dart';
 
@@ -124,9 +125,14 @@ class EditTransactionBloc
     );
 
     final result = await _updateTransaction(entity);
-    result.fold(
-      (failure) => emit(EditTransactionError(failure.message)),
-      (_) => emit(const EditTransactionSuccess()),
-    );
+    result.fold((failure) {
+      // C9 — sesi berganti: pengguna sedang keluar, tanpa pesan galat.
+      if (failure is! SessionChangedFailure) {
+        emit(EditTransactionError(failure.message));
+      }
+      // Pulihkan isian: di luar InProgress nominal terbaca 0 dan tombol simpan
+      // nonaktif, jadi tanpa ini satu kegagalan mematikan sheet.
+      emit(s);
+    }, (_) => emit(const EditTransactionSuccess()));
   }
 }

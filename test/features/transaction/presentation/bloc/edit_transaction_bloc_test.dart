@@ -169,6 +169,64 @@ void main() {
       expect: () => [
         const EditTransactionLoading(),
         const EditTransactionError('Gagal menyimpan'),
+        // I3 — form pulih, siap disimpan lagi.
+        isA<EditTransactionInProgress>(),
+      ],
+    );
+
+    blocTest<EditTransactionBloc, EditTransactionState>(
+      'I3 · gagal sekali → InProgress semula (isian utuh) → submit kedua berhasil',
+      build: buildBloc,
+      setUp: () {
+        var ke = 0;
+        when(() => mockUpdate(any())).thenAnswer(
+          (_) async =>
+              ke++ == 0 ? const Left(CacheFailure('x')) : const Right(null),
+        );
+      },
+      act: (b) async {
+        b
+          ..add(const EditAmountChanged(99000))
+          ..add(const EditCategorySelected('transport'))
+          ..add(const EditNoteChanged('Catatan baru'))
+          ..add(const SubmitEdit());
+        await pumpEventQueue();
+        b.add(const SubmitEdit());
+      },
+      skip: 3, // tiga perubahan isian
+      expect: () {
+        final isian = isA<EditTransactionInProgress>()
+            .having((s) => s.originalId, 'originalId', 'tx-001')
+            .having((s) => s.amount, 'amount', 99000)
+            .having((s) => s.category, 'category', 'transport')
+            .having((s) => s.note, 'note', 'Catatan baru');
+        return [
+          const EditTransactionLoading(),
+          const EditTransactionError('x'),
+          isian,
+          const EditTransactionLoading(),
+          const EditTransactionSuccess(),
+        ];
+      },
+      verify: (_) => verify(() => mockUpdate(any())).called(2),
+    );
+
+    blocTest<EditTransactionBloc, EditTransactionState>(
+      'I3 · SessionChangedFailure → langsung InProgress semula, tanpa Error',
+      build: buildBloc,
+      setUp: () {
+        when(
+          () => mockUpdate(any()),
+        ).thenAnswer((_) async => const Left(SessionChangedFailure()));
+      },
+      act: (b) => b.add(const SubmitEdit()),
+      expect: () => [
+        const EditTransactionLoading(),
+        isA<EditTransactionInProgress>().having(
+          (s) => s.amount,
+          'amount',
+          45000,
+        ),
       ],
     );
 
