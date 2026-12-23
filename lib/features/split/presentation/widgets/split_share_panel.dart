@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
@@ -16,6 +18,10 @@ import 'package:penyintas_app/features/split/presentation/utils/split_invalid_re
 /// tombol. Terbuka: baris ringkas diganti rincian semua penanggung
 /// (maks 40% tinggi layar, bisa digulir). Keyboard terbuka: rincian dan baris
 /// ringkas disembunyikan.
+///
+/// Layar pendek (lanskap, keyboard): tinggi panel dibatasi [tinggiTersedia];
+/// isinya digulir dan tombol tetap menempel di bawah. Bila tombol saja tak
+/// muat, tombol ikut digulir.
 class SplitSharePanel extends StatefulWidget {
   const SplitSharePanel({
     super.key,
@@ -24,6 +30,7 @@ class SplitSharePanel extends StatefulWidget {
     required this.onSave,
     required this.onRemovePerson,
     required this.onStopSharing,
+    this.tinggiTersedia = double.infinity,
   });
 
   final SplitEditorState state;
@@ -35,9 +42,18 @@ class SplitSharePanel extends StatefulWidget {
   final ValueChanged<String> onRemovePerson;
   final VoidCallback onStopSharing;
 
+  /// Tinggi area di atas keyboard yang dibagi formulir dan panel.
+  final double tinggiTersedia;
+
   @override
   State<SplitSharePanel> createState() => _SplitSharePanelState();
 }
+
+/// Di bawah ini tata letak pendek dipakai (potret biasa jauh di atasnya).
+const _kTinggiPendek = 320.0;
+
+/// Sisa minimum untuk formulir (satu baris isian).
+const _kSisaFormulir = 48.0;
 
 class _SplitSharePanelState extends State<SplitSharePanel> {
   bool _terbuka = false;
@@ -53,6 +69,11 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
     final keyboard = widget.keyboardTerbuka;
     final tanpaAnimasi = MediaQuery.disableAnimationsOf(context);
     final tinggiMaks = MediaQuery.sizeOf(context).height * 0.4;
+    final tersedia = widget.tinggiTersedia;
+    final pendek = tersedia < _kTinggiPendek;
+    final maksPanel = tersedia.isFinite
+        ? math.max(tersedia - _kSisaFormulir, tersedia / 2)
+        : double.infinity;
     String nama(SplitParticipant p) => p.isMe ? l10n.splitMe : p.name;
 
     Widget ringkasan() {
@@ -166,8 +187,12 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
       if (_terbuka) {
         return ConstrainedBox(
           key: const ValueKey('panel-rincian'),
-          constraints: BoxConstraints(maxHeight: tinggiMaks),
+          // Layar pendek: seluruh isi panel sudah digulir, jangan bersarang.
+          constraints: BoxConstraints(
+            maxHeight: pendek ? double.infinity : tinggiMaks,
+          ),
           child: SingleChildScrollView(
+            physics: pendek ? const NeverScrollableScrollPhysics() : null,
             child: Column(
               children: [
                 for (final p in s.participants.where(
@@ -220,8 +245,114 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
     final bawah = bawahRingkasan();
     final menyimpan = s.status == SplitEditorStatus.saving;
 
+    final isi = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Area buka/tutup: pegangan + ringkasan (min 48dp), bukan hanya
+        // pegangan 24dp.
+        Semantics(
+          container: true,
+          button: true,
+          expanded: _terbuka,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _terbuka = !_terbuka),
+            // Layar pendek: geser = menggulir isi; ketuk tetap berlaku.
+            onVerticalDragEnd: pendek
+                ? null
+                : (d) =>
+                      setState(() => _terbuka = (d.primaryVelocity ?? 0) < 0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 24,
+                    child: Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: teks,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                      ),
+                    ),
+                  ),
+                  ringkasan(),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // V19 — non-blokir: hasil sah tapi ada bagian 0.
+        if (s.zeroShareWarning)
+          Container(
+            margin: const EdgeInsets.only(top: AppSpacing.sm),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.caution,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            child: Text(
+              l10n.splitZeroShareWarning(formatRupiah(0)),
+              style: AppTextStyles.bodySmall.copyWith(color: AppColors.bgDark),
+            ),
+          ),
+        // Satu-satunya animasi panel: buka/tutup rincian (200 ms easeOut).
+        AnimatedSize(
+          duration: tanpaAnimasi
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          alignment: Alignment.topCenter,
+          child: bawah == null
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: bawah,
+                ),
+        ),
+      ],
+    );
+    final tombol = FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(48),
+        backgroundColor: isDark ? AppColors.shoot : AppColors.surfaceAltLight,
+        foregroundColor: isDark ? AppColors.bgDark : AppColors.primaryDeep,
+        // Nonaktif eksplisit: bawaan tema tak terbaca di atas panel.
+        disabledBackgroundColor: teks.withValues(alpha: 0.08),
+        disabledForegroundColor: teks,
+      ),
+      onPressed: s.canSave ? widget.onSave : null,
+      child: menyimpan
+          ? SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: teks, // spinner bawaan `primary` tak terlihat
+              ),
+            )
+          : Text(l10n.splitSeeResult),
+    );
+
+    // Jarak dirapatkan hanya bila panel tak kebagian ruang normal.
+    final rapat = maksPanel < 120;
+    final atas = rapat ? AppSpacing.xs : AppSpacing.sm;
+    final bawahPanel = rapat ? AppSpacing.xs : AppSpacing.lg;
+    final jarak = SizedBox(height: rapat ? 0 : AppSpacing.md);
+    final tombolMuat =
+        maksPanel >=
+        atas + bawahPanel + 48 + MediaQuery.paddingOf(context).bottom;
+
     return Container(
       key: const ValueKey('split-share-panel'),
+      constraints: BoxConstraints(maxHeight: maksPanel),
       decoration: BoxDecoration(
         color: latar,
         border: isDark
@@ -231,11 +362,11 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
           top: Radius.circular(AppRadius.lg),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         AppSpacing.lg,
-        AppSpacing.sm,
+        atas,
         AppSpacing.lg,
-        AppSpacing.lg,
+        bawahPanel,
       ),
       child: SafeArea(
         top: false,
@@ -243,101 +374,17 @@ class _SplitSharePanelState extends State<SplitSharePanel> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Area buka/tutup: pegangan + ringkasan (min 48dp), bukan hanya
-            // pegangan 24dp.
-            Semantics(
-              container: true,
-              button: true,
-              expanded: _terbuka,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _terbuka = !_terbuka),
-                onVerticalDragEnd: (d) =>
-                    setState(() => _terbuka = (d.primaryVelocity ?? 0) < 0),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        height: 24,
-                        child: Center(
-                          child: Container(
-                            width: 40,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: teks,
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
-                              ),
-                            ),
-                          ),
-                        ),
+            Flexible(
+              child: SingleChildScrollView(
+                child: tombolMuat
+                    ? isi
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [isi, jarak, tombol],
                       ),
-                      ringkasan(),
-                    ],
-                  ),
-                ),
               ),
             ),
-            // V19 — non-blokir: hasil sah tapi ada bagian 0.
-            if (s.zeroShareWarning)
-              Container(
-                margin: const EdgeInsets.only(top: AppSpacing.sm),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.caution,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                ),
-                child: Text(
-                  l10n.splitZeroShareWarning(formatRupiah(0)),
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.bgDark,
-                  ),
-                ),
-              ),
-            // Satu-satunya animasi panel: buka/tutup rincian (200 ms easeOut).
-            AnimatedSize(
-              duration: tanpaAnimasi
-                  ? Duration.zero
-                  : const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-              alignment: Alignment.topCenter,
-              child: bawah == null
-                  ? const SizedBox(width: double.infinity)
-                  : Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.xs),
-                      child: bawah,
-                    ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                backgroundColor: isDark
-                    ? AppColors.shoot
-                    : AppColors.surfaceAltLight,
-                foregroundColor: isDark
-                    ? AppColors.bgDark
-                    : AppColors.primaryDeep,
-                // Nonaktif eksplisit: bawaan tema tak terbaca di atas panel.
-                disabledBackgroundColor: teks.withValues(alpha: 0.08),
-                disabledForegroundColor: teks,
-              ),
-              onPressed: s.canSave ? widget.onSave : null,
-              child: menyimpan
-                  ? SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: teks, // spinner bawaan `primary` tak terlihat
-                      ),
-                    )
-                  : Text(l10n.splitSeeResult),
-            ),
+            if (tombolMuat) ...[jarak, tombol],
           ],
         ),
       ),

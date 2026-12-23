@@ -219,113 +219,118 @@ class _SplitEditorPageState extends State<SplitEditorPage> {
               ),
               body: s.status == SplitEditorStatus.loading
                   ? const Center(child: CircularProgressIndicator())
-                  : Column(
-                      children: [
-                        Expanded(
-                          // V10 — form beku saat menyimpan / dialog E8.
-                          child: AbsorbPointer(
-                            absorbing:
-                                s.status == SplitEditorStatus.saving ||
-                                s.status ==
-                                    SplitEditorStatus.confirmDeleteRecord,
-                            child: ListView(
-                              padding: const EdgeInsets.all(AppSpacing.lg),
-                              children: [
-                                SegmentedButton<SplitMode>(
-                                  segments: [
-                                    ButtonSegment(
-                                      value: SplitMode.equal,
-                                      label: Text(l10n.splitModeEqual),
-                                    ),
-                                    ButtonSegment(
-                                      value: SplitMode.itemized,
-                                      label: Text(l10n.splitModeItemized),
+                  : LayoutBuilder(
+                      builder: (context, ruang) => Column(
+                        children: [
+                          Expanded(
+                            // V10 — form beku saat menyimpan / dialog E8.
+                            child: AbsorbPointer(
+                              absorbing:
+                                  s.status == SplitEditorStatus.saving ||
+                                  s.status ==
+                                      SplitEditorStatus.confirmDeleteRecord,
+                              child: ListView(
+                                padding: const EdgeInsets.all(AppSpacing.lg),
+                                children: [
+                                  SegmentedButton<SplitMode>(
+                                    segments: [
+                                      ButtonSegment(
+                                        value: SplitMode.equal,
+                                        label: Text(l10n.splitModeEqual),
+                                      ),
+                                      ButtonSegment(
+                                        value: SplitMode.itemized,
+                                        label: Text(l10n.splitModeItemized),
+                                      ),
+                                    ],
+                                    selected: {s.mode},
+                                    onSelectionChanged: (v) =>
+                                        _kirim(SplitModeChanged(v.single)),
+                                  ),
+                                  const SizedBox(height: AppSpacing.lg),
+                                  SplitParticipantChips(
+                                    participants: s.participants,
+                                    onToggleMe: () =>
+                                        _kirim(const SplitMeSharingToggled()),
+                                    onRemove: (id) =>
+                                        _kirim(SplitPersonRemoved(id)),
+                                    onAdd: () => _tambahNama(s),
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+                                  _BarisPembayar(
+                                    state: s,
+                                    onPick: (id) =>
+                                        _kirim(SplitPayerChanged(id)),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xl),
+                                  if (s.mode == SplitMode.equal)
+                                    SplitAmountField(
+                                      label: l10n.splitTotalOnReceipt,
+                                      value: s.equalTotal,
+                                      onChanged: (v) =>
+                                          _kirim(SplitEqualTotalChanged(v)),
+                                    )
+                                  else ...[
+                                    for (final it in s.items)
+                                      SplitItemRow(
+                                        item: it,
+                                        sharers: s.participants
+                                            .where((p) => p.sharing)
+                                            .toList(),
+                                        onToggle: (pid) => _kirim(
+                                          SplitItemAssigneeToggled(it.id, pid),
+                                        ),
+                                        onEdit: () => _ubahItem(it),
+                                      ),
+                                    if (s.items.length < kSplitMaxItems)
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(48, 48),
+                                          // primary di bgDark hanya 3,17:1.
+                                          foregroundColor: isDark
+                                              ? AppColors.shoot
+                                              : AppColors.primaryDeep,
+                                        ),
+                                        onPressed: () => _ubahItem(),
+                                        icon: const Icon(Icons.add_rounded),
+                                        label: Text(l10n.splitAddItem),
+                                      )
+                                    else
+                                      Text(
+                                        l10n.splitLimitItems(kSplitMaxItems),
+                                        style: AppTextStyles.caption,
+                                      ), // V25
+                                    // Key tetap: indeks bergeser saat item bertambah,
+                                    // state (teks galat) tak boleh dibuat ulang.
+                                    SplitFeesBlock(
+                                      key: const ValueKey('split-fees-block'),
+                                      state: s,
+                                      onEvent: _kirim,
                                     ),
                                   ],
-                                  selected: {s.mode},
-                                  onSelectionChanged: (v) =>
-                                      _kirim(SplitModeChanged(v.single)),
-                                ),
-                                const SizedBox(height: AppSpacing.lg),
-                                SplitParticipantChips(
-                                  participants: s.participants,
-                                  onToggleMe: () =>
-                                      _kirim(const SplitMeSharingToggled()),
-                                  onRemove: (id) =>
-                                      _kirim(SplitPersonRemoved(id)),
-                                  onAdd: () => _tambahNama(s),
-                                ),
-                                const SizedBox(height: AppSpacing.sm),
-                                _BarisPembayar(
-                                  state: s,
-                                  onPick: (id) => _kirim(SplitPayerChanged(id)),
-                                ),
-                                const SizedBox(height: AppSpacing.xl),
-                                if (s.mode == SplitMode.equal)
-                                  SplitAmountField(
-                                    label: l10n.splitTotalOnReceipt,
-                                    value: s.equalTotal,
-                                    onChanged: (v) =>
-                                        _kirim(SplitEqualTotalChanged(v)),
-                                  )
-                                else ...[
-                                  for (final it in s.items)
-                                    SplitItemRow(
-                                      item: it,
-                                      sharers: s.participants
-                                          .where((p) => p.sharing)
-                                          .toList(),
-                                      onToggle: (pid) => _kirim(
-                                        SplitItemAssigneeToggled(it.id, pid),
-                                      ),
-                                      onEdit: () => _ubahItem(it),
-                                    ),
-                                  if (s.items.length < kSplitMaxItems)
-                                    TextButton.icon(
-                                      style: TextButton.styleFrom(
-                                        minimumSize: const Size(48, 48),
-                                        // primary di bgDark hanya 3,17:1.
-                                        foregroundColor: isDark
-                                            ? AppColors.shoot
-                                            : AppColors.primaryDeep,
-                                      ),
-                                      onPressed: () => _ubahItem(),
-                                      icon: const Icon(Icons.add_rounded),
-                                      label: Text(l10n.splitAddItem),
-                                    )
-                                  else
-                                    Text(
-                                      l10n.splitLimitItems(kSplitMaxItems),
-                                      style: AppTextStyles.caption,
-                                    ), // V25
-                                  // Key tetap: indeks bergeser saat item bertambah,
-                                  // state (teks galat) tak boleh dibuat ulang.
-                                  SplitFeesBlock(
-                                    key: const ValueKey('split-fees-block'),
+                                  const SizedBox(height: AppSpacing.xl),
+                                  _BlokJudulTanggal(
                                     state: s,
-                                    onEvent: _kirim,
+                                    onTitle: (v) =>
+                                        _kirim(SplitTitleChanged(v)),
+                                    onDate: (k) => _kirim(SplitDateChanged(k)),
                                   ),
                                 ],
-                                const SizedBox(height: AppSpacing.xl),
-                                _BlokJudulTanggal(
-                                  state: s,
-                                  onTitle: (v) => _kirim(SplitTitleChanged(v)),
-                                  onDate: (k) => _kirim(SplitDateChanged(k)),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                        SplitSharePanel(
-                          state: s,
-                          keyboardTerbuka: keyboardTerbuka,
-                          onSave: () => _kirim(const SplitSaveRequested()),
-                          onRemovePerson: (id) =>
-                              _kirim(SplitPersonRemoved(id)),
-                          onStopSharing: () =>
-                              _kirim(const SplitMeSharingToggled()),
-                        ),
-                      ],
+                          SplitSharePanel(
+                            state: s,
+                            keyboardTerbuka: keyboardTerbuka,
+                            tinggiTersedia: ruang.maxHeight,
+                            onSave: () => _kirim(const SplitSaveRequested()),
+                            onRemovePerson: (id) =>
+                                _kirim(SplitPersonRemoved(id)),
+                            onStopSharing: () =>
+                                _kirim(const SplitMeSharingToggled()),
+                          ),
+                        ],
+                      ),
                     ),
             ),
           );
