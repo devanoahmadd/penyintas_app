@@ -7,7 +7,9 @@ import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_record.dart';
 import 'package:penyintas_app/features/split/domain/services/split_share_formatter.dart';
 import 'package:penyintas_app/features/split/presentation/utils/l10n_split_share_strings.dart';
+import 'package:penyintas_app/features/split/presentation/utils/split_image_capture.dart';
 import 'package:penyintas_app/features/split/presentation/utils/split_share_origin.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_image_preview_sheet.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// §8.2 — `name` dikirim apa adanya sebagai parameter `format` telemetri.
@@ -24,6 +26,7 @@ Future<void> showSplitShareSheet(
   BuildContext context, {
   required SplitRecord record,
   SplitTextSharer shareText = shareSplitTextDefault,
+  SplitImageDeps imageDeps = const SplitImageDeps(),
   void Function(SplitShareFormat format)? onShared,
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -36,6 +39,7 @@ Future<void> showSplitShareSheet(
     builder: (_) => SplitShareSheet(
       record: record,
       shareText: shareText,
+      imageDeps: imageDeps,
       onShared: onShared,
     ),
   );
@@ -46,11 +50,13 @@ class SplitShareSheet extends StatefulWidget {
     super.key,
     required this.record,
     required this.shareText,
+    this.imageDeps = const SplitImageDeps(),
     this.onShared,
   });
 
   final SplitRecord record;
   final SplitTextSharer shareText;
+  final SplitImageDeps imageDeps;
   final void Function(SplitShareFormat format)? onShared;
 
   @override
@@ -73,6 +79,21 @@ class _SplitShareSheetState extends State<SplitShareSheet> {
     // Galat shareText dibiarkan naik (tak ditelan): onShared tak dipanggil.
     await widget.shareText(teks, asal);
     widget.onShared?.call(SplitShareFormat.text);
+  }
+
+  void _kirimGambar() {
+    if (_dipilih) return;
+    _dipilih = true;
+    final induk = Navigator.of(context);
+    // Pratinjau dibuka dari halaman, bukan dari sheet yang sedang ditutup.
+    final ctxInduk = induk.context;
+    induk.pop();
+    showSplitImagePreview(
+      ctxInduk,
+      record: widget.record,
+      deps: widget.imageDeps,
+      onShared: () => widget.onShared?.call(SplitShareFormat.image),
+    );
   }
 
   Future<void> _salin(String teks, String pesan) async {
@@ -108,6 +129,15 @@ class _SplitShareSheetState extends State<SplitShareSheet> {
                 style: AppTextStyles.body.copyWith(color: warnaTeks),
               ),
               onTap: () => _kirim(teks),
+            ),
+            ListTile(
+              minTileHeight: 56,
+              leading: Icon(Icons.image_outlined, color: warnaTeks),
+              title: Text(
+                l10n.splitShareSendImage,
+                style: AppTextStyles.body.copyWith(color: warnaTeks),
+              ),
+              onTap: _kirimGambar,
             ),
             ListTile(
               minTileHeight: 56,

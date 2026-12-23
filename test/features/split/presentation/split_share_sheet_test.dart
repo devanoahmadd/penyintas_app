@@ -133,7 +133,7 @@ void main() {
 
   testWidgets('T27.4 · tile ≥ 48dp', (tester) async {
     await buka(tester, splitPerItemContoh());
-    expect(find.byType(ListTile), findsNWidgets(2));
+    expect(find.byType(ListTile), findsNWidgets(3));
     for (final t in tester.widgetList<ListTile>(find.byType(ListTile))) {
       expect(tester.getSize(find.byWidget(t)).height, greaterThanOrEqualTo(48));
     }

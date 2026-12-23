@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:firebase_app_check/firebase_app_check.dart';
@@ -11,6 +12,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/di/injection_container.dart' as di;
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/theme/font_licenses.dart';
+import 'package:penyintas_app/features/split/presentation/utils/split_share_cache.dart';
 import 'package:penyintas_app/firebase_options.dart';
 
 /// Top-level handler untuk FCM background message.
@@ -61,6 +63,10 @@ void main() async {
 
     registerFontLicenses();
     runApp(const PenyintasApp());
+    // V23 — sisa crash: berkas asli split_share_*.png yatim. share_plus/ TIDAK
+    // disentuh saat start (aplikasi penerima mungkin masih membacanya).
+    // Best-effort: sweepSplitShareCache tak pernah melempar.
+    unawaited(sweepSplitShareCache(includeSharePlusCache: false));
   } catch (e, stack) {
     FirebaseCrashlytics.instance.recordError(e, stack, fatal: true);
     runApp(const _DbErrorApp());

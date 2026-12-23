@@ -13,6 +13,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get_it/get_it.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:penyintas_app/core/notification/notification_launch_holder.dart';
+import 'package:penyintas_app/features/split/presentation/utils/split_share_cache.dart';
 import 'package:penyintas_app/features/app_lock/data/datasources/app_lock_secure_store.dart';
 import 'package:penyintas_app/features/app_lock/data/datasources/biometric_datasource.dart';
 import 'package:penyintas_app/features/app_lock/data/repositories/app_lock_repository_impl.dart';
@@ -200,6 +201,9 @@ Future<void> _akhiriSesiLokal() async {
     // #281 — cache lazySingleton tak ikut tersapu; akun berikut memakai
     // pengaturan akun lama tanpa ini.
     Future.sync(() => sl<DashboardRepository>().invalidateSettingsCache()),
+    // Salinan PNG share split (berisi nama teman) hidup di luar Drift (A3
+    // §5.2) — disapu saat logout DAN ganti pemilik data (V1). Best-effort.
+    Future.sync(() => sweepSplitShareCache()),
   ]);
 }
 
