@@ -38,7 +38,9 @@ import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bill_form_page.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bills_list_page.dart';
+import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.dart';
+import 'package:penyintas_app/features/split/presentation/pages/split_editor_page.dart';
 import 'package:penyintas_app/features/split/presentation/pages/split_list_page.dart';
 import 'package:penyintas_app/features/profile/presentation/pages/saya_page.dart';
 import 'package:penyintas_app/features/profile/presentation/pages/profile_edit_page.dart';
@@ -360,17 +362,49 @@ String? billEditGuard(Object? extra) => extra is BillEntity ? null : '/bills';
 String? billEditRedirect(BuildContext context, GoRouterState state) =>
     billEditGuard(state.extra);
 
+final _uuidV4 = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+);
+
+/// E13 lapis 1 (S-F5) — HANYA format. Id tak sah → Riwayat tanpa pesan.
+/// Ketiadaan data ditangani halaman (lapis 2, `NotFound` dari stream).
+String? splitIdGuard(String? id) =>
+    id != null && _uuidV4.hasMatch(id) ? null : '/split';
+
+/// Fungsi tingkat-atas bernama — identitasnya dikunci test (pola
+/// `billEditRedirect`).
+String? splitIdRedirect(BuildContext context, GoRouterState state) =>
+    splitIdGuard(state.pathParameters['id']);
+
 /// Subtree rute Bagi Tagihan (A3). Diekstrak (pola `buildBillsRoute`) agar
-/// bentuknya bisa diuji tanpa `createAppRouter()`. Task 21 & 23 menambah
-/// anak `new`, `:id/edit`, `:id`. BLoC `create:` (BUKAN `.value`) —
-/// factory per kunjungan (N1).
+/// bentuknya bisa diuji tanpa `createAppRouter()`. Task 23 menambah anak
+/// `:id`. BLoC `create:` (BUKAN `.value`) — factory per kunjungan (N1).
 GoRoute buildSplitRoute() => GoRoute(
   path: '/split',
   builder: (context, state) => BlocProvider(
     create: (_) => sl<SplitListBloc>()..add(const SplitListStarted()),
     child: const SplitListPage(),
   ),
-  routes: [],
+  // Urutan penting: `new` HARUS sebelum pola `:id`.
+  routes: [
+    GoRoute(
+      path: 'new',
+      builder: (context, state) => BlocProvider(
+        create: (_) => sl<SplitEditorBloc>()..add(const SplitEditorOpened()),
+        child: const SplitEditorPage(),
+      ),
+    ),
+    GoRoute(
+      path: ':id/edit',
+      redirect: splitIdRedirect,
+      builder: (context, state) => BlocProvider(
+        create: (_) =>
+            sl<SplitEditorBloc>()
+              ..add(SplitEditorOpened(splitId: state.pathParameters['id'])),
+        child: const SplitEditorPage(),
+      ),
+    ),
+  ],
 );
 
 /// Subtree rute Tagihan.

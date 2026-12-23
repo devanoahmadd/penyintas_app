@@ -1,0 +1,771 @@
+import 'dart:async';
+
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/l10n/app_localizations.dart';
+import 'package:penyintas_app/core/theme/app_colors.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_item.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_participant.dart';
+import 'package:penyintas_app/features/split/domain/services/split_calculator.dart';
+import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
+import 'package:penyintas_app/features/split/presentation/pages/split_editor_page.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_participant_chips.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_share_panel.dart';
+
+import 'split_test_app.dart';
+
+class _MockEditor extends MockBloc<SplitEditorEvent, SplitEditorState>
+    implements SplitEditorBloc {}
+
+const _id = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+const _aku = SplitParticipant(id: 'p0', name: '', isMe: true, sharing: true);
+const _raka = SplitParticipant(
+  id: 'p1',
+  name: 'Raka',
+  isMe: false,
+  sharing: true,
+);
+const _sinta = SplitParticipant(
+  id: 'p2',
+  name: 'Sinta',
+  isMe: false,
+  sharing: true,
+);
+
+/// State editor realistis: hasil dihitung kalkulator sungguhan.
+SplitEditorState st({
+  SplitEditorStatus status = SplitEditorStatus.editing,
+  List<SplitParticipant> orang = const [_aku, _raka, _sinta],
+  String payerId = 'p0',
+  SplitMode mode = SplitMode.equal,
+  int? equalTotal = 90000,
+  List<SplitItem> items = const [],
+  bool dirty = true,
+  bool isEdit = false,
+  int? confirmAmount,
+  Failure? failure,
+  bool isRecorded = false,
+  int dayKey = 20260924,
+  int? originalDayKey,
+  int? totalOverride,
+  String title = '',
+  int taxBp = 0,
+}) {
+  final s = SplitEditorState.awal().copyWith(
+    status: status,
+    splitId: _id,
+    isEdit: isEdit,
+    mode: mode,
+    participants: orang,
+    payerId: payerId,
+    equalTotal: equalTotal,
+    items: items,
+    totalOverride: totalOverride,
+    title: title,
+    taxBp: taxBp,
+    dayKey: dayKey,
+    todayKey: 20260924,
+    originalDayKey: originalDayKey,
+    isRecorded: isRecorded,
+    dirty: dirty,
+    confirmAmount: confirmAmount,
+    failure: failure,
+  );
+  return s.copyWith(result: SplitCalculator.compute(s.draft));
+}
+
+void main() {
+  late AppLocalizations l10n;
+  late _MockEditor bloc;
+
+  setUpAll(() async {
+    initializeDateFormatting();
+    l10n = await muatL10n();
+    registerFallbackValue(const SplitSaveRequested());
+  });
+  setUp(() => bloc = _MockEditor());
+
+  GoRouter router({String awal = '/split/new'}) => GoRouter(
+    initialLocation: '/split',
+    routes: [
+      GoRoute(
+        path: '/split',
+        builder: (_, _) => const Scaffold(body: Text('RIWAYAT')),
+        routes: [
+          GoRoute(
+            path: 'new',
+            builder: (_, _) => BlocProvider<SplitEditorBloc>.value(
+              value: bloc,
+              child: SplitEditorPage(loadSuggestions: (_) async => const []),
+            ),
+          ),
+          GoRoute(
+            path: ':id',
+            builder: (_, s) => Text('DETAIL ${s.pathParameters['id']}'),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  /// [spinner]: status `saving` memutar spinner tanpa henti → `pumpAndSettle`
+  /// akan kehabisan waktu; pakai pump berjangka.
+  Future<void> buka(
+    WidgetTester tester, {
+    bool dark = false,
+    bool spinner = false,
+  }) async {
+    final r = router();
+    await tester.pumpWidget(
+      splitTestRouterApp(l10n: l10n, router: r, dark: dark),
+    );
+    r.push('/split/new');
+    if (spinner) {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    } else {
+      await tester.pumpAndSettle();
+    }
+  }
+
+  testWidgets(
+    'T21.5 · panel: Bagianmu Rp 30.000; "Lihat hasil" aktif → SplitSaveRequested',
+    (tester) async {
+      when(() => bloc.state).thenReturn(st());
+      await buka(tester);
+      expect(find.text(l10n.splitYourShare), findsOneWidget);
+      expect(find.text('Rp 30.000'), findsOneWidget);
+      await tester.tap(find.text(l10n.splitSeeResult));
+      verify(() => bloc.add(const SplitSaveRequested())).called(1);
+    },
+  );
+
+  testWidgets(
+    'T21.6 · N2: Aku menalangi → "Kamu menalangi Rp 90.000"; bukan pembayar → "tidak ikut menanggung"',
+    (tester) async {
+      when(() => bloc.state).thenReturn(
+        st(
+          orang: const [
+            SplitParticipant(id: 'p0', name: '', isMe: true, sharing: false),
+            _raka,
+            _sinta,
+          ],
+        ),
+      );
+      await buka(tester);
+      expect(find.text(l10n.splitYouCovered('Rp 90.000')), findsOneWidget);
+      when(() => bloc.state).thenReturn(
+        st(
+          orang: const [
+            SplitParticipant(id: 'p0', name: '', isMe: true, sharing: false),
+            _raka,
+            _sinta,
+          ],
+          payerId: 'p1',
+        ),
+      );
+      await buka(tester);
+      expect(find.text(l10n.splitYouNotSharing), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.7 · tak sah: baris status + tombol nonaktif; L1 tombol cepat mengirim event',
+    (tester) async {
+      when(() => bloc.state).thenReturn(
+        st(
+          mode: SplitMode.itemized,
+          equalTotal: null,
+          items: const [
+            SplitItem(
+              id: 'i0',
+              name: 'ayam',
+              amount: 40000,
+              assignees: ['p0', 'p1'],
+            ),
+          ],
+        ),
+      );
+      await buka(tester);
+      expect(
+        find.textContaining(l10n.splitInvalidSharerWithoutItem('Sinta')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(l10n.splitSeeResult));
+      verifyNever(() => bloc.add(const SplitSaveRequested()));
+      await tester.tap(find.text(l10n.splitActionRemoveFriend('Sinta')));
+      verify(() => bloc.add(const SplitPersonRemoved('p2'))).called(1);
+    },
+  );
+
+  testWidgets(
+    'T21.8 · saved (baru) → pushReplacement /split/{id}; back → Riwayat; emisi ganda → SATU navigasi',
+    (tester) async {
+      whenListen(
+        bloc,
+        Stream.fromIterable([
+          st(status: SplitEditorStatus.saving),
+          st(status: SplitEditorStatus.saved, dirty: false),
+          st(status: SplitEditorStatus.saved, dirty: false),
+        ]),
+        initialState: st(),
+      );
+      final r = router();
+      await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: r));
+      r.push('/split/new');
+      await tester.pumpAndSettle();
+      expect(find.text('DETAIL $_id'), findsOneWidget);
+      r.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('RIWAYAT'), findsOneWidget);
+    },
+  );
+
+  testWidgets('T21.9 · saved (edit) → pop', (tester) async {
+    whenListen(
+      bloc,
+      Stream.fromIterable([
+        st(status: SplitEditorStatus.saved, isEdit: true, dirty: false),
+      ]),
+      initialState: st(isEdit: true),
+    );
+    await buka(tester);
+    expect(find.text('RIWAYAT'), findsOneWidget);
+  });
+
+  testWidgets(
+    'T21.8b · saved (edit) beruntun (saved→editing→saved sebelum frame): pop SEKALI, Riwayat tetap ada',
+    (tester) async {
+      whenListen(
+        bloc,
+        Stream.fromIterable([
+          st(status: SplitEditorStatus.saved, isEdit: true, dirty: false),
+          st(status: SplitEditorStatus.editing, isEdit: true, dirty: false),
+          st(status: SplitEditorStatus.saved, isEdit: true, dirty: false),
+        ]),
+        initialState: st(isEdit: true),
+      );
+      await buka(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('RIWAYAT'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.10 · dirty → back memunculkan "Buang split ini?"; Buang → pop',
+    (tester) async {
+      when(() => bloc.state).thenReturn(st());
+      await buka(tester);
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).last);
+      unawaited(nav.maybePop());
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.splitDiscardTitle), findsOneWidget);
+      await tester.tap(find.text(l10n.splitDiscardConfirm));
+      await tester.pumpAndSettle();
+      expect(find.text('RIWAYAT'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.11 · Review Focus #2: back saat saving → tak ada dialog, tak ada pop',
+    (tester) async {
+      when(() => bloc.state).thenReturn(st(status: SplitEditorStatus.saving));
+      await buka(tester, spinner: true);
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).last);
+      unawaited(nav.maybePop());
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(l10n.splitDiscardTitle), findsNothing);
+      expect(find.byType(SplitEditorPage), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.12 · Review Focus #3: 320dp, 20 peserta bernama 30 karakter → tanpa overflow',
+    (tester) async {
+      layarSempit(tester);
+      when(() => bloc.state).thenReturn(
+        st(
+          orang: [
+            _aku,
+            for (var i = 1; i < 20; i++)
+              SplitParticipant(
+                id: 'p$i',
+                name: 'N${i.toString().padLeft(2, '0')}${'x' * 27}',
+                isMe: false,
+                sharing: true,
+              ),
+          ],
+          equalTotal: 1000000000,
+        ),
+      );
+      await buka(tester);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'T21.13 · E8: dialog Hapus / Batal simpan mengirim event masing-masing',
+    (tester) async {
+      whenListen(
+        bloc,
+        Stream.fromIterable([
+          st(
+            status: SplitEditorStatus.confirmDeleteRecord,
+            confirmAmount: 30000,
+          ),
+        ]),
+        initialState: st(),
+      );
+      await buka(tester);
+      expect(find.text(l10n.splitE8Body('Rp 0', 'Rp 30.000')), findsOneWidget);
+      await tester.tap(find.text(l10n.splitE8Delete));
+      await tester.pumpAndSettle();
+      verify(() => bloc.add(const SplitDeleteRecordConfirmed())).called(1);
+    },
+  );
+
+  testWidgets(
+    'T21.14 · C9: NotSignedInFailure → SnackBar sesi berakhir, tetap di editor',
+    (tester) async {
+      whenListen(
+        bloc,
+        Stream.fromIterable([st(failure: const NotSignedInFailure())]),
+        initialState: st(),
+      );
+      await buka(tester);
+      expect(find.text(l10n.splitSessionExpired), findsOneWidget);
+      expect(find.byType(SplitEditorPage), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.15 · E13: notFound → ke /split + SnackBar "sudah dihapus" SEKALI',
+    (tester) async {
+      whenListen(
+        bloc,
+        Stream.fromIterable([
+          st(status: SplitEditorStatus.notFound),
+          st(status: SplitEditorStatus.notFound, dirty: false),
+        ]),
+        initialState: st(status: SplitEditorStatus.loading),
+      );
+      await buka(tester);
+      expect(find.text('RIWAYAT'), findsOneWidget);
+      expect(find.text(l10n.splitNotFound), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.16 · avatar penugasan: Semantics "{item}, ditanggung …" & target tap ≥ 48dp',
+    (tester) async {
+      when(() => bloc.state).thenReturn(
+        st(
+          mode: SplitMode.itemized,
+          equalTotal: null,
+          items: const [
+            SplitItem(
+              id: 'i0',
+              name: 'es teh',
+              amount: 9000,
+              assignees: ['p0', 'p1', 'p2'],
+            ),
+          ],
+        ),
+      );
+      final semantik = tester.ensureSemantics();
+      await buka(tester);
+      expect(
+        find.bySemanticsLabel(
+          l10n.splitItemAssignSemantics(
+            'es teh',
+            '${l10n.splitMe}, Raka, Sinta',
+          ),
+        ),
+        findsWidgets,
+      );
+      final avatar = find.byKey(const ValueKey('avatar-i0-p1'));
+      expect(tester.getSize(avatar).height, greaterThanOrEqualTo(48));
+      await tester.tap(avatar);
+      verify(
+        () => bloc.add(const SplitItemAssigneeToggled('i0', 'p1')),
+      ).called(1);
+      semantik.dispose();
+    },
+  );
+
+  testWidgets(
+    'T21.17 · S-D8: split tercatat & tanggal dipindah → keterangan catatan ikut pindah',
+    (tester) async {
+      when(() => bloc.state).thenReturn(
+        st(isRecorded: true, originalDayKey: 20260920, isEdit: true),
+      );
+      await buka(tester);
+      expect(find.text(l10n.splitDateMovesRecord), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.19 · V9: mode Edit — judul & PPN terisi dari split (bukan field kosong)',
+    (tester) async {
+      // ListView malas: blok judul / biaya ada di bawah, perlu layar tinggi.
+      layarSempit(tester, lebar: 400, tinggi: 2400);
+      when(() => bloc.state).thenReturn(
+        st(
+          isEdit: true,
+          title: 'Galon',
+          mode: SplitMode.itemized,
+          equalTotal: null,
+          items: const [
+            SplitItem(
+              id: 'i0',
+              name: 'nasi',
+              amount: 50000,
+              assignees: ['p0', 'p1', 'p2'],
+            ),
+          ],
+          taxBp: 1150,
+        ),
+      );
+      await buka(tester);
+      expect(find.widgetWithText(TextField, 'Galon'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '11,5'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T21.20 · V10: saat saving, input editor tak bisa disentuh (AbsorbPointer)',
+    (tester) async {
+      when(() => bloc.state).thenReturn(st(status: SplitEditorStatus.saving));
+      await buka(tester, spinner: true);
+      final penyerap = tester.widget<AbsorbPointer>(
+        find
+            .ancestor(
+              of: find.byType(SplitParticipantChips),
+              matching: find.byType(AbsorbPointer),
+            )
+            .first,
+      );
+      expect(penyerap.absorbing, isTrue);
+    },
+  );
+
+  testWidgets(
+    'T21.21 · V19: bagian Rp 0 → peringatan non-blokir; "Lihat hasil" tetap aktif',
+    (tester) async {
+      when(() => bloc.state).thenReturn(
+        st(
+          mode: SplitMode.itemized,
+          equalTotal: null,
+          items: const [
+            SplitItem(
+              id: 'i0',
+              name: 'kerupuk',
+              amount: 1,
+              assignees: ['p0', 'p1', 'p2'],
+            ),
+            SplitItem(id: 'i1', name: 'nasi', amount: 30000, assignees: ['p0']),
+          ],
+        ),
+      );
+      await buka(tester);
+      expect(find.text(l10n.splitZeroShareWarning('Rp 0')), findsOneWidget);
+      await tester.tap(find.text(l10n.splitSeeResult));
+      verify(() => bloc.add(const SplitSaveRequested())).called(1);
+    },
+  );
+
+  testWidgets('T21.22 · V8: label "Belum ditanggung" ≥ 4,5:1 di cardLight', (
+    tester,
+  ) async {
+    when(() => bloc.state).thenReturn(
+      st(
+        mode: SplitMode.itemized,
+        equalTotal: null,
+        items: const [
+          SplitItem(id: 'i0', name: 'parkir', amount: 2000, assignees: []),
+        ],
+      ),
+    );
+    await buka(tester);
+    final w = tester.widget<Text>(find.text(l10n.splitItemUnassigned));
+    expect(
+      rasioKontras(w.style!.color!, AppColors.cardLight),
+      greaterThanOrEqualTo(4.5),
+    );
+  });
+
+  testWidgets(
+    'T21.18 · override aktif → keterangan + "Pakai hitungan otomatis" → SplitTotalOverrideChanged(null)',
+    (tester) async {
+      // ListView malas: blok judul / biaya ada di bawah, perlu layar tinggi.
+      layarSempit(tester, lebar: 400, tinggi: 2400);
+      when(() => bloc.state).thenReturn(
+        st(
+          mode: SplitMode.itemized,
+          equalTotal: null,
+          items: const [
+            SplitItem(
+              id: 'i0',
+              name: 'nasi',
+              amount: 50000,
+              assignees: ['p0', 'p1', 'p2'],
+            ),
+          ],
+          totalOverride: 60000,
+        ),
+      );
+      await buka(tester);
+      expect(find.text(l10n.splitOverrideInactive), findsOneWidget);
+      await tester.tap(find.text(l10n.splitUseAutoTotal));
+      verify(() => bloc.add(const SplitTotalOverrideChanged(null))).called(1);
+    },
+  );
+
+  // ── Koreksi desain (sesi #1) & keputusan pemilik 2026-12-23 ──
+
+  List<SplitParticipant> duaPuluh() => [
+    _aku,
+    for (var i = 1; i < 19; i++)
+      SplitParticipant(id: 'p$i', name: 'Teman$i', isMe: false, sharing: true),
+    const SplitParticipant(
+      id: 'p19',
+      name: 'Zainal',
+      isMe: false,
+      sharing: true,
+    ),
+  ];
+
+  Finder diPanel(Finder f) =>
+      find.descendant(of: find.byType(SplitSharePanel), matching: f);
+
+  testWidgets(
+    'T21.24 · 20 peserta di 320x568, panel dibuka: tanpa overflow, rincian bisa digulir, "Lihat hasil" tetap terlihat',
+    (tester) async {
+      layarSempit(tester, tinggi: 568);
+      when(
+        () => bloc.state,
+      ).thenReturn(st(orang: duaPuluh(), equalTotal: 900000000));
+      await buka(tester);
+      await tester.tap(find.text(l10n.splitYourShare));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final rincian = find.byKey(const ValueKey('panel-rincian'));
+      expect(rincian, findsOneWidget);
+      // Rincian dibatasi maks 40% tinggi layar.
+      expect(
+        tester.getSize(rincian).height,
+        lessThanOrEqualTo(568 * 0.4 + 0.5),
+      );
+      final zainal = diPanel(find.text('Zainal'));
+      final kotak = tester.getRect(rincian);
+      // Orang terakhir awalnya di luar jendela rincian (perlu digulir).
+      expect(
+        kotak.contains(tester.getCenter(zainal)),
+        isFalse,
+        reason: 'orang ke-20 seharusnya di luar jendela sebelum digulir',
+      );
+      await tester.drag(rincian, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(zainal, findsOneWidget);
+      // ...dan setelah digulir benar-benar tampil di dalam jendela rincian.
+      expect(kotak.contains(tester.getCenter(zainal)), isTrue);
+      expect(diPanel(find.text('Zainal')), findsOneWidget);
+      final tombol = find.text(l10n.splitSeeResult);
+      expect(tester.getBottomLeft(tombol).dy, lessThanOrEqualTo(568));
+      await tester.tap(tombol);
+      verify(() => bloc.add(const SplitSaveRequested())).called(1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'T21.25 · tap ringkasan membuka rincian; terlipat = satu baris ringkas; keyboard menyembunyikan keduanya',
+    (tester) async {
+      when(() => bloc.state).thenReturn(st());
+      await buka(tester);
+      final ringkas = find.byKey(const ValueKey('panel-ringkas-lain'));
+      final rincian = find.byKey(const ValueKey('panel-rincian'));
+      expect(ringkas, findsOneWidget);
+      expect(rincian, findsNothing);
+      expect(
+        tester.widget<Text>(ringkas).data,
+        'Raka Rp 30.000 · Sinta Rp 30.000',
+      );
+      expect(tester.widget<Text>(ringkas).maxLines, 1);
+      // Tap pada ringkasan (BUKAN pegangan) membuka rincian.
+      await tester.tap(find.text(l10n.splitYourShare));
+      await tester.pumpAndSettle();
+      expect(rincian, findsOneWidget);
+      expect(ringkas, findsNothing);
+      // Keyboard terbuka → rincian & baris ringkas tersembunyi; angka + tombol tetap.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(rincian, findsNothing);
+      expect(ringkas, findsNothing);
+      expect(find.text('Rp 30.000'), findsOneWidget);
+      expect(find.text(l10n.splitSeeResult), findsOneWidget);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      // Terlipat lagi lewat tap yang sama.
+      await tester.tap(find.text(l10n.splitYourShare));
+      await tester.pumpAndSettle();
+      expect(ringkas, findsOneWidget);
+    },
+  );
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'T21.26 · saving (${dark ? 'gelap' : 'terang'}): spinner ≥ 3:1 dari latar panel; label tombol nonaktif ≥ 3:1',
+      (tester) async {
+        when(() => bloc.state).thenReturn(st(status: SplitEditorStatus.saving));
+        await buka(tester, dark: dark, spinner: true);
+        final panel = tester.widget<Container>(
+          find.byKey(const ValueKey('split-share-panel')),
+        );
+        final latar = (panel.decoration! as BoxDecoration).color!;
+        final spinner = tester.widget<CircularProgressIndicator>(
+          diPanel(find.byType(CircularProgressIndicator)),
+        );
+        expect(spinner.color, isNotNull);
+        expect(rasioKontras(spinner.color!, latar), greaterThanOrEqualTo(3));
+        final tombol = tester.widget<FilledButton>(
+          diPanel(find.byType(FilledButton)),
+        );
+        expect(tombol.onPressed, isNull);
+        final bgTombol = tombol.style!.backgroundColor!.resolve({
+          WidgetState.disabled,
+        })!;
+        final fgTombol = tombol.style!.foregroundColor!.resolve({
+          WidgetState.disabled,
+        })!;
+        final bgNyata = Color.alphaBlend(bgTombol, latar);
+        expect(rasioKontras(fgTombol, bgNyata), greaterThanOrEqualTo(3));
+      },
+    );
+  }
+
+  testWidgets(
+    'T21.27 · Rika & Rina: nama di bawah avatar, tap nama = toggle orang yang benar, Semantics memuat nama + selected',
+    (tester) async {
+      const rika = SplitParticipant(
+        id: 'p1',
+        name: 'Rika',
+        isMe: false,
+        sharing: true,
+      );
+      const rina = SplitParticipant(
+        id: 'p2',
+        name: 'Rina',
+        isMe: false,
+        sharing: true,
+      );
+      when(() => bloc.state).thenReturn(
+        st(
+          orang: const [_aku, rika, rina],
+          mode: SplitMode.itemized,
+          equalTotal: null,
+          items: const [
+            SplitItem(
+              id: 'i0',
+              name: 'sate',
+              amount: 30000,
+              assignees: ['p0', 'p1'],
+            ),
+          ],
+        ),
+      );
+      final semantik = tester.ensureSemantics();
+      await buka(tester);
+      final selRika = find.byKey(const ValueKey('avatar-i0-p1'));
+      final namaRika = find.descendant(
+        of: find.byKey(const ValueKey('avatar-cell-i0-p1')),
+        matching: find.text('Rika'),
+      );
+      final namaRina = find.descendant(
+        of: find.byKey(const ValueKey('avatar-cell-i0-p2')),
+        matching: find.text('Rina'),
+      );
+      expect(namaRika, findsOneWidget);
+      expect(namaRina, findsOneWidget);
+      // Nama berada DI BAWAH bulatan avatar.
+      expect(
+        tester.getTopLeft(namaRika).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(selRika).dy - 0.5),
+      );
+      // Tap pada teks nama → peserta yang benar.
+      await tester.tap(namaRina);
+      verify(
+        () => bloc.add(const SplitItemAssigneeToggled('i0', 'p2')),
+      ).called(1);
+      verifyNever(() => bloc.add(const SplitItemAssigneeToggled('i0', 'p1')));
+      // Semantics: nama lengkap + status selected + button.
+      final sRika = tester.getSemantics(
+        find.byKey(const ValueKey('avatar-cell-i0-p1')),
+      );
+      final sRina = tester.getSemantics(
+        find.byKey(const ValueKey('avatar-cell-i0-p2')),
+      );
+      expect(sRika.label, contains('Rika'));
+      expect(sRina.label, contains('Rina'));
+      expect(sRika.label, isNot(contains('Rina')));
+      expect(sRika.flagsCollection.isSelected.toBoolOrNull(), isTrue);
+      expect(sRina.flagsCollection.isSelected.toBoolOrNull(), isFalse);
+      expect(sRika.flagsCollection.isButton, isTrue);
+      semantik.dispose();
+    },
+  );
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'T21.28 · skala teks 2,0 di 320dp, Per item: tanpa overflow; galat judul ≥ 4,5:1 (${dark ? 'gelap' : 'terang'})',
+      (tester) async {
+        layarSempit(tester);
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        when(() => bloc.state).thenReturn(
+          st(
+            mode: SplitMode.itemized,
+            equalTotal: null,
+            title: 'j' * 61,
+            items: const [
+              SplitItem(
+                id: 'i0',
+                name: 'nasi goreng spesial',
+                amount: 50000,
+                assignees: ['p0', 'p1'],
+              ),
+            ],
+          ),
+        );
+        await buka(tester, dark: dark);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.scrollUntilVisible(
+          find.text(l10n.splitTextTooLong),
+          300,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(tester.takeException(), isNull);
+        final galat = tester.widget<Text>(find.text(l10n.splitTextTooLong));
+        final latar = dark ? AppColors.bgDark : AppColors.bgLight;
+        expect(
+          rasioKontras(galat.style!.color!, latar),
+          greaterThanOrEqualTo(4.5),
+        );
+      },
+    );
+  }
+}
