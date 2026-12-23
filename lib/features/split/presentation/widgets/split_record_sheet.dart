@@ -105,6 +105,11 @@ class _SplitRecordSheetState extends State<SplitRecordSheet> {
                         child: ChoiceChip(
                           label: Text(CategoryMetadata.resolveLabel(c, l10n)),
                           selected: _terpilih == c.slug,
+                          // Tak terpilih: muted* di surface hanya 3,85/3,99 → text*.
+                          // Terpilih tetap warna bawaan tema (13,29/12,18).
+                          labelStyle: _terpilih == c.slug
+                              ? null
+                              : TextStyle(color: textColor),
                           materialTapTargetSize: MaterialTapTargetSize.padded,
                           onSelected: (_) => setState(() => _terpilih = c.slug),
                         ),
