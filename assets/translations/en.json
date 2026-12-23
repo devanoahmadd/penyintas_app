@@ -765,6 +765,7 @@
   "split_preview_send": "Send",
   "split_preview_compact_note": "Full item details are in the text.",
   "split_image_failed": "The image couldn't be made. Try sending text.",
+  "split_share_text_failed": "The text wasn't sent. Try copying it.",
   "tx_split_chip": "SPLIT",
   "tx_split_locked_note": "Amount & date follow the split {title}",
   "tx_split_origin_unopenable": "The original split can't be opened",

@@ -64,26 +64,53 @@ class SplitShareSheet extends StatefulWidget {
 }
 
 class _SplitShareSheetState extends State<SplitShareSheet> {
-  /// Penjaga sekali-pakai: ketukan kedua sebelum rute selesai ditutup tak
-  /// boleh mengirim ulang atau mem-pop rute di bawah sheet.
+  /// Ketukan kedua selagi aksi berjalan / rute ditutup tak boleh mengirim
+  /// ulang atau mem-pop rute di bawah sheet. Dibuka lagi hanya bila aksi gagal.
   bool _dipilih = false;
+
+  /// Kirim teks gagal → pesan DI DALAM sheet (SnackBar tertutup sheet modal).
+  bool _galat = false;
 
   /// Snapshot sekali (S-B6) — teks yang dikirim & disalin identik.
   String? _teks;
 
+  bool _mulai() {
+    if (_dipilih) return false;
+    setState(() {
+      _dipilih = true;
+      _galat = false; // pesan lama hilang saat dicoba lagi
+    });
+    return true;
+  }
+
+  /// Pop hanya bila rute sheet ini masih aktif: sheet yang sudah ditutup
+  /// pengguna tak boleh membuat pop jatuh ke halaman di bawahnya.
+  void _tutup() {
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _kirim(String teks) async {
-    if (_dipilih) return;
-    _dipilih = true;
-    final asal = splitShareOrigin(context); // V24 — SEBELUM pop
-    Navigator.of(context).pop();
-    // Galat shareText dibiarkan naik (tak ditelan): onShared tak dipanggil.
-    await widget.shareText(teks, asal);
+    if (!_mulai()) return;
+    final asal = splitShareOrigin(context); // V24 — sebelum await
+    try {
+      await widget.shareText(teks, asal);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _dipilih = false;
+          _galat = true;
+        });
+      }
+      return;
+    }
+    _tutup();
     widget.onShared?.call(SplitShareFormat.text);
   }
 
   void _kirimGambar() {
-    if (_dipilih) return;
-    _dipilih = true;
+    if (!_mulai()) return;
     final induk = Navigator.of(context);
     // Pratinjau dibuka dari halaman, bukan dari sheet yang sedang ditutup.
     final ctxInduk = induk.context;
@@ -97,11 +124,16 @@ class _SplitShareSheetState extends State<SplitShareSheet> {
   }
 
   Future<void> _salin(String teks, String pesan) async {
-    if (_dipilih) return;
-    _dipilih = true;
+    if (!_mulai()) return;
     final messenger = ScaffoldMessenger.of(context); // sebelum pop
-    Navigator.of(context).pop();
-    await Clipboard.setData(ClipboardData(text: teks));
+    try {
+      await Clipboard.setData(ClipboardData(text: teks));
+    } catch (_) {
+      // Sheet tetap terbuka tanpa "disalin"; pengguna bisa mencoba lagi.
+      if (mounted) setState(() => _dipilih = false);
+      return;
+    }
+    _tutup();
     messenger.showSnackBar(SnackBar(content: Text(pesan)));
     widget.onShared?.call(SplitShareFormat.copy);
   }
@@ -121,6 +153,25 @@ class _SplitShareSheetState extends State<SplitShareSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: AppSpacing.sm),
+            // Di atas aksi: tetap terlihat saat daftar perlu digulir.
+            if (_galat)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.sm,
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    l10n.splitShareTextFailed,
+                    style: AppTextStyles.body.copyWith(
+                      color: isDark
+                          ? AppColors.textSoftDark
+                          : AppColors.textSoftLight,
+                    ),
+                  ),
+                ),
+              ),
             ListTile(
               minTileHeight: 56,
               leading: Icon(Icons.send_outlined, color: warnaTeks),

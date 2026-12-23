@@ -1146,6 +1146,7 @@ class AppLocalizations {
   String get splitPreviewSend => _t('split_preview_send');
   String get splitPreviewCompactNote => _t('split_preview_compact_note');
   String get splitImageFailed => _t('split_image_failed');
+  String get splitShareTextFailed => _t('split_share_text_failed');
   String get txSplitChip => _t('tx_split_chip');
   String txSplitLockedNote(String title) =>
       _isi('tx_split_locked_note', {'title': title});

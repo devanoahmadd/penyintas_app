@@ -143,6 +143,8 @@ void main() {
     'split_delete_permanent',
     'split_zero_share_warning',
     'logout_pending_retry',
+    // Fix akhir A3 (M5)
+    'split_share_text_failed',
   ];
 
   // Disalin dari spec (§4, §5.1, §6.4f, §9) — tak boleh berubah tanpa revisi spec.
@@ -275,6 +277,10 @@ void main() {
     'split_image_failed': (
       "Gambar belum bisa dibuat. Coba kirim teks.",
       "The image couldn't be made. Try sending text.",
+    ),
+    'split_share_text_failed': (
+      "Teks belum terkirim. Coba salin teks.",
+      "The text wasn't sent. Try copying it.",
     ),
     'tx_split_chip': ("PATUNGAN", "SPLIT"),
     'tx_split_locked_note': (

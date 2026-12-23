@@ -765,6 +765,7 @@
   "split_preview_send": "Kirim",
   "split_preview_compact_note": "Rincian menu lengkap ada di teks.",
   "split_image_failed": "Gambar belum bisa dibuat. Coba kirim teks.",
+  "split_share_text_failed": "Teks belum terkirim. Coba salin teks.",
   "tx_split_chip": "PATUNGAN",
   "tx_split_locked_note": "Nominal & tanggal mengikuti split {title}",
   "tx_split_origin_unopenable": "Split asal tidak bisa dibuka",

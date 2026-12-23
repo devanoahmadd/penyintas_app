@@ -78,6 +78,7 @@ void main() {
         'split_share_send_image',
         'split_share_copy',
         'split_share_copied',
+        'split_share_text_failed',
       };
       final liar = id.keys.where(
         (k) =>
