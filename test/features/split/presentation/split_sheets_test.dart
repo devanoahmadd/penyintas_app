@@ -441,4 +441,46 @@ void main() {
       );
     },
   );
+
+  testWidgets('M7 · tombol sheet item: tambah = "Tambah", ubah = "Simpan"', (
+    tester,
+  ) async {
+    layarSempit(tester, lebar: 400, tinggi: 1000);
+    SplitItemSheetResult? hasil;
+    SplitItem? awal;
+    await tester.pumpWidget(
+      splitTestApp(
+        l10n: l10n,
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () async =>
+                hasil = await showSplitItemSheet(c, initial: awal),
+            child: const Text('buka'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('buka'));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.splitAddConfirm), findsOneWidget);
+    expect(find.text(l10n.btnSave), findsNothing);
+    Navigator.of(tester.element(find.byType(SplitItemSheet))).pop();
+    await tester.pumpAndSettle();
+
+    awal = const SplitItem(
+      id: 'i0',
+      name: 'es teh',
+      amount: 9000,
+      assignees: [],
+    );
+    await tester.tap(find.text('buka'));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.splitAddConfirm), findsNothing);
+    await tester.tap(find.text(l10n.btnSave));
+    await tester.pumpAndSettle();
+    expect(
+      [hasil!.name, hasil!.amount, hasil!.delete],
+      ['es teh', 9000, false],
+    );
+  });
 }

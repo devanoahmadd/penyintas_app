@@ -167,7 +167,13 @@ class _SplitEditorPageState extends State<SplitEditorPage> {
             // Messenger ROOT, hidup lintas rute.
             final messenger = ScaffoldMessenger.of(context);
             context.go('/split');
-            messenger.showSnackBar(SnackBar(content: Text(l10n.splitNotFound)));
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(
+                  s.failure == null ? l10n.splitNotFound : l10n.splitLoadFailed,
+                ),
+              ),
+            );
           },
         ),
         BlocListener<SplitEditorBloc, SplitEditorState>(
@@ -177,7 +183,11 @@ class _SplitEditorPageState extends State<SplitEditorPage> {
           listener: (context, s) => _dialogE8(s),
         ),
         BlocListener<SplitEditorBloc, SplitEditorState>(
-          listenWhen: (p, c) => p.failure != c.failure && c.failure != null,
+          // `notFound` + failure = gagal MEMBUKA; pesannya di listener di atas.
+          listenWhen: (p, c) =>
+              c.status != SplitEditorStatus.notFound &&
+              p.failure != c.failure &&
+              c.failure != null,
           listener: (context, s) => ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(

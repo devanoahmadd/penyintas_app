@@ -192,7 +192,14 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     final muat = await _watchSplit(id).first;
     final loaded = muat.fold((_) => null, (l) => l is SplitLoaded ? l : null);
     if (loaded == null) {
-      emit(state.copyWith(status: SplitEditorStatus.notFound)); // E13
+      // E13. `failure` terisi = GAGAL DIBACA (datanya mungkin masih ada),
+      // supaya halaman tak mengatakan "sudah dihapus".
+      emit(
+        state.copyWith(
+          status: SplitEditorStatus.notFound,
+          failure: muat.fold((f) => f, (_) => null),
+        ),
+      );
       return;
     }
     final h = loaded.record.header;

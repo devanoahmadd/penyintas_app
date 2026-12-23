@@ -391,6 +391,34 @@ void main() {
   );
 
   testWidgets(
+    'M9 · gagal dibaca → /split + SATU SnackBar "gagal dibuka", bukan "sudah dihapus" / "belum tersimpan"',
+    (tester) async {
+      whenListen(
+        bloc,
+        Stream.fromIterable([
+          st(
+            status: SplitEditorStatus.notFound,
+            dirty: false,
+            failure: const CacheFailure(),
+          ),
+        ]),
+        initialState: st(status: SplitEditorStatus.loading, dirty: false),
+      );
+      await buka(tester);
+      expect(find.text('RIWAYAT'), findsOneWidget);
+      expect(find.text(l10n.splitLoadFailed), findsOneWidget);
+      // Habiskan antrean SnackBar: tak ada pesan kedua yang menyusul.
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(l10n.splitNotFound), findsNothing);
+        expect(find.text(l10n.splitSaveFailed), findsNothing);
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+    },
+  );
+
+  testWidgets(
     'T21.16 · avatar penugasan: Semantics "{item}, ditanggung …" & target tap ≥ 48dp',
     (tester) async {
       when(() => bloc.state).thenReturn(

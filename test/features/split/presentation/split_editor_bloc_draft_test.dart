@@ -385,6 +385,20 @@ void main() {
   );
 
   test(
+    'M9 · buka edit: Left membawa failure (gagal dibaca); SplitMissing tanpa failure (memang hilang)',
+    () async {
+      when(
+        () => watch('y'),
+      ).thenAnswer((_) => Stream.value(const Left(CacheFailure())));
+      expect((await terbuka(splitId: 'y')).state.failure, const CacheFailure());
+      when(
+        () => watch('x'),
+      ).thenAnswer((_) => Stream.value(const Right(SplitMissing())));
+      expect((await terbuka(splitId: 'x')).state.failure, isNull);
+    },
+  );
+
+  test(
     'T18.14 · canSave: judul > 60 grapheme (C2) atau draft tak sah → false',
     () async {
       final b = await terbuka();

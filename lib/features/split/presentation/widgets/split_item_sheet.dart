@@ -174,7 +174,7 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 PrimaryButton(
-                  label: l10n.splitAddConfirm,
+                  label: initial == null ? l10n.splitAddConfirm : l10n.btnSave,
                   isEnabled: t.isNotEmpty && namaGalat == null,
                   onPressed: _kirim,
                 ),
