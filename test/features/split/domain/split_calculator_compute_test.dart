@@ -564,7 +564,7 @@ void main() {
       expect(n.equalTotal, 90000);
     });
     test(
-      'T4.43 · M2 (S-B4 × P13): override == helper dibuang TANPA mengenolkan bp → compute(normalize(d)) menolak (disengaja)',
+      'T4.43 · I2 (S-B4 × P13): override == helper + bp di luar rentang → override DIPERTAHANKAN, bp jadi 0, tetap sah',
       () {
         // taxBp 5000 di luar 0..4000; helper = (84.000 + 4.200) × 1,5 = 132.300.
         final d = _warung.copyWith(taxBp: 5000, totalOverride: 132300);
@@ -581,16 +581,75 @@ void main() {
         final mentah = SplitCalculator.compute(d);
         expect(mentah.invalidReasons, isEmpty);
         expect(mentah.grandTotal, 132300);
-        // Ternormalisasi: override == helper dibuang, bp TIDAK dinolkan.
+        // Ternormalisasi: total yang dilihat pengguna tetap, bp aman utk rules.
         final n = SplitCalculator.normalize(d);
-        expect(n.totalOverride, isNull);
-        expect(n.taxBp, 5000);
-        // Maka helper dinilai lagi dan draft ditolak — aman untuk uang. Writer
-        // WAJIB menilai dengan compute(normalize(d)), bukan compute(d).
-        expect(_alasan(n), [SplitInvalidReason.taxOutOfRange]);
+        expect(n.totalOverride, 132300);
+        expect(n.taxBp, 0);
+        expect(n.serviceBp, 500); // dalam rentang → tak disentuh
+        final hasil = SplitCalculator.compute(n);
+        expect(hasil.invalidReasons, isEmpty);
+        expect(hasil.grandTotal, 132300);
+        expect(hasil.shares, mentah.shares);
+        // Bp dalam rentang: override yang berlebih tetap dibuang.
+        final biasa = SplitCalculator.normalize(
+          _warung.copyWith(totalOverride: 97902),
+        );
+        expect([biasa.totalOverride, biasa.taxBp], [null, 1100]);
       },
     );
   });
+
+  test(
+    'I2 · properti: sah menurut editor ⇔ sah menurut writer; total & bagianku sama (5.000 draft acak)',
+    () {
+      final r = Random(20261224);
+      var luarSama = 0, sah = 0, taksah = 0;
+      for (var i = 0; i < 5000; i++) {
+        final items = [
+          for (var k = 0; k < 1 + r.nextInt(4); k++)
+            SplitItem(
+              id: 'i$k',
+              name: 'x',
+              amount: 1 + r.nextInt(100000),
+              // Termasuk item yang belum ditugaskan (tak sah di dua sisi).
+              assignees: [
+                for (final p in ['p1', 'p2'])
+                  if (r.nextInt(5) > 0) p,
+              ],
+            ),
+        ];
+        final dasar = SplitDraft(
+          mode: SplitMode.itemized,
+          participants: const [_aku, _raka],
+          payerId: r.nextBool() ? 'p1' : 'p2',
+          items: items,
+          taxBp: r.nextInt(10001),
+          serviceBp: r.nextInt(10001),
+          discount: r.nextInt(3) == 0 ? r.nextInt(200000) : 0,
+        );
+        final bantu = SplitCalculator.compute(dasar).helperTotal!;
+        final jenis = r.nextInt(3); // null / = hitungan / ≠ hitungan
+        final d = dasar.copyWith(
+          totalOverride: switch (jenis) {
+            0 => null,
+            1 => bantu,
+            _ => bantu + 1 + r.nextInt(5000),
+          },
+        );
+        final editor = SplitCalculator.compute(d);
+        final writer = SplitCalculator.compute(SplitCalculator.normalize(d));
+        expect(writer.isValid, editor.isValid, reason: '#$i $d');
+        expect(writer.grandTotal, editor.grandTotal, reason: '#$i $d');
+        expect(writer.myShare, editor.myShare, reason: '#$i $d');
+        editor.isValid ? sah++ : taksah++;
+        if (jenis == 1 && editor.isValid && !SplitCalculator.helperBpValid(d)) {
+          luarSama++;
+        }
+      }
+      // Pembangkit benar-benar menyentuh kasus I2 dan kedua sisi.
+      expect([luarSama, sah, taksah], everyElement(greaterThan(100)));
+    },
+  );
 
   group('V6 — kalkulator total terhadap assignee non-penanggung', () {
     test(

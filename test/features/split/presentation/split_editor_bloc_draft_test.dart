@@ -83,6 +83,20 @@ void main() {
     return b.state;
   }
 
+  /// Per item sah: satu item ditanggung Aku (hasil sah, canSave true).
+  Future<SplitEditorBloc> perItemSah() async {
+    final b = await terbuka();
+    await setelah(b, [
+      const SplitPersonAdded('Raka'),
+      const SplitModeChanged(SplitMode.itemized),
+      const SplitItemAdded('nasi', 50000),
+      const SplitItemAssigneeToggled('i0', 'p0'),
+      const SplitItemAssigneeToggled('i0', 'p1'),
+    ]);
+    expect(b.state.canSave, isTrue);
+    return b;
+  }
+
   test(
     'T18.1 · buka baru: UUID v4, Aku penanggung & pembayar, tanggal hari ini lokal (C3), Rata default',
     () async {
@@ -275,6 +289,34 @@ void main() {
       expect([s.overrideActive, s.overrideWarning], [true, true]);
       s = await setelah(b, [const SplitTotalOverrideChanged(60000)]);
       expect([s.overrideActive, s.overrideWarning], [true, false]);
+    },
+  );
+
+  test(
+    'I2 · overrideActive: override == hitungan tetap aktif bila persen di luar rentang',
+    () async {
+      final b = await perItemSah();
+      final s = await setelah(b, [
+        const SplitTaxChanged(5000),
+        const SplitTotalOverrideChanged(75000), // = 50.000 × 1,5
+      ]);
+      expect([s.totalOverride, s.result.helperTotal], [75000, 75000]);
+      expect([s.overrideActive, s.canSave], [true, true]);
+    },
+  );
+
+  test(
+    'M2 · Simpan "Total di struk" tanpa ubah angka → tetap otomatis; tambah item → total ikut naik',
+    () async {
+      final b = await perItemSah();
+      var s = await setelah(b, [const SplitTotalOverrideChanged(50000)]);
+      expect(s.totalOverride, isNull);
+      s = await setelah(b, [
+        const SplitItemAdded('teh', 10000),
+        const SplitItemAssigneeToggled('i1', 'p0'),
+      ]);
+      expect(s.result.grandTotal, 60000);
+      expect(s.canSave, isTrue);
     },
   );
 
@@ -490,20 +532,6 @@ void main() {
       expect(s.discount, 0);
     },
   );
-
-  /// Per item sah: satu item ditanggung Aku (hasil sah, canSave true).
-  Future<SplitEditorBloc> perItemSah() async {
-    final b = await terbuka();
-    await setelah(b, [
-      const SplitPersonAdded('Raka'),
-      const SplitModeChanged(SplitMode.itemized),
-      const SplitItemAdded('nasi', 50000),
-      const SplitItemAssigneeToggled('i0', 'p0'),
-      const SplitItemAssigneeToggled('i0', 'p1'),
-    ]);
-    expect(b.state.canSave, isTrue);
-    return b;
-  }
 
   test(
     'T21.30 · persen tak sah (PPN/Service): Rejected mengunci simpan, bp tetap; Changed sah membukanya',

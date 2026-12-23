@@ -698,8 +698,8 @@ void main() {
     );
 
     test(
-      'T10.32 · penanda (4): override == helper + taxBp 5000 → validitas dari compute(normalize(d)) → '
-      'SplitSaveInvalid([taxOutOfRange]), nol tulisan',
+      'T10.32 · penanda (4) + I2: override == helper + taxBp 5000 → sah di compute(d) DAN '
+      'compute(normalize(d)) → tersimpan dengan total = override',
       () async {
         final bantu = SplitCalculator.hitungBantu(
           subtotal: 50000,
@@ -718,20 +718,34 @@ void main() {
           taxBp: 5000,
           totalOverride: bantu,
         );
-        // Cermin: compute(d) MELOLOSKAN (override aktif), compute(normalize(d)) MENOLAK.
         expect(SplitCalculator.compute(d).isValid, isTrue);
         expect(
           SplitCalculator.compute(SplitCalculator.normalize(d)).invalidReasons,
-          [SplitInvalidReason.taxOutOfRange],
+          isEmpty,
         );
         final w = penulis();
-        const tolak = Right<Failure, SplitSaveOutcome>(
-          SplitSaveInvalid([SplitInvalidReason.taxOutOfRange]),
+        const ok = Right<Failure, SplitSaveOutcome>(SplitSaveOk());
+        expect(await w.previewSave(_req(d)), ok);
+        expect(
+          await db.select(db.splits).get(),
+          isEmpty,
+        ); // preview: nol tulisan
+        expect(await w.commitSave(_req(d)), ok);
+        final row = (await splitRow('s1'))!;
+        expect(row.total, bantu);
+        // Bp di luar 0..4000 akan ditolak rules: yang tersimpan wajib 0.
+        final baca = SplitPayloadCodec.decode(
+          jsonDecode(row.payload) as Map<String, dynamic>,
+          columns: SplitColumns(
+            mode: row.mode,
+            paidByMe: row.paidByMe,
+            total: row.total,
+            myShare: row.myShare,
+          ),
         );
-        expect(await w.previewSave(_req(d)), tolak);
-        expect(await w.commitSave(_req(d)), tolak);
-        expect(await db.select(db.splits).get(), isEmpty);
-        expect(await antrean(), isEmpty);
+        final tersimpan = (baca as SplitDecodeOk).payload.draft;
+        expect([tersimpan.taxBp, tersimpan.totalOverride], [0, bantu]);
+        expect(await antrean(), hasLength(1));
       },
     );
   });

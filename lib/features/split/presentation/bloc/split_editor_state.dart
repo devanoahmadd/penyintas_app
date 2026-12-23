@@ -151,10 +151,13 @@ class SplitEditorState extends Equatable {
       !titleTooLong &&
       !percentInputInvalid;
 
+  /// Selaras `SplitCalculator.normalize`: override == hitungan tetap aktif bila
+  /// persennya di luar rentang.
   bool get overrideActive =>
       mode == SplitMode.itemized &&
       totalOverride != null &&
-      totalOverride != result.helperTotal;
+      (totalOverride != result.helperTotal ||
+          !SplitCalculator.helperBpValid(draft));
 
   /// E4 — non-blokir: override > 2× atau < ½ subtotal.
   bool get overrideWarning {

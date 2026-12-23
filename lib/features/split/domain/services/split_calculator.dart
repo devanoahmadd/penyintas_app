@@ -141,6 +141,13 @@ abstract final class SplitCalculator {
     return {...kSplitMeNameKeys, if (k.isNotEmpty) k};
   }
 
+  static bool _bpSah(int bp) => bp >= 0 && bp <= kSplitBpMax;
+
+  /// PPN dan service sama-sama dalam 0..[kSplitBpMax] → hitungan otomatis
+  /// boleh menggantikan override yang nilainya sama.
+  static bool helperBpValid(SplitDraft d) =>
+      _bpSah(d.taxBp) && _bpSah(d.serviceBp);
+
   /// S-B3 + S-B4 + P13. Dipanggil writer SEBELUM menghitung snapshot.
   static SplitDraft normalize(SplitDraft d) {
     if (d.mode == SplitMode.equal) {
@@ -159,8 +166,11 @@ abstract final class SplitCalculator {
       serviceBp: d.serviceBp,
       discount: d.discount,
     );
-    final override = d.totalOverride == bantu ? null : d.totalOverride;
-    bool diLuar(int bp) => bp < 0 || bp > kSplitBpMax;
+    // Override yang == hitungan berlebih HANYA bila hitungan itu sendiri sah;
+    // dengan bp di luar rentang, override satu-satunya sumber total.
+    final override = d.totalOverride == bantu && helperBpValid(d)
+        ? null
+        : d.totalOverride;
     final penanggung = {
       for (final p in d.participants)
         if (p.sharing) p.id,
@@ -182,14 +192,12 @@ abstract final class SplitCalculator {
       totalOverride: override,
       // P13 — rules mewajibkan 0..4000 SELALU; helper yang diabaikan karena
       // override aktif tak boleh membuat dokumen ditolak rules selamanya.
-      // Override yang == helper dibuang (jadi null) TANPA mengenolkan bp di
-      // luar rentang: tanpa override, bp itu kembali dinilai `compute`
-      // (taxOutOfRange/serviceOutOfRange), jadi draft yang tadinya sah karena
-      // override kini ditolak — aman untuk uang (T4.43). Karena itu pemanggil
-      // (writer/sheet) WAJIB menilai validitas dengan
-      // `compute(normalize(draft))`, bukan `compute(draft)`.
-      taxBp: override != null && diLuar(d.taxBp) ? 0 : d.taxBp,
-      serviceBp: override != null && diLuar(d.serviceBp) ? 0 : d.serviceBp,
+      // Tanpa override bp dibiarkan, supaya `compute` tetap menolaknya
+      // (E21). Invarian (T4.43): `compute(d)` dan `compute(normalize(d))`
+      // selalu sepakat soal sah, total, dan bagianku — editor menilai yang
+      // pertama, writer yang kedua.
+      taxBp: override != null && !_bpSah(d.taxBp) ? 0 : d.taxBp,
+      serviceBp: override != null && !_bpSah(d.serviceBp) ? 0 : d.serviceBp,
     );
   }
 

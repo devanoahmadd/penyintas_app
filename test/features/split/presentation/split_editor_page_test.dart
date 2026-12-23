@@ -390,6 +390,26 @@ void main() {
     },
   );
 
+  testWidgets('M1 · ValidationFailure → SnackBar "belum tersimpan" SEKALI', (
+    tester,
+  ) async {
+    whenListen(
+      bloc,
+      Stream.fromIterable([
+        st(status: SplitEditorStatus.saving),
+        st(failure: const ValidationFailure()),
+        st(failure: const ValidationFailure(), title: 'x'),
+      ]),
+      initialState: st(),
+    );
+    await buka(tester);
+    expect(find.text(l10n.splitSaveFailed), findsOneWidget);
+    expect(find.byType(SplitEditorPage), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing); // tak ada pesan kedua
+  });
+
   testWidgets(
     'M9 · gagal dibaca → /split + SATU SnackBar "gagal dibuka", bukan "sudah dihapus" / "belum tersimpan"',
     (tester) async {

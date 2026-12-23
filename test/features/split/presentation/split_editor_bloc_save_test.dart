@@ -10,6 +10,7 @@ import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_defaults.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_invalid_reason.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_save_outcome.dart';
 import 'package:penyintas_app/features/split/domain/usecases/commit_save_split.dart';
@@ -183,6 +184,36 @@ void main() {
       b.add(const SplitSaveRequested());
       await b.stream.firstWhere((s) => s.status == SplitEditorStatus.editing);
       expect(b.state.failure, isNull);
+    },
+  );
+
+  test(
+    'M1 · writer menilai tak sah (preview/commit) → editing + ValidationFailure; bisa simpan lagi',
+    () async {
+      const tolak = Right<Failure, SplitSaveOutcome>(
+        SplitSaveInvalid([SplitInvalidReason.duplicateName]),
+      );
+      for (final tahap in ['preview', 'commit']) {
+        when(() => preview(any())).thenAnswer(
+          (_) async => tahap == 'preview' ? tolak : const Right(SplitSaveOk()),
+        );
+        when(() => commit(any())).thenAnswer((_) async => tolak);
+        final b = await siap();
+        b.add(const SplitSaveRequested());
+        await pumpEventQueue();
+        expect(b.state.status, SplitEditorStatus.editing, reason: tahap);
+        expect(b.state.failure, const ValidationFailure(), reason: tahap);
+
+        when(
+          () => preview(any()),
+        ).thenAnswer((_) async => const Right(SplitSaveOk()));
+        when(
+          () => commit(any()),
+        ).thenAnswer((_) async => const Right(SplitSaveOk()));
+        b.add(const SplitSaveRequested());
+        await pumpEventQueue();
+        expect(b.state.status, SplitEditorStatus.saved, reason: tahap);
+      }
     },
   );
 

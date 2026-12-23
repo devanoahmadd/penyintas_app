@@ -123,9 +123,19 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
       }
     });
     on<SplitTotalOverrideChanged>((e, emit) {
-      if (!_beku) {
-        emit(_hitung(state.copyWith(totalOverride: e.total, dirty: true)));
-      }
+      if (_beku) return;
+      // Simpan tanpa mengubah angka ≠ menyematkan total: tetap otomatis.
+      final samaHitungan =
+          e.total == state.result.helperTotal &&
+          SplitCalculator.helperBpValid(state.draft);
+      emit(
+        _hitung(
+          state.copyWith(
+            totalOverride: samaHitungan ? null : e.total,
+            dirty: true,
+          ),
+        ),
+      );
     });
     on<SplitTitleChanged>((e, emit) {
       if (!_beku) emit(state.copyWith(title: e.title, dirty: true));
@@ -254,7 +264,11 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
       status: SplitEditorStatus.confirmDeleteRecord,
       confirmAmount: recordedAmount,
     ),
-    SplitSaveInvalid() => state.copyWith(status: SplitEditorStatus.editing),
+    // Editor & writer berbeda penilaian (mis. displayName berubah): jangan diam.
+    SplitSaveInvalid() => state.copyWith(
+      status: SplitEditorStatus.editing,
+      failure: const ValidationFailure(),
+    ),
   };
 
   Future<void> _onSaveRequested(
