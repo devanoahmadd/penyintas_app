@@ -32,6 +32,7 @@ import 'package:share_plus/share_plus.dart';
 import '../split_test_fixtures.dart';
 import 'split_test_app.dart';
 
+const _sukses = ShareResult('uji', ShareResultStatus.success);
 const _uuid = '0b8c5d0e-1111-4aaa-8bbb-123456789abc';
 final _png = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -113,7 +114,8 @@ Future<Rekam> bukaPratinjau(
   SplitRecord r, {
   Future<void> Function()? prepare,
   Future<Uint8List> Function(GlobalKey key)? capture,
-  Future<void> Function(XFile f, Rect? origin)? share,
+  Future<ShareResult> Function(XFile f, Rect? origin)? share,
+  void Function()? onShared,
   bool dark = false,
 }) async {
   final rekam = Rekam();
@@ -135,6 +137,7 @@ Future<Rekam> bukaPratinjau(
         (f, _) async {
           rekam.dibagikan.add(f.path);
           rekam.adaSaatShare.add(File(f.path).existsSync());
+          return _sukses;
         },
   );
   await tester.pumpWidget(
@@ -147,7 +150,12 @@ Future<Rekam> bukaPratinjau(
       home: Scaffold(
         body: Builder(
           builder: (c) => TextButton(
-            onPressed: () => showSplitImagePreview(c, record: r, deps: deps),
+            onPressed: () => showSplitImagePreview(
+              c,
+              record: r,
+              deps: deps,
+              onShared: onShared,
+            ),
             child: const Text('pratinjau'),
           ),
         ),
@@ -413,10 +421,42 @@ void main() {
     expect(rekam.tmp.listSync(), isEmpty);
   });
 
+  for (final status in ShareResultStatus.values) {
+    final batal = status == ShareResultStatus.dismissed;
+    ujiW(
+      'M11 · share gambar ${status.name} → ${batal ? "onShared tidak, pratinjau tetap terbuka" : "onShared sekali, pratinjau tertutup"}; berkas terhapus',
+      (tester) async {
+        var dicatat = 0;
+        final rekam = await bukaPratinjau(
+          tester,
+          l10n,
+          _perItem(3),
+          capture: (_) async => _png,
+          share: (_, _) async => ShareResult('uji', status),
+          onShared: () => dicatat++,
+        );
+        await tester.tap(find.text(l10n.splitPreviewSend));
+        await tuntaskan(tester);
+        await tester.pump(const Duration(seconds: 1));
+        expect(dicatat, batal ? 0 : 1);
+        expect(
+          find.text(l10n.splitPreviewTitle),
+          batal ? findsOneWidget : findsNothing,
+        );
+        expect(rekam.tmp.listSync(), isEmpty);
+        if (!batal) return;
+        // Tombol pulih, tanpa pesan gagal.
+        final tombol = tester.widget<PrimaryButton>(find.byType(PrimaryButton));
+        expect([tombol.isEnabled, tombol.isLoading], [true, false]);
+        expect(find.text(l10n.splitImageFailed), findsNothing);
+      },
+    );
+  }
+
   ujiW(
     'T29.8 · tap ganda Kirim → SATU capture & SATU share (penanda sending)',
     (tester) async {
-      final tahan = Completer<void>();
+      final tahan = Completer<ShareResult>();
       // Capture DITAHAN: ketukan kedua jatuh saat capture masih berjalan —
       // penanda yang baru dipasang sesudah await capture tak akan menahannya.
       final tahanCapture = Completer<Uint8List>();
@@ -439,7 +479,7 @@ void main() {
       await tuntaskan(tester);
       tahanCapture.complete(_png);
       await tuntaskan(tester);
-      tahan.complete();
+      tahan.complete(_sukses);
       await tuntaskan(tester);
       expect([rekam.tangkapan, share], [1, 1]);
     },
@@ -481,7 +521,7 @@ void main() {
                     prepare: () async {},
                     capture: (_) async => _png,
                     tempDir: () async => tmp,
-                    share: (_, _) async {},
+                    share: (_, _) async => _sukses,
                     newId: () => _uuid,
                   ),
                 ),
@@ -540,7 +580,7 @@ void main() {
                     prepare: () async => prepare++,
                     capture: (_) async => _png,
                     tempDir: () async => tmp,
-                    share: (_, _) async {},
+                    share: (_, _) async => _sukses,
                     newId: () => _uuid,
                   ),
                 ),
@@ -569,7 +609,7 @@ void main() {
   ujiW(
     'T29.17 · sheet ditutup di tengah pengiriman → berkas tetap dihapus, tanpa galat, rute lain utuh',
     (tester) async {
-      final tahan = Completer<void>();
+      final tahan = Completer<ShareResult>();
       final rekam = await bukaPratinjau(
         tester,
         l10n,
@@ -589,7 +629,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text(l10n.splitPreviewTitle), findsNothing);
-      tahan.complete();
+      tahan.complete(_sukses);
       await tuntaskan(tester);
       expect(rekam.tmp.listSync(), isEmpty);
       expect(tester.takeException(), isNull);
@@ -642,7 +682,7 @@ void main() {
   ujiW(
     'T29.20 · sheet ditutup, share selesai saat animasi tutup masih jalan → halaman di bawahnya TIDAK ikut tertutup',
     (tester) async {
-      final tahan = Completer<void>();
+      final tahan = Completer<ShareResult>();
       late Directory tmp;
       await tester.runAsync(
         () async =>
@@ -692,7 +732,7 @@ void main() {
       await tester.pump(
         const Duration(milliseconds: 50),
       ); // animasi masih jalan
-      tahan.complete();
+      tahan.complete(_sukses);
       await tuntaskan(tester);
       await tester.pumpAndSettle();
       expect(find.text('detail'), findsOneWidget);

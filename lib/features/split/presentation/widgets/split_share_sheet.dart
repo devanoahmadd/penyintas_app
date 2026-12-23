@@ -15,12 +15,14 @@ import 'package:share_plus/share_plus.dart';
 /// §8.2 — `name` dikirim apa adanya sebagai parameter `format` telemetri.
 enum SplitShareFormat { text, image, copy }
 
-typedef SplitTextSharer = Future<void> Function(String text, Rect? origin);
+typedef SplitTextSharer =
+    Future<ShareResult> Function(String text, Rect? origin);
 
 /// V24 — iPad melempar bila `sharePositionOrigin` kosong.
-Future<void> shareSplitTextDefault(String text, Rect? origin) => SharePlus
-    .instance
-    .share(ShareParams(text: text, sharePositionOrigin: origin));
+Future<ShareResult> shareSplitTextDefault(String text, Rect? origin) =>
+    SharePlus.instance.share(
+      ShareParams(text: text, sharePositionOrigin: origin),
+    );
 
 Future<void> showSplitShareSheet(
   BuildContext context, {
@@ -65,7 +67,8 @@ class SplitShareSheet extends StatefulWidget {
 
 class _SplitShareSheetState extends State<SplitShareSheet> {
   /// Ketukan kedua selagi aksi berjalan / rute ditutup tak boleh mengirim
-  /// ulang atau mem-pop rute di bawah sheet. Dibuka lagi hanya bila aksi gagal.
+  /// ulang atau mem-pop rute di bawah sheet. Dibuka lagi bila aksi gagal
+  /// atau dibatalkan.
   bool _dipilih = false;
 
   /// Kirim teks gagal → pesan DI DALAM sheet (SnackBar tertutup sheet modal).
@@ -94,8 +97,9 @@ class _SplitShareSheetState extends State<SplitShareSheet> {
   Future<void> _kirim(String teks) async {
     if (!_mulai()) return;
     final asal = splitShareOrigin(context); // V24 — sebelum await
+    final ShareResult hasil;
     try {
-      await widget.shareText(teks, asal);
+      hasil = await widget.shareText(teks, asal);
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -103,6 +107,11 @@ class _SplitShareSheetState extends State<SplitShareSheet> {
           _galat = true;
         });
       }
+      return;
+    }
+    // Dibatalkan pengguna: bukan berbagi, sheet tetap terbuka untuk pilih lagi.
+    if (hasil.status == ShareResultStatus.dismissed) {
+      if (mounted) setState(() => _dipilih = false);
       return;
     }
     _tutup();

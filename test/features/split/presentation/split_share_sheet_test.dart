@@ -10,6 +10,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_record.dart';
 import 'package:penyintas_app/features/split/domain/services/split_share_formatter.dart';
 import 'package:penyintas_app/features/split/presentation/utils/l10n_split_share_strings.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_share_sheet.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../split_test_fixtures.dart';
 import 'split_test_app.dart';
@@ -24,6 +25,7 @@ void main() {
   Object? galatShare;
   var galatSalin = false;
   Completer<void>? tahanShare;
+  late ShareResultStatus status;
 
   setUpAll(initializeDateFormatting);
 
@@ -37,6 +39,7 @@ void main() {
     galatShare = null;
     galatSalin = false;
     tahanShare = null;
+    status = ShareResultStatus.success;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
           if (call.method == 'Clipboard.setData') {
@@ -68,6 +71,7 @@ void main() {
                   asal.add(o);
                   if (galatShare != null) throw galatShare!;
                   await tahanShare?.future;
+                  return ShareResult('uji', status);
                 },
                 onShared: tercatat.add,
               ),
@@ -321,6 +325,27 @@ void main() {
         ),
         greaterThanOrEqualTo(4.5),
       );
+    },
+  );
+
+  testWidgets(
+    'M11 · berbagi teks dibatalkan → onShared tidak, tanpa pesan gagal, sheet tetap terbuka & bisa dipakai lagi',
+    (tester) async {
+      status = ShareResultStatus.dismissed;
+      await buka(tester, splitPerItemContoh());
+      await tester.tap(find.text(l10n.splitShareSendText));
+      await tester.pumpAndSettle();
+      expect(terkirim, hasLength(1));
+      expect(tercatat, isEmpty);
+      expect(find.text(l10n.splitShareTextFailed), findsNothing);
+      expect(find.byType(SplitShareSheet), findsOneWidget);
+
+      // `unavailable` = platform tak bisa memastikan → dihitung seperti sukses.
+      status = ShareResultStatus.unavailable;
+      await tester.tap(find.text(l10n.splitShareSendText));
+      await tester.pumpAndSettle();
+      expect(tercatat, [SplitShareFormat.text]);
+      expect(find.byType(SplitShareSheet), findsNothing);
     },
   );
 

@@ -73,9 +73,8 @@ Future<Uint8List> captureSplitReceipt(
 }
 
 /// V24 — iPad melempar bila `sharePositionOrigin` kosong.
-Future<void> _shareDefault(XFile f, Rect? origin) => SharePlus.instance.share(
-  ShareParams(files: [f], sharePositionOrigin: origin),
-);
+Future<ShareResult> _shareDefault(XFile f, Rect? origin) => SharePlus.instance
+    .share(ShareParams(files: [f], sharePositionOrigin: origin));
 String _uuidV4() => const Uuid().v4();
 
 /// Seam test — default = produksi.
@@ -91,6 +90,6 @@ class SplitImageDeps {
   final Future<void> Function() prepare;
   final Future<Uint8List> Function(GlobalKey key) capture;
   final Future<Directory> Function() tempDir;
-  final Future<void> Function(XFile file, Rect? origin) share;
+  final Future<ShareResult> Function(XFile file, Rect? origin) share;
   final String Function() newId;
 }

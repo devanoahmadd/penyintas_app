@@ -100,7 +100,12 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
       return;
     }
     try {
-      await widget.deps.share(XFile(berkas.path, mimeType: 'image/png'), asal);
+      final hasil = await widget.deps.share(
+        XFile(berkas.path, mimeType: 'image/png'),
+        asal,
+      );
+      // Dibatalkan pengguna: bukan berbagi, pratinjau tetap terbuka.
+      if (hasil.status == ShareResultStatus.dismissed) return;
       widget.onShared?.call();
       // Pop hanya bila rute sheet ini masih rute aktif: sheet yang sudah
       // ditutup pengguna (animasi tutup masih jalan) tak boleh membuat pop
