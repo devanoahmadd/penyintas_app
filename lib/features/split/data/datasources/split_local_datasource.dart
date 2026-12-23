@@ -3,6 +3,7 @@ import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/database/local_meta_keys.dart';
 import 'package:penyintas_app/features/split/data/models/split_model.dart';
+import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
@@ -14,6 +15,9 @@ abstract class SplitLocalDatasource {
   /// Detail — (baris, tercatat); null bila baris tak ada (E13).
   Stream<(SplitModel, bool)?> watchById(String id);
   Future<SplitModel?> findById(String id);
+
+  /// Detail (N3) — transaksi `split_{id}` beserta kategorinya, reaktif.
+  Stream<TransactionModel?> watchLinkedTransaction(String splitId);
 
   /// S-C6 — `ORDER BY updatedAt DESC LIMIT [limit]`.
   Future<List<SplitModel>> recentByUpdatedAt(int limit);
@@ -59,6 +63,13 @@ class SplitLocalDatasourceImpl implements SplitLocalDatasource {
       (t) => t.txId.equalsExp(const Constant(kSplitTxIdPrefix) + _db.splits.id),
     ),
   );
+
+  @override
+  Stream<TransactionModel?> watchLinkedTransaction(String splitId) =>
+      (_db.select(_db.transactions)
+            ..where((t) => t.txId.equals(splitTxIdOf(splitId))))
+          .watchSingleOrNull()
+          .map((r) => r == null ? null : TransactionModel.fromDrift(r));
 
   @override
   Stream<List<SplitHeader>> watchHeaders() {

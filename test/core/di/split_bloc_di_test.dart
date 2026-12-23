@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
+import 'package:penyintas_app/features/split/presentation/bloc/split_detail_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.dart';
 
@@ -24,5 +25,12 @@ void main() {
     addTearDown(db.close);
     final g = siapkanGetIt(db);
     expect(identical(g<SplitEditorBloc>(), g<SplitEditorBloc>()), isFalse);
+  });
+
+  test('T22.9 · N1: SplitDetailBloc registerFactory', () {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final g = siapkanGetIt(db);
+    expect(identical(g<SplitDetailBloc>(), g<SplitDetailBloc>()), isFalse);
   });
 }

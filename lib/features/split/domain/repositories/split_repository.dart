@@ -7,6 +7,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_load.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_save_outcome.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_save_request.dart';
+import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 
 abstract class SplitRepository {
   /// Riwayat — kolom saja, tanpa decode payload (R1).
@@ -14,6 +15,11 @@ abstract class SplitRepository {
 
   /// Detail/edit — `SplitLoaded` | `SplitUnopenable` | `SplitMissing`.
   Stream<Either<Failure, SplitLoad>> watchSplit(String id);
+
+  /// Detail (N3) — transaksi `split_{id}`; null bila belum dicatat.
+  Stream<Either<Failure, TransactionEntity?>> watchLinkedTransaction(
+    String splitId,
+  );
 
   /// E8 tahap 1 — nol tulisan.
   Future<Either<Failure, SplitSaveOutcome>> previewSave(

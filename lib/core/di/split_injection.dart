@@ -12,8 +12,10 @@ import 'package:penyintas_app/features/split/domain/usecases/get_split_defaults.
 import 'package:penyintas_app/features/split/domain/usecases/preview_save_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/record_my_share.dart';
 import 'package:penyintas_app/features/split/domain/usecases/undo_delete_split.dart';
+import 'package:penyintas_app/features/split/domain/usecases/watch_linked_transaction.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_splits.dart';
+import 'package:penyintas_app/features/split/presentation/bloc/split_detail_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.dart';
 
@@ -52,6 +54,7 @@ void registerSplit(GetIt g) {
     ..registerLazySingleton(() => CommitSaveSplit(g(), g()))
     ..registerLazySingleton(() => WatchSplits(g()))
     ..registerLazySingleton(() => WatchSplit(g()))
+    ..registerLazySingleton(() => WatchLinkedTransaction(g()))
     ..registerLazySingleton(() => DeleteSplit(g()))
     ..registerLazySingleton(() => UndoDeleteSplit(g()))
     ..registerLazySingleton(() => RecordMyShare(g()))
@@ -70,6 +73,16 @@ void registerSplit(GetIt g) {
       clock: g(),
       previewSave: g(),
       commitSave: g(),
+    ),
+  );
+  g.registerFactory(
+    () => SplitDetailBloc(
+      watchSplit: g(),
+      watchLinkedTransaction: g(),
+      deleteSplit: g(),
+      recordMyShare: g(),
+      getDefaults: g(),
+      getCategories: g(),
     ),
   );
 }

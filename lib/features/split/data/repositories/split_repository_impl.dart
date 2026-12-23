@@ -25,6 +25,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_save_request.
 import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
 import 'package:penyintas_app/features/split/domain/services/split_text_limits.dart';
 import 'package:penyintas_app/features/split/domain/split_constants.dart';
+import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 
 class SplitRepositoryImpl implements SplitRepository {
   SplitRepositoryImpl({
@@ -75,6 +76,14 @@ class SplitRepositoryImpl implements SplitRepository {
   @override
   Stream<Either<Failure, List<SplitHeader>>> watchSplits() =>
       _local.watchHeaders().transform(_keEither());
+
+  @override
+  Stream<Either<Failure, TransactionEntity?>> watchLinkedTransaction(
+    String splitId,
+  ) => _local
+      .watchLinkedTransaction(splitId)
+      .map((m) => m?.toEntity())
+      .transform(_keEither());
 
   @override
   Stream<Either<Failure, SplitLoad>> watchSplit(String id) => _local

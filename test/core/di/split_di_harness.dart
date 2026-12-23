@@ -10,10 +10,13 @@ import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
+import 'package:penyintas_app/features/transaction/domain/usecases/get_categories_usecase.dart';
 
 class _Net extends Mock implements NetworkInfo {}
 
 class _Prefs extends Mock implements PreferencesRepository {}
+
+class _KategoriPalsu extends Mock implements GetCategoriesUseCase {}
 
 /// Palsu `FirebaseAuth` — publik karena test Task 13 menyetel `currentUser`.
 class SplitMockAuth extends Mock implements FirebaseAuth {}
@@ -38,6 +41,7 @@ GetIt siapkanGetIt(AppDatabase db, {FirebaseAuth? auth, SyncService? sync}) {
   );
   g.registerSingleton<PreferencesRepository>(_Prefs());
   g.registerSingleton<SyncService>(sync ?? SplitMockSync());
+  g.registerSingleton<GetCategoriesUseCase>(_KategoriPalsu());
   registerSplit(g);
   return g;
 }
