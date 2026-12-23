@@ -16,8 +16,9 @@ class SplitRemoteDoc {
   /// sampai nanodetik. Null untuk objek buatan tangan (mis. di test).
   final DocumentSnapshot? snapshot;
 
-  /// V5 — timestamp SERVER (disisipkan `SyncDispatcher`); null untuk
-  /// dokumen tanpa field (tak terjadi dari klien sah). Dipakai PERSIS sebagai
+  /// V5 — timestamp SERVER (disisipkan `SyncDispatcher`); null untuk dokumen
+  /// tanpa field, termasuk tulisan klien sah yang masih pending di SDK
+  /// (`serverTimestamp()` belum diisi server). Dipakai PERSIS sebagai
   /// kursor — memotongnya ke ms bisa membuat dokumen terakhir terambil ulang
   /// tanpa akhir (nanodetik > ms terpotong).
   final Timestamp? serverUpdatedAt;

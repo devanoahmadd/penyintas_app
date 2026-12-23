@@ -120,8 +120,8 @@ void main() {
   }
 
   /// Sheet edit dengan bloc SUNGGUHAN; numpad otomatis (post-frame) ikut
-  /// terbuka bila tak dikunci. Layar 400x1000: EditTransactionSheet diketahui
-  /// overflow 21px di layar setinggi 600dp (di luar lingkup Task 24).
+  /// terbuka bila tak dikunci. Layar 400x1000 supaya seluruh isi sheet tampil;
+  /// layar pendek diuji di `edit_transaction_sheet_overflow_test.dart`.
   Future<void> pasangEdit(
     WidgetTester tester, {
     required TransactionEntity tx,
