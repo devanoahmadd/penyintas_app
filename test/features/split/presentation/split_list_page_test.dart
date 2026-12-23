@@ -15,6 +15,7 @@ import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_monthly_summary.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/pages/split_list_page.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_history_row.dart';
@@ -287,6 +288,160 @@ void main() {
       expect(dash.substring(i, i + 200), contains("context.push('/split')"));
       final r = File('lib/core/routing/app_router.dart').readAsStringSync();
       expect(r, contains('buildSplitRoute(),'));
+    },
+  );
+
+  const penuh = SplitMonthlySummary(
+    monthKey: 202609,
+    count: 20,
+    myShareSum: 1000000000,
+    coveredSum: 1000000000,
+    unrecordedSum: 1000000000,
+  );
+
+  testWidgets(
+    'T30.5 · segmen: "1 patungan · kamu talangi Rp 20.000"; bagianmu & belum dicatat 0 → disembunyikan',
+    (tester) async {
+      when(() => bloc.state).thenReturn(
+        loaded([_h(myShare: 0)]).copyWith(
+          summaries: {
+            202609: const SplitMonthlySummary(
+              monthKey: 202609,
+              count: 1,
+              myShareSum: 0,
+              coveredSum: 20000,
+              unrecordedSum: 0,
+            ),
+          },
+        ),
+      );
+      await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          '${l10n.splitMonthCount(1)} · ${l10n.splitMonthCovered('Rp 20.000')}',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(l10n.splitMonthYourShare('Rp 0')),
+        findsNothing,
+      );
+      expect(
+        find.textContaining(l10n.splitMonthUnrecorded('Rp 0')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'T30.6 · semua segmen terisi (nominal 10⁹) di 320dp → tanpa overflow, maks 2 baris',
+    (tester) async {
+      layarSempit(tester);
+      when(
+        () => bloc.state,
+      ).thenReturn(loaded([_h()]).copyWith(summaries: {202609: penuh}));
+      await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final segmen = tester.widget<Text>(
+        find.textContaining(l10n.splitMonthCount(20)),
+      );
+      expect([segmen.maxLines, segmen.overflow], [2, TextOverflow.ellipsis]);
+    },
+  );
+
+  testWidgets(
+    'T30.7 · bulan tanpa ringkasan (stream belum emit) → hanya nama bulan, tanpa crash',
+    (tester) async {
+      when(() => bloc.state).thenReturn(loaded([_h()]));
+      await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
+      await tester.pumpAndSettle();
+      expect(find.text('SEPTEMBER 2026'), findsOneWidget);
+      expect(find.textContaining(l10n.splitMonthCount(1)), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'T30.8 · 320×568, skala teks 2,0, semua segmen terisi 10⁹ → tanpa overflow, dua baris segmen tak terpotong vertikal',
+    (tester) async {
+      layarSempit(tester, tinggi: 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      when(
+        () => bloc.state,
+      ).thenReturn(loaded([_h()]).copyWith(summaries: {202609: penuh}));
+      await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final teks = find.textContaining(l10n.splitMonthCount(20));
+      final p = tester.renderObject<RenderParagraph>(teks);
+      // Font uji (Ahem) selebar tinggi: pastikan benar-benar 2 baris terpakai.
+      expect(p.didExceedMaxLines, isTrue);
+      final header = find.byType(SplitMonthHeader);
+      final tinggiHeader = tester.getSize(header).height;
+      final tinggiBaris1 = tester.getSize(find.text('SEPTEMBER 2026')).height;
+      final tinggiSegmen = tester.getSize(teks).height;
+      // Header memuat baris bulan + segmen penuh (2 baris) + padding vertikal 2×sm.
+      expect(
+        tinggiHeader,
+        greaterThanOrEqualTo(tinggiBaris1 + tinggiSegmen + 2 * AppSpacing.sm),
+      );
+      // Dan kotak segmen masuk seluruhnya di dalam header.
+      final atasH = tester.getTopLeft(header).dy;
+      final bawahH = tester.getBottomLeft(header).dy;
+      expect(tester.getTopLeft(teks).dy, greaterThanOrEqualTo(atasH));
+      expect(tester.getBottomLeft(teks).dy, lessThanOrEqualTo(bawahH));
+    },
+  );
+
+  testWidgets(
+    'T30.10 · summary berubah tanpa group berubah → teks header ikut berubah (shouldRebuild)',
+    (tester) async {
+      final lama = SplitMonthGroup(monthKey: 202609, items: [_h()]);
+      Widget pasang(SplitMonthlySummary s) => splitTestApp(
+        l10n: l10n,
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: SplitMonthHeaderDelegate(
+                  group: lama,
+                  summary: s,
+                  extent: 80,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        pasang(
+          const SplitMonthlySummary(
+            monthKey: 202609,
+            count: 1,
+            myShareSum: 0,
+            coveredSum: 0,
+            unrecordedSum: 0,
+          ),
+        ),
+      );
+      expect(find.text(l10n.splitMonthCount(1)), findsOneWidget);
+      await tester.pumpWidget(
+        pasang(
+          const SplitMonthlySummary(
+            monthKey: 202609,
+            count: 2,
+            myShareSum: 0,
+            coveredSum: 0,
+            unrecordedSum: 0,
+          ),
+        ),
+      );
+      expect(find.text(l10n.splitMonthCount(2)), findsOneWidget);
+      expect(find.text(l10n.splitMonthCount(1)), findsNothing);
     },
   );
 }

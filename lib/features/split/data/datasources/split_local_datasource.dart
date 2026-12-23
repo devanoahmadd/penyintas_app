@@ -6,11 +6,15 @@ import 'package:penyintas_app/features/split/data/models/split_model.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_monthly_summary.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
 
 abstract class SplitLocalDatasource {
   /// Riwayat (R1) — kolom + status tercatat, TANPA decode payload.
   Stream<List<SplitHeader>> watchHeaders();
+
+  /// Ringkasan per bulan kalender (§8.1) — satu query agregat, tanpa payload.
+  Stream<List<SplitMonthlySummary>> watchMonthlySummaries();
 
   /// Detail — (baris, tercatat); null bila baris tak ada (E13).
   Stream<(SplitModel, bool)?> watchById(String id);
@@ -70,6 +74,48 @@ class SplitLocalDatasourceImpl implements SplitLocalDatasource {
             ..where((t) => t.txId.equals(splitTxIdOf(splitId))))
           .watchSingleOrNull()
           .map((r) => r == null ? null : TransactionModel.fromDrift(r));
+
+  @override
+  Stream<List<SplitMonthlySummary>> watchMonthlySummaries() {
+    final s = _db.splits;
+    // Pembagian INTEGER di SQLite (dua operand INTEGER) — tanpa timezone.
+    final bulan = s.dayKey / const Constant(100);
+    final jumlah = s.id.count();
+    final bagian = s.myShare.sum();
+    final talangan = CaseWhenExpression<int>(
+      cases: [CaseWhen(s.paidByMe, then: s.total - s.myShare)],
+      orElse: const Constant(0),
+    ).sum();
+    // CASE WHEN, bukan `sum(filter:)` — FILTER butuh SQLite ≥ 3.30 dan tak
+    // memberi apa pun di sini.
+    final belum = CaseWhenExpression<int>(
+      cases: [
+        CaseWhen(
+          s.myShare.isBiggerThanValue(0) &
+              s.payloadState.equals(SplitPayloadState.ok.code) &
+              _tercatat().not(),
+          then: s.myShare,
+        ),
+      ],
+      orElse: const Constant(0),
+    ).sum();
+    final q = _db.selectOnly(s)
+      ..addColumns([bulan, jumlah, bagian, talangan, belum])
+      ..groupBy([bulan])
+      ..orderBy([OrderingTerm.desc(bulan)]);
+    return q.watch().map(
+      (rows) => [
+        for (final r in rows)
+          SplitMonthlySummary(
+            monthKey: r.read(bulan)!,
+            count: r.read(jumlah)!,
+            myShareSum: r.read(bagian) ?? 0,
+            coveredSum: r.read(talangan) ?? 0,
+            unrecordedSum: r.read(belum) ?? 0,
+          ),
+      ],
+    );
+  }
 
   @override
   Stream<List<SplitHeader>> watchHeaders() {

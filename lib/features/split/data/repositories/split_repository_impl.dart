@@ -18,6 +18,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_defaults.dart
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_load.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_monthly_summary.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_record.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_save_outcome.dart';
@@ -76,6 +77,10 @@ class SplitRepositoryImpl implements SplitRepository {
   @override
   Stream<Either<Failure, List<SplitHeader>>> watchSplits() =>
       _local.watchHeaders().transform(_keEither());
+
+  @override
+  Stream<Either<Failure, List<SplitMonthlySummary>>> watchMonthlySummaries() =>
+      _local.watchMonthlySummaries().transform(_keEither());
 
   @override
   Stream<Either<Failure, TransactionEntity?>> watchLinkedTransaction(

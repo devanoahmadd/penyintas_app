@@ -53,6 +53,7 @@ class SplitListPage extends StatelessWidget {
                       pinned: true,
                       delegate: SplitMonthHeaderDelegate(
                         group: g,
+                        summary: s.summaries[g.monthKey],
                         extent: splitMonthHeaderExtent(context),
                       ),
                     ),

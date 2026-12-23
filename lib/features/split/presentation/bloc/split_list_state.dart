@@ -19,11 +19,15 @@ class SplitListState extends Equatable {
     this.status = SplitListStatus.loading,
     this.months = const [],
     this.failure,
+    this.summaries = const {},
   });
 
   final SplitListStatus status;
   final List<SplitMonthGroup> months;
   final Failure? failure;
+
+  /// Ringkasan per `monthKey`; kosong bila stream ringkasan belum emit / galat.
+  final Map<int, SplitMonthlySummary> summaries;
 
   bool get isEmpty => status == SplitListStatus.loaded && months.isEmpty;
 
@@ -31,12 +35,14 @@ class SplitListState extends Equatable {
     SplitListStatus? status,
     List<SplitMonthGroup>? months,
     Failure? failure,
+    Map<int, SplitMonthlySummary>? summaries,
   }) => SplitListState(
     status: status ?? this.status,
     months: months ?? this.months,
     failure: failure,
+    summaries: summaries ?? this.summaries,
   );
 
   @override
-  List<Object?> get props => [status, months, failure];
+  List<Object?> get props => [status, months, failure, summaries];
 }

@@ -4,6 +4,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_monthly_summary.dart';
+import 'package:penyintas_app/features/split/domain/usecases/watch_monthly_summary.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_splits.dart';
 
 part 'split_list_event.dart';
@@ -28,30 +30,48 @@ List<SplitMonthGroup> groupSplitsByMonth(List<SplitHeader> headers) {
 
 /// N1 — `registerFactory`; tak ada state split di singleton.
 class SplitListBloc extends Bloc<SplitListEvent, SplitListState> {
-  SplitListBloc({required WatchSplits watchSplits})
-    : _watchSplits = watchSplits,
-      super(const SplitListState()) {
+  SplitListBloc({
+    required WatchSplits watchSplits,
+    required WatchMonthlySummaries watchSummaries,
+  }) : _watchSplits = watchSplits,
+       _watchSummaries = watchSummaries,
+       super(const SplitListState()) {
     on<SplitListStarted>(_onStarted, transformer: restartable());
   }
 
   final WatchSplits _watchSplits;
+  final WatchMonthlySummaries _watchSummaries;
 
   Future<void> _onStarted(
     SplitListStarted event,
     Emitter<SplitListState> emit,
-  ) => emit.forEach(
-    _watchSplits(const NoParams()),
-    onData: (r) => r.fold(
-      // V12 — galat SETELAH data tampil tak menghapus data; hanya layar
-      // kosong yang menampilkan pesan galat muat.
-      (f) => state.status == SplitListStatus.loaded
-          ? state.copyWith(failure: f)
-          : state.copyWith(status: SplitListStatus.failure, failure: f),
-      (headers) => state.copyWith(
-        status: SplitListStatus.loaded,
-        months: groupSplitsByMonth(headers),
-        failure: null,
+  ) => Future.wait([
+    emit.forEach(
+      _watchSplits(const NoParams()),
+      onData: (r) => r.fold(
+        // V12 — galat SETELAH data tampil tak menghapus data; hanya layar
+        // kosong yang menampilkan pesan galat muat.
+        (f) => state.status == SplitListStatus.loaded
+            ? state.copyWith(failure: f)
+            : state.copyWith(status: SplitListStatus.failure, failure: f),
+        (headers) => state.copyWith(
+          status: SplitListStatus.loaded,
+          months: groupSplitsByMonth(headers),
+          failure: null,
+        ),
       ),
     ),
-  );
+    // Galat ringkasan tak menjatuhkan Riwayat — section tetap tampil tanpa
+    // segmen. Status & failure milik stream daftar dipertahankan apa adanya.
+    emit.forEach(
+      _watchSummaries(const NoParams()),
+      onData: (r) => r.fold(
+        (_) => state,
+        (l) => state.copyWith(
+          summaries: {for (final s in l) s.monthKey: s},
+          failure: state.failure,
+        ),
+      ),
+    ),
+  ]);
 }

@@ -5,6 +5,7 @@ import 'package:penyintas_app/features/split/domain/entities/record_share_outcom
 import 'package:penyintas_app/features/split/domain/entities/split_defaults.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_load.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_monthly_summary.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_save_outcome.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_save_request.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
@@ -12,6 +13,9 @@ import 'package:penyintas_app/features/transaction/domain/entities/transaction_e
 abstract class SplitRepository {
   /// Riwayat — kolom saja, tanpa decode payload (R1).
   Stream<Either<Failure, List<SplitHeader>>> watchSplits();
+
+  /// Ringkasan per bulan kalender untuk header Riwayat.
+  Stream<Either<Failure, List<SplitMonthlySummary>>> watchMonthlySummaries();
 
   /// Detail/edit — `SplitLoaded` | `SplitUnopenable` | `SplitMissing`.
   Stream<Either<Failure, SplitLoad>> watchSplit(String id);
