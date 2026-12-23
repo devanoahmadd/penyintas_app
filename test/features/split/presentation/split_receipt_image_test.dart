@@ -358,4 +358,48 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'T28.14 · tag pembayar sebaris dengan nama bila muat, di bawah nama bila tidak',
+    (tester) async {
+      SplitShareContent isi(String nama, String nominal) => SplitShareContent(
+        title: 'Makan',
+        date: 'KAMIS, 24 SEP 2026',
+        mode: SplitMode.itemized,
+        people: [SplitShareLine(name: nama, amount: nominal, isPayer: true)],
+        totalLine: 'Total $nominal',
+        sharerCount: 1,
+      );
+      double pusatY(WidgetTester t, Finder f) => t.getCenter(f).dy;
+
+      // (a) nama pendek: tag di kanan nama, satu baris; nominal selaras.
+      await pasang(tester, isi('Devano', 'Rp 33.200'));
+      final nama = find.text('Devano');
+      final tag = find.text('YANG BAYAR');
+      final nominal = find.text('Rp 33.200').first;
+      expect((pusatY(tester, tag) - pusatY(tester, nama)).abs(), lessThan(1));
+      expect(
+        tester.getTopLeft(tag).dx,
+        greaterThan(tester.getTopRight(nama).dx),
+      );
+      double garisDasar(Finder f) {
+        final r = tester.renderObject<RenderParagraph>(f);
+        return r.localToGlobal(Offset.zero).dy +
+            // ignore: invalid_use_of_protected_member
+            r.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+      }
+
+      expect((garisDasar(nama) - garisDasar(nominal)).abs(), lessThan(1));
+
+      // (b) nama 30 karakter: tag turun di bawah nama; tanpa overflow; nominal sebaris dengan nama.
+      await pasang(tester, isi('N' * 30, 'Rp 50.000.000'));
+      final nama2 = find.text('N' * 30);
+      expect(
+        tester.getTopLeft(find.text('YANG BAYAR')).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(nama2).dy - 0.5),
+      );
+      final nominal2 = find.text('Rp 50.000.000').first;
+      expect((garisDasar(nama2) - garisDasar(nominal2)).abs(), lessThan(1));
+    },
+  );
 }

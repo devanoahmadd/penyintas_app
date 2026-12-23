@@ -144,6 +144,8 @@ class SplitReceiptImage extends StatelessWidget {
   Widget _baris(SplitShareLine line, SplitReceiptTier tier) {
     final full = tier == SplitReceiptTier.full;
     final menu = tier != SplitReceiptTier.minimal ? line.items : null;
+    final gayaNama = (full ? AppTextStyles.body : AppTextStyles.bodySmall)
+        .copyWith(color: AppColors.textLight);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -152,19 +154,26 @@ class SplitReceiptImage extends StatelessWidget {
           textBaseline: TextBaseline.alphabetic,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     line.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: (full ? AppTextStyles.body : AppTextStyles.bodySmall)
-                        .copyWith(color: AppColors.textLight),
+                    style: gayaNama,
                   ),
                   if (line.isPayer)
                     Text(
                       splitPaidTagUpper(strings.paidTag),
+                      // Strut = metrik nama: garis dasar tag SAMA dengan nama,
+                      // sehingga garis dasar Wrap (yang diambil dari anak
+                      // tertinggi) tetap sejajar dengan nominal.
+                      strutStyle: StrutStyle.fromTextStyle(
+                        gayaNama,
+                        forceStrutHeight: true,
+                      ),
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.primary,
                       ),
