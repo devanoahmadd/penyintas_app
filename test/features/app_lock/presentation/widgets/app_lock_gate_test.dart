@@ -4,9 +4,11 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
+import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/app_lock/domain/entities/app_lock_config.dart';
 import 'package:penyintas_app/features/app_lock/domain/repositories/app_lock_repository.dart';
 import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubit.dart';
@@ -17,6 +19,8 @@ import 'package:penyintas_app/features/app_lock/presentation/widgets/privacy_sha
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 
 class _MockRepo extends Mock implements AppLockRepository {}
+
+class _Sync extends Mock implements SyncService {}
 
 class _MockAuthBloc extends MockBloc<AuthEvent, AuthState>
     implements AuthBloc {}
@@ -37,6 +41,7 @@ void main() {
   late _MockRepo repo;
   late StreamController<String?> uidCtrl;
   late _MockAuthBloc authBloc;
+  late _Sync sync;
 
   /// Router yang dibangun [pumpRouterWiring] — dipakai test tombol Back untuk
   /// mendorong/membaca lokasi rute di BAWAH gate.
@@ -50,6 +55,10 @@ void main() {
   setUp(() {
     repo = _MockRepo();
     authBloc = _MockAuthBloc();
+    sync = _Sync();
+    when(() => sync.requestFlush()).thenAnswer((_) async {});
+    when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+    GetIt.instance.registerSingleton<SyncService>(sync);
     uidCtrl = StreamController<String?>.broadcast();
     when(() => repo.isBiometricAvailable()).thenAnswer((_) async => false);
     when(() => repo.getFailedAttempts()).thenAnswer((_) async => 0);
@@ -58,7 +67,10 @@ void main() {
     when(() => repo.resetFailedAttempts()).thenAnswer((_) async {});
   });
 
-  tearDown(() => uidCtrl.close());
+  tearDown(() {
+    uidCtrl.close();
+    GetIt.instance.unregister<SyncService>();
+  });
 
   Widget app(AppLockCubit cubit) => BlocProvider.value(
     value: cubit,

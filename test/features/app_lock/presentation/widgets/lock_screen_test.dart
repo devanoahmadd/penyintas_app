@@ -4,8 +4,10 @@ import 'package:bloc_test/bloc_test.dart'; // MockBloc — WAJIB, tanpa ini tak 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
+import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/app_lock/domain/entities/app_lock_config.dart';
 import 'package:penyintas_app/features/app_lock/domain/repositories/app_lock_repository.dart';
 import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubit.dart';
@@ -15,6 +17,8 @@ import 'package:penyintas_app/features/app_lock/presentation/widgets/pin_keypad.
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 
 class _MockRepo extends Mock implements AppLockRepository {}
+
+class _Sync extends Mock implements SyncService {}
 
 class _MockAuthBloc extends MockBloc<AuthEvent, AuthState>
     implements AuthBloc {}
@@ -35,6 +39,7 @@ void main() {
   late _MockRepo repo;
   late StreamController<String?> uidCtrl;
   late _MockAuthBloc authBloc;
+  late _Sync sync;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +50,10 @@ void main() {
     repo = _MockRepo();
     uidCtrl = StreamController<String?>.broadcast();
     authBloc = _MockAuthBloc();
+    sync = _Sync();
+    when(() => sync.requestFlush()).thenAnswer((_) async {});
+    when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+    GetIt.instance.registerSingleton<SyncService>(sync);
     when(() => repo.readConfig()).thenAnswer(
       (_) async => const AppLockConfig(
         enabled: true,
@@ -60,7 +69,10 @@ void main() {
     when(() => repo.verifyPin(any())).thenAnswer((_) async => true);
   });
 
-  tearDown(() => uidCtrl.close());
+  tearDown(() {
+    uidCtrl.close();
+    GetIt.instance.unregister<SyncService>();
+  });
 
   Future<AppLockCubit> pumpLock(WidgetTester tester) async {
     final cubit = AppLockCubit(
@@ -186,6 +198,66 @@ void main() {
       await tester.pumpAndSettle();
       verify(() => repo.disableLock()).called(1);
       verify(() => authBloc.add(const SignOutRequested())).called(1);
+    },
+  );
+
+  testWidgets(
+    'T25.6 · P18: antrean berisi → "Tunggu dulu" → PIN UTUH (disableLock TAK dipanggil) & tetap terkunci',
+    (tester) async {
+      when(() => repo.disableLock()).thenAnswer((_) async {});
+      when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+      final cubit = await pumpLock(tester);
+      await tester.tap(find.text(l10n.applockForgot));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.applockForgotConfirm));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.logoutPendingTitle), findsOneWidget);
+      await tester.tap(find.text(l10n.logoutPendingWait));
+      await tester.pumpAndSettle();
+      verifyNever(() => repo.disableLock());
+      verifyNever(() => authBloc.add(const SignOutRequested()));
+      expect(cubit.state, isA<AppLockLocked>());
+      expect(find.text(l10n.applockEnterTitle), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T25.7 · antrean berisi → "Keluar saja" → disableLock + SignOutRequested (urutan lama)',
+    (tester) async {
+      when(() => repo.disableLock()).thenAnswer((_) async {});
+      when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+      await pumpLock(tester);
+      await tester.tap(find.text(l10n.applockForgot));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.applockForgotConfirm));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.logoutPendingLeave));
+      await tester.pumpAndSettle();
+      verifyInOrder([
+        () => repo.disableLock(),
+        () => authBloc.add(const SignOutRequested()),
+      ]);
+    },
+  );
+
+  testWidgets(
+    'T25.12 · menutup dialog peringatan lewat ketukan di luar → PIN utuh, tetap terkunci',
+    (tester) async {
+      when(() => repo.disableLock()).thenAnswer((_) async {});
+      when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+      final cubit = await pumpLock(tester);
+      await tester.tap(find.text(l10n.applockForgot));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.applockForgotConfirm));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.logoutPendingTitle), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2)); // barrier, di luar dialog
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.logoutPendingTitle), findsNothing);
+      verifyNever(() => repo.disableLock());
+      verifyNever(() => authBloc.add(const SignOutRequested()));
+      expect(cubit.state, isA<AppLockLocked>());
+      expect(find.text(l10n.applockEnterTitle), findsOneWidget);
     },
   );
 }

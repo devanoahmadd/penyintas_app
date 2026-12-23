@@ -5,6 +5,7 @@ import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
+import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/goal/domain/entities/goal_entity.dart';
 import 'package:penyintas_app/features/goal/domain/usecases/load_goals_usecase.dart';
@@ -18,6 +19,7 @@ import 'package:penyintas_app/features/settings/presentation/bloc/settings_bloc.
 import 'package:penyintas_app/features/transaction/presentation/bloc/add_transaction_bloc.dart';
 import 'package:penyintas_app/features/transaction/presentation/widgets/add_transaction_sheet.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/delete_account_sheet.dart';
+import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 import 'package:penyintas_app/widgets/common/app_bottom_nav_bar.dart';
 import 'package:penyintas_app/widgets/common/app_version_text.dart';
 
@@ -616,11 +618,15 @@ class _AccountSection extends StatelessWidget {
     );
 
     if (!context.mounted) return;
-    if (confirmed == true) {
-      // Gunakan AuthBloc agar SignOutUseCase dijalankan dengan error handling
-      // dan tidak bypass event pipeline.
-      context.read<AuthBloc>().add(const SignOutRequested());
+    if (confirmed != true) return;
+    // §6.4f (A3, P3) — jangan sapu antrean yang belum terkirim diam-diam.
+    if (!await confirmLogoutWithPendingSync(context, sync: sl<SyncService>()) ||
+        !context.mounted) {
+      return;
     }
+    // Gunakan AuthBloc agar SignOutUseCase dijalankan dengan error handling
+    // dan tidak bypass event pipeline.
+    context.read<AuthBloc>().add(const SignOutRequested());
   }
 
   @override
