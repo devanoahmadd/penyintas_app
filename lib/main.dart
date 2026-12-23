@@ -10,6 +10,7 @@ import 'package:penyintas_app/app.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/di/injection_container.dart' as di;
 import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/theme/font_licenses.dart';
 import 'package:penyintas_app/firebase_options.dart';
 
 /// Top-level handler untuk FCM background message.
@@ -58,6 +59,7 @@ void main() async {
     // ── Sync Service ──────────────────────────────────────────────────────
     di.sl<SyncService>().start();
 
+    registerFontLicenses();
     runApp(const PenyintasApp());
   } catch (e, stack) {
     FirebaseCrashlytics.instance.recordError(e, stack, fatal: true);

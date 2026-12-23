@@ -97,6 +97,7 @@ flutter:
     - assets/images/
     - assets/translations/
     - assets/data/
+    - assets/google_fonts/
 
-  # Font files diload via google_fonts package.
-  # Tambahkan section fonts: di sini jika ingin bundling offline (Phase 6+)
+  # Font dimuat via google_fonts. PENGECUALIAN: assets/google_fonts/ membundel
+  # 6 weight untuk gambar share Bagi Tagihan (A3) — juga dipakai UI biasa (C7).
