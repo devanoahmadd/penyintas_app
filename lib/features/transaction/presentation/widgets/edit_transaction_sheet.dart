@@ -69,7 +69,7 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
 
     showModalBottomSheet<void>(
       context: context,
-      isScrollControlled: false,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => BlocProvider.value(
         value: bloc,
@@ -286,70 +286,73 @@ class _EditNumpadSheetState extends State<_EditNumpadSheet> {
         color: bgColor,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: AppSpacing.sm),
-          _EditHandle(isDark: isDark),
-          const SizedBox(height: AppSpacing.lg),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  'Rp',
-                  style: AppTextStyles.numericMd.copyWith(
-                    color: mutedColor,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    NumberFormat.decimalPattern('id_ID').format(amount),
-                    style: AppTextStyles.numericLg.copyWith(
-                      fontSize: 38,
-                      color: textColor,
+      // Scroll agar numpad tak meluber di layar pendek / teks besar.
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: AppSpacing.sm),
+            _EditHandle(isDark: isDark),
+            const SizedBox(height: AppSpacing.lg),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    'Rp',
+                    style: AppTextStyles.numericMd.copyWith(
+                      color: mutedColor,
+                      height: 1.2,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _EditNumpad(onDigit: _onDigit, isDark: isDark),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              0,
-            ),
-            child: SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      NumberFormat.decimalPattern('id_ID').format(amount),
+                      style: AppTextStyles.numericLg.copyWith(
+                        fontSize: 38,
+                        color: textColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-                child: Text(
-                  context.l10n.txDoneBtn,
-                  style: AppTextStyles.label.copyWith(color: Colors.white),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _EditNumpad(onDigit: _onDigit, isDark: isDark),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                0,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                  ),
+                  child: Text(
+                    context.l10n.txDoneBtn,
+                    style: AppTextStyles.label.copyWith(color: Colors.white),
+                  ),
                 ),
               ),
             ),
-          ),
-          SizedBox(height: AppSpacing.sm + bottomPad),
-        ],
+            SizedBox(height: AppSpacing.sm + bottomPad),
+          ],
+        ),
       ),
     );
   }
@@ -395,15 +398,19 @@ class _EditSheetHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            'Edit Transaksi',
-            style: AppTextStyles.h3.copyWith(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: textColor,
+          Expanded(
+            child: Text(
+              'Edit Transaksi',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.h3.copyWith(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: textColor,
+              ),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: AppSpacing.sm),
           GestureDetector(
             onTap: () => Navigator.of(context).pop(),
             child: Container(
@@ -846,11 +853,13 @@ class _EditDateField extends StatelessWidget {
                   color: mutedColor,
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Text(
-                  label,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: textColor,
-                    fontWeight: FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: textColor,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
