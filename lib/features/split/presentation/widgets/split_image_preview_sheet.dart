@@ -59,6 +59,7 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
   final _kunci = GlobalKey(debugLabel: 'split-receipt-boundary');
   _Tahap _tahap = _Tahap.menyiapkan;
   bool _mengirim = false;
+  bool _galat = false;
   SplitShareContent? _isi;
 
   @override
@@ -77,8 +78,7 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
   Future<void> _kirim() async {
     if (_mengirim) return; // T29.8 — dicek & dipasang SEBELUM await pertama
     setState(() => _mengirim = true);
-    final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _galat = false); // pesan lama hilang saat dicoba lagi
     final asal = splitShareOrigin(context); // V24 — sebelum await
     File? berkas;
     try {
@@ -90,14 +90,24 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
     } catch (_) {
       final tulis = berkas;
       if (tulis != null) await tulis.delete().catchError((_) => tulis);
-      messenger.showSnackBar(SnackBar(content: Text(l10n.splitImageFailed)));
-      if (mounted) setState(() => _mengirim = false);
+      // Di DALAM sheet: SnackBar muncul di Scaffold di belakang sheet modal.
+      if (mounted) {
+        setState(() {
+          _mengirim = false;
+          _galat = true;
+        });
+      }
       return;
     }
     try {
       await widget.deps.share(XFile(berkas.path, mimeType: 'image/png'), asal);
       widget.onShared?.call();
-      if (mounted) Navigator.of(context).pop();
+      // Pop hanya bila rute sheet ini masih rute aktif: sheet yang sudah
+      // ditutup pengguna (animasi tutup masih jalan) tak boleh membuat pop
+      // jatuh ke halaman di bawahnya.
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop();
+      }
     } catch (_) {
       // Pola report_page: galat share tak fatal.
     } finally {
@@ -183,6 +193,16 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
             ],
             const SizedBox(height: AppSpacing.md),
             Flexible(child: badan),
+            if (_galat) ...[
+              const SizedBox(height: AppSpacing.md),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  l10n.splitImageFailed,
+                  style: AppTextStyles.body.copyWith(color: warnaSoft),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             PrimaryButton(
               label: l10n.splitPreviewSend,

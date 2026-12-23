@@ -600,6 +600,110 @@ void main() {
     },
   );
 
+  ujiW(
+    'T29.19 · galat capture → pesan DI DALAM sheet (bukan SnackBar), tombol & pratinjau tetap; percobaan sukses menghapusnya',
+    (tester) async {
+      var panggilan = 0;
+      final rekam = await bukaPratinjau(
+        tester,
+        l10n,
+        _perItem(3),
+        capture: (_) async {
+          if (++panggilan == 1) throw StateError('gagal');
+          return _png;
+        },
+      );
+      await tester.tap(find.text(l10n.splitPreviewSend));
+      await tuntaskan(tester);
+      final pesan = find.descendant(
+        of: find.byType(SplitImagePreviewSheet),
+        matching: find.text(l10n.splitImageFailed),
+      );
+      expect(pesan, findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(SplitReceiptImage), findsOneWidget);
+      expect(
+        tester.widget<PrimaryButton>(find.byType(PrimaryButton)).isEnabled,
+        isTrue,
+      );
+      // tepat di atas tombol Kirim
+      expect(
+        tester.getBottomLeft(pesan).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(PrimaryButton)).dy),
+      );
+      await tester.tap(find.text(l10n.splitPreviewSend));
+      await tester.pump();
+      expect(pesan, findsNothing); // hilang begitu Kirim ditekan lagi
+      await tuntaskan(tester);
+      expect(rekam.dibagikan, hasLength(1));
+    },
+  );
+
+  ujiW(
+    'T29.20 · sheet ditutup, share selesai saat animasi tutup masih jalan → halaman di bawahnya TIDAK ikut tertutup',
+    (tester) async {
+      final tahan = Completer<void>();
+      late Directory tmp;
+      await tester.runAsync(
+        () async =>
+            tmp = await Directory.systemTemp.createTemp('split_share_test'),
+      );
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final deps = SplitImageDeps(
+        prepare: () async {},
+        capture: (_) async => _png,
+        tempDir: () async => tmp,
+        share: (_, _) => tahan.future,
+        newId: () => _uuid,
+      );
+      await tester.pumpWidget(
+        splitTestApp(
+          l10n: l10n,
+          home: Builder(
+            builder: (c) => TextButton(
+              onPressed: () => Navigator.of(c).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    body: Builder(
+                      builder: (c2) => TextButton(
+                        onPressed: () => showSplitImagePreview(
+                          c2,
+                          record: _perItem(3),
+                          deps: deps,
+                        ),
+                        child: const Text('detail'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('beranda'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('beranda'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('detail'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.splitPreviewSend));
+      await tuntaskan(tester);
+      await tester.tapAt(const Offset(5, 5)); // tutup sheet
+      await tester.pump(
+        const Duration(milliseconds: 50),
+      ); // animasi masih jalan
+      tahan.complete();
+      await tuntaskan(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('detail'), findsOneWidget);
+      expect(
+        find.text('beranda'),
+        findsNothing,
+      ); // halaman detail utuh di atas beranda
+      expect(tmp.listSync(), isEmpty);
+    },
+  );
+
   for (final gelap in [false, true]) {
     ujiW(
       'T29.18 · 320x568 skala 2,0 (${gelap ? 'gelap' : 'terang'}): tak meluber, Kirim terjangkau, kontras ≥ 4,5',
