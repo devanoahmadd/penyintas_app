@@ -8,6 +8,7 @@ import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/utils/category_metadata.dart';
 import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
@@ -171,8 +172,13 @@ class _Isi extends StatelessWidget {
             IconButton(
               tooltip: l10n.splitShare,
               icon: const Icon(Icons.ios_share),
-              onPressed: () =>
-                  showSplitShareSheet(context, record: state.record!),
+              onPressed: () => showSplitShareSheet(
+                context,
+                record: state.record!,
+                onShared: (f) => catatTelemetri(
+                  () => sl<AnalyticsService>().logSplitShared(format: f.name),
+                ),
+              ),
             ),
           if (adaMenu)
             PopupMenuButton<String>(

@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/features/split/data/models/split_payload_codec.dart';
 import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
 import 'package:penyintas_app/features/split/domain/entities/record_share_outcome.dart';
@@ -38,6 +39,8 @@ class _Record extends Mock implements RecordMyShare {}
 class _Defaults extends Mock implements GetSplitDefaults {}
 
 class _Cats extends Mock implements GetCategoriesUseCase {}
+
+class _Analytics extends Mock implements AnalyticsService {}
 
 class _FakeDel extends Fake implements DeleteSplitParams {}
 
@@ -120,13 +123,14 @@ void main() {
   });
   tearDown(() => muat.close());
 
-  SplitDetailBloc bangun() => SplitDetailBloc(
+  SplitDetailBloc bangun({AnalyticsService? analytics}) => SplitDetailBloc(
     watchSplit: watch,
     watchLinkedTransaction: linked,
     deleteSplit: del,
     recordMyShare: rec,
     getDefaults: defaults,
     getCategories: cats,
+    analytics: analytics,
   )..add(const SplitDetailStarted('s1'));
 
   test(
@@ -336,4 +340,47 @@ void main() {
     expect(s.record, isNotNull);
     await b.close();
   });
+
+  test(
+    'T31.6 · recorded → logSplitRecorded sekali; alreadyRecorded → tidak',
+    () async {
+      final an = _Analytics();
+      when(an.logSplitRecorded).thenAnswer((_) async {});
+      when(
+        () => rec(any()),
+      ).thenAnswer((_) async => const Right(RecordShareOutcome.recorded));
+      final b = bangun(analytics: an);
+      b.add(const SplitRecordRequested('food'));
+      await b.stream.firstWhere((s) => s.recordSeq == 1);
+      when(() => rec(any())).thenAnswer(
+        (_) async => const Right(RecordShareOutcome.alreadyRecorded),
+      );
+      b.add(const SplitRecordRequested('food'));
+      await b.stream.firstWhere((s) => s.recordSeq == 2);
+      verify(an.logSplitRecorded).called(1);
+    },
+  );
+
+  test(
+    'T31.10b · logSplitRecorded melempar Future galat → recordSeq tetap naik, galat tak lolos ke zona',
+    () async {
+      final an = _Analytics();
+      when(
+        an.logSplitRecorded,
+      ).thenAnswer((_) => Future.error(StateError('analytics')));
+      when(
+        () => rec(any()),
+      ).thenAnswer((_) async => const Right(RecordShareOutcome.recorded));
+      final galat = <Object>[];
+      await runZonedGuarded(() async {
+        final b = bangun(analytics: an);
+        b.add(const SplitRecordRequested('food'));
+        final s = await b.stream.firstWhere((s) => s.recordSeq == 1);
+        expect(s.failure, isNull);
+        await pumpEventQueue();
+      }, (e, _) => galat.add(e));
+      expect(galat, isEmpty);
+      verify(an.logSplitRecorded).called(1);
+    },
+  );
 }

@@ -5,6 +5,7 @@ import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/di/split_injection.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
@@ -17,6 +18,9 @@ class _Net extends Mock implements NetworkInfo {}
 class _Prefs extends Mock implements PreferencesRepository {}
 
 class _KategoriPalsu extends Mock implements GetCategoriesUseCase {}
+
+/// Palsu `AnalyticsService` — telemetri split tak boleh memanggil Firebase nyata.
+class SplitMockAnalytics extends Mock implements AnalyticsService {}
 
 /// Palsu `FirebaseAuth` — publik karena test Task 13 menyetel `currentUser`.
 class SplitMockAuth extends Mock implements FirebaseAuth {}
@@ -42,6 +46,7 @@ GetIt siapkanGetIt(AppDatabase db, {FirebaseAuth? auth, SyncService? sync}) {
   g.registerSingleton<PreferencesRepository>(_Prefs());
   g.registerSingleton<SyncService>(sync ?? SplitMockSync());
   g.registerSingleton<GetCategoriesUseCase>(_KategoriPalsu());
+  g.registerSingleton<AnalyticsService>(SplitMockAnalytics());
   registerSplit(g);
   return g;
 }

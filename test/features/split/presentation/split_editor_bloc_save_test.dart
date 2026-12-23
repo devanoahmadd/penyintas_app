@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
@@ -27,6 +28,8 @@ class _Prefs extends Mock implements PreferencesRepository {}
 class _Preview extends Mock implements PreviewSaveSplit {}
 
 class _Commit extends Mock implements CommitSaveSplit {}
+
+class _Analytics extends Mock implements AnalyticsService {}
 
 class _FakeParams extends Fake implements SplitSaveParams {}
 
@@ -61,7 +64,7 @@ void main() {
   });
 
   /// Editor siap simpan: Rata 90.000, Aku + Raka + Sinta.
-  Future<SplitEditorBloc> siap() async {
+  Future<SplitEditorBloc> siap({AnalyticsService? analytics}) async {
     final b = SplitEditorBloc(
       getDefaults: defaults,
       watchSplit: _Watch(),
@@ -69,6 +72,7 @@ void main() {
       clock: FixedClock(DateTime(2026, 9, 24, 19, 30)),
       previewSave: preview,
       commitSave: commit,
+      analytics: analytics,
     )..add(const SplitEditorOpened());
     await b.stream.firstWhere((s) => s.status == SplitEditorStatus.editing);
     b
@@ -234,6 +238,157 @@ void main() {
       tahan.complete(const Right(SplitSaveOk()));
       await b.stream.firstWhere((s) => s.status == SplitEditorStatus.saved);
       expect(paramsCommit().draft.equalTotal, 90000);
+    },
+  );
+
+  void stubSimpan(_Analytics an) => when(
+    () => an.logSplitSaved(
+      mode: any(named: 'mode'),
+      participantCount: any(named: 'participantCount'),
+      itemCountBucket: any(named: 'itemCountBucket'),
+      isEdit: any(named: 'isEdit'),
+    ),
+  ).thenAnswer((_) async {});
+
+  test(
+    'T31.5 · commit Ok → logSplitSaved SEKALI (mode wire, peserta, bucket, isEdit); NeedsConfirm/galat → tidak',
+    () async {
+      final an = _Analytics();
+      stubSimpan(an);
+      var b = await siap(
+        analytics: an,
+      ); // Rata 90.000 · Aku + Raka + Sinta · split baru
+      b.add(const SplitSaveRequested());
+      await b.stream.firstWhere((s) => s.status == SplitEditorStatus.saved);
+      verify(
+        () => an.logSplitSaved(
+          mode: 'equal',
+          participantCount: 3,
+          itemCountBucket: '0',
+          isEdit: false,
+        ),
+      ).called(1);
+      clearInteractions(an); // jalur berikutnya: tak boleh ada panggilan baru
+
+      when(
+        () => preview(any()),
+      ).thenAnswer((_) async => const Right(SplitSaveNeedsConfirm(30000)));
+      b = await siap(analytics: an);
+      b.add(const SplitSaveRequested());
+      await b.stream.firstWhere(
+        (s) => s.status == SplitEditorStatus.confirmDeleteRecord,
+      );
+
+      when(
+        () => preview(any()),
+      ).thenAnswer((_) async => const Right(SplitSaveOk()));
+      when(
+        () => commit(any()),
+      ).thenAnswer((_) async => const Left(CacheFailure()));
+      b = await siap(analytics: an);
+      b.add(const SplitSaveRequested());
+      await b.stream.firstWhere((s) => s.failure != null);
+
+      verifyNever(
+        () => an.logSplitSaved(
+          mode: any(named: 'mode'),
+          participantCount: any(named: 'participantCount'),
+          itemCountBucket: any(named: 'itemCountBucket'),
+          isEdit: any(named: 'isEdit'),
+        ),
+      );
+    },
+  );
+
+  test(
+    'T31.9 · konfirmasi hapus catatan → commit Ok → logSplitSaved SEKALI',
+    () async {
+      final an = _Analytics();
+      stubSimpan(an);
+      when(
+        () => preview(any()),
+      ).thenAnswer((_) async => const Right(SplitSaveNeedsConfirm(30000)));
+      final b = await siap(analytics: an);
+      b.add(const SplitSaveRequested());
+      await b.stream.firstWhere(
+        (s) => s.status == SplitEditorStatus.confirmDeleteRecord,
+      );
+      b.add(const SplitDeleteRecordConfirmed());
+      await b.stream.firstWhere((s) => s.status == SplitEditorStatus.saved);
+      verify(
+        () => an.logSplitSaved(
+          mode: 'equal',
+          participantCount: 3,
+          itemCountBucket: '0',
+          isEdit: false,
+        ),
+      ).called(1);
+    },
+  );
+
+  test(
+    'T31.10 · logSplitSaved melempar Future galat → simpan tetap saved, galat tak lolos ke zona',
+    () async {
+      final an = _Analytics();
+      when(
+        () => an.logSplitSaved(
+          mode: any(named: 'mode'),
+          participantCount: any(named: 'participantCount'),
+          itemCountBucket: any(named: 'itemCountBucket'),
+          isEdit: any(named: 'isEdit'),
+        ),
+      ).thenAnswer((_) => Future.error(StateError('analytics')));
+      final galat = <Object>[];
+      await runZonedGuarded(() async {
+        final b = await siap(analytics: an);
+        b.add(const SplitSaveRequested());
+        final s = await b.stream.firstWhere(
+          (s) => s.status == SplitEditorStatus.saved,
+        );
+        expect(s.failure, isNull);
+        await pumpEventQueue();
+      }, (e, _) => galat.add(e));
+      expect(galat, isEmpty);
+      verify(
+        () => an.logSplitSaved(
+          mode: 'equal',
+          participantCount: 3,
+          itemCountBucket: '0',
+          isEdit: false,
+        ),
+      ).called(1);
+    },
+  );
+
+  test(
+    'T31.11 · privasi: argumen telemetri simpan tak memuat judul, nama, atau nominal fixture',
+    () async {
+      final an = _Analytics();
+      stubSimpan(an);
+      final b = await siap(analytics: an);
+      b.add(const SplitSaveRequested());
+      await b.stream.firstWhere((s) => s.status == SplitEditorStatus.saved);
+      final panggilan = verify(
+        () => an.logSplitSaved(
+          mode: captureAny(named: 'mode'),
+          participantCount: captureAny(named: 'participantCount'),
+          itemCountBucket: captureAny(named: 'itemCountBucket'),
+          isEdit: captureAny(named: 'isEdit'),
+        ),
+      ).captured;
+      for (final v in panggilan) {
+        expect(
+          v.toString(),
+          isNot(
+            anyOf(
+              contains('Warung'),
+              contains('Raka'),
+              contains('Sinta'),
+              contains('90000'),
+            ),
+          ),
+        );
+      }
     },
   );
 }

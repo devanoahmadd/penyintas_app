@@ -1,4 +1,5 @@
 import 'package:get_it/get_it.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/split/data/datasources/split_local_datasource.dart';
 import 'package:penyintas_app/features/split/data/datasources/split_remote_datasource.dart';
@@ -75,6 +76,7 @@ void registerSplit(GetIt g) {
       clock: g(),
       previewSave: g(),
       commitSave: g(),
+      analytics: g<AnalyticsService>(),
     ),
   );
   g.registerFactory(
@@ -85,6 +87,7 @@ void registerSplit(GetIt g) {
       recordMyShare: g(),
       getDefaults: g(),
       getCategories: g(),
+      analytics: g<AnalyticsService>(),
     ),
   );
 }

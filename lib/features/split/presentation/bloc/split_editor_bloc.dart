@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
@@ -13,6 +14,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_participant.d
 import 'package:penyintas_app/features/split/domain/entities/split_result.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_save_outcome.dart';
 import 'package:penyintas_app/features/split/domain/services/split_calculator.dart';
+import 'package:penyintas_app/features/split/domain/services/split_item_bucket.dart';
 import 'package:penyintas_app/features/split/domain/services/split_text_limits.dart';
 import 'package:penyintas_app/features/split/domain/split_constants.dart';
 import 'package:penyintas_app/features/split/domain/usecases/commit_save_split.dart';
@@ -35,7 +37,9 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     required AppClock clock,
     required PreviewSaveSplit previewSave,
     required CommitSaveSplit commitSave,
-  }) : _getDefaults = getDefaults,
+    AnalyticsService? analytics,
+  }) : _analytics = analytics,
+       _getDefaults = getDefaults,
        _watchSplit = watchSplit,
        _prefs = preferences,
        _clock = clock,
@@ -152,6 +156,7 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
   final AppClock _clock;
   final PreviewSaveSplit _previewSave;
   final CommitSaveSplit _commitSave;
+  final AnalyticsService? _analytics;
   static const _uuid = Uuid();
 
   Future<void> _onOpened(
@@ -253,6 +258,7 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
     if (!state.canSave) return;
     emit(state.copyWith(status: SplitEditorStatus.saving, failure: null));
     final params = _params(hapusCatatan: false);
+    final telemetri = _snapshotTelemetri(); // induk #5 — sebelum await
     final pratinjau = await _previewSave(params);
     final lanjut = pratinjau.fold<SplitEditorState?>(
       _gagal,
@@ -263,7 +269,12 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
       return;
     }
     final hasil = await _commitSave(params);
-    emit(hasil.fold(_gagal, _dariHasil));
+    emit(
+      hasil.fold(_gagal, (o) {
+        if (o is SplitSaveOk) _catatTersimpan(telemetri);
+        return _dariHasil(o);
+      }),
+    );
   }
 
   Future<void> _onDeleteRecordConfirmed(
@@ -272,8 +283,42 @@ class SplitEditorBloc extends Bloc<SplitEditorEvent, SplitEditorState> {
   ) async {
     if (state.status != SplitEditorStatus.confirmDeleteRecord) return;
     emit(state.copyWith(status: SplitEditorStatus.saving));
+    final telemetri = _snapshotTelemetri(); // induk #5 — sebelum await
     final hasil = await _commitSave(_params(hapusCatatan: true));
-    emit(hasil.fold(_gagal, _dariHasil));
+    emit(
+      hasil.fold(_gagal, (o) {
+        if (o is SplitSaveOk) _catatTersimpan(telemetri);
+        return _dariHasil(o);
+      }),
+    );
+  }
+
+  /// Data telemetri simpan — diambil dari draft sebelum commit (induk #5).
+  ({String mode, int peserta, String bucket, bool edit}) _snapshotTelemetri() {
+    final d = state.draft;
+    return (
+      mode: d.mode.wire,
+      peserta: d.participants.length,
+      bucket: splitItemCountBucket(
+        d.mode == SplitMode.itemized ? d.items.length : 0,
+      ),
+      edit: state.isEdit,
+    );
+  }
+
+  void _catatTersimpan(
+    ({String mode, int peserta, String bucket, bool edit}) t,
+  ) {
+    final an = _analytics;
+    if (an == null) return;
+    catatTelemetri(
+      () => an.logSplitSaved(
+        mode: t.mode,
+        participantCount: t.peserta,
+        itemCountBucket: t.bucket,
+        isEdit: t.edit,
+      ),
+    );
   }
 
   SplitEditorState _hitung(SplitEditorState s) => s.copyWith(

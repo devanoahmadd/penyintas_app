@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
 import 'package:penyintas_app/features/split/domain/entities/record_share_outcome.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
@@ -30,7 +31,9 @@ class SplitDetailBloc extends Bloc<SplitDetailEvent, SplitDetailState> {
     required RecordMyShare recordMyShare,
     required GetSplitDefaults getDefaults,
     required GetCategoriesUseCase getCategories,
-  }) : _watchSplit = watchSplit,
+    AnalyticsService? analytics,
+  }) : _analytics = analytics,
+       _watchSplit = watchSplit,
        _watchLinked = watchLinkedTransaction,
        _delete = deleteSplit,
        _record = recordMyShare,
@@ -48,6 +51,7 @@ class SplitDetailBloc extends Bloc<SplitDetailEvent, SplitDetailState> {
   final RecordMyShare _record;
   final GetSplitDefaults _getDefaults;
   final GetCategoriesUseCase _getCategories;
+  final AnalyticsService? _analytics;
   String _splitId = '';
 
   Future<void> _onStarted(
@@ -151,12 +155,22 @@ class SplitDetailBloc extends Bloc<SplitDetailEvent, SplitDetailState> {
           failure: f is SessionChangedFailure ? null : f,
           failedAction: SplitDetailAction.record,
         ),
-        (o) => state.copyWith(
-          lastRecord: o,
-          recordSeq: state.recordSeq + 1,
-          failure: null,
-        ),
+        (o) {
+          // Dipanggil hanya untuk hasil `recorded` (bukan alreadyRecorded).
+          if (o == RecordShareOutcome.recorded) _catatBagianDicatat();
+          return state.copyWith(
+            lastRecord: o,
+            recordSeq: state.recordSeq + 1,
+            failure: null,
+          );
+        },
       ),
     );
+  }
+
+  void _catatBagianDicatat() {
+    final an = _analytics;
+    if (an == null) return;
+    catatTelemetri(an.logSplitRecorded);
   }
 }

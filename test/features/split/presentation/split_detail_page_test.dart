@@ -17,6 +17,7 @@ import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
+import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/features/split/data/models/split_payload_codec.dart';
 import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_draft.dart';
@@ -50,6 +51,8 @@ class _Undo extends Mock implements UndoDeleteSplit {}
 class _Update extends Mock implements UpdateTransactionUseCase {}
 
 class _FakeSnap extends Fake implements DeletedSplitSnapshot {}
+
+class _Analytics extends Mock implements AnalyticsService {}
 
 SplitRecord _rata() {
   final m =
@@ -746,4 +749,42 @@ void main() {
     );
     expect(find.byTooltip(l10n.splitShare), findsNothing);
   });
+
+  testWidgets(
+    'T31.7 · Salin dari sheet Bagikan di detail → logSplitShared(format: "copy")',
+    (tester) async {
+      final an = _Analytics();
+      when(
+        () => an.logSplitShared(format: any(named: 'format')),
+      ).thenAnswer((_) async {});
+      sl.registerSingleton<AnalyticsService>(an);
+      await pasang(tester, muat(_rata()));
+      await tester.tap(find.byTooltip(l10n.splitShare));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.splitShareCopy));
+      await tester.pumpAndSettle();
+      verify(() => an.logSplitShared(format: 'copy')).called(1);
+    },
+  );
+
+  testWidgets(
+    'T31.10c · logSplitShared melempar Future galat → tak ada galat lolos ke zona',
+    (tester) async {
+      final an = _Analytics();
+      when(
+        () => an.logSplitShared(format: any(named: 'format')),
+      ).thenAnswer((_) => Future.error(StateError('analytics')));
+      sl.registerSingleton<AnalyticsService>(an);
+      await pasang(tester, muat(_rata()));
+      final galat = <Object>[];
+      await runZonedGuarded(() async {
+        await tester.tap(find.byTooltip(l10n.splitShare));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.splitShareCopy));
+        await tester.pumpAndSettle();
+      }, (e, _) => galat.add(e));
+      expect(galat, isEmpty);
+      verify(() => an.logSplitShared(format: 'copy')).called(1);
+    },
+  );
 }

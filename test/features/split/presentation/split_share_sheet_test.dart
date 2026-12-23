@@ -222,4 +222,13 @@ void main() {
       expect(galat, [galatShare]); // naik ke zona, bukan ditelan
     },
   );
+
+  testWidgets('T31.8 · Kirim teks sukses → onShared(text) TEPAT SEKALI', (
+    tester,
+  ) async {
+    await buka(tester, splitPerItemContoh());
+    await tester.tap(find.text(l10n.splitShareSendText));
+    await tester.pumpAndSettle();
+    expect(tercatat, [SplitShareFormat.text]);
+  });
 }
