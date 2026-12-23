@@ -102,6 +102,7 @@ void main() {
   late _Auth auth;
   late int flush;
   late TransactionRepositoryImpl repo;
+  final dicatat = <String>[];
 
   TransactionRepositoryImpl bangun(SessionGuard session) =>
       TransactionRepositoryImpl(
@@ -111,10 +112,12 @@ void main() {
         auth: auth,
         requestFlush: () async => flush++,
         session: session,
+        recordError: (e, _) => dicatat.add('$e'),
       );
 
   setUpAll(() => registerFallbackValue(_FakeModel()));
   setUp(() {
+    dicatat.clear();
     sesudahAntre = _SesudahAntre();
     db = AppDatabase(NativeDatabase.memory().interceptWith(sesudahAntre));
     local = TransactionLocalDataSourceImpl(db);
@@ -624,6 +627,45 @@ void main() {
       expect(await baris('split_s1'), sebelum);
       expect(await antrean(), isEmpty);
       expect(flush, 0);
+    },
+  );
+
+  test(
+    'M3 · §7.2: SqliteException memuat note (judul split) → yang dikirim ke Crashlytics TANPA isi',
+    () async {
+      await sisip(_tx('split_s1', sourceSplitId: 's1'));
+      await db.customStatement(
+        'CREATE TRIGGER gagal_tulis BEFORE UPDATE ON transactions '
+        "BEGIN SELECT RAISE(ABORT, 'disk'); END",
+      );
+      final tx = _tx('split_s1', note: 'Warung Bu Tini', sourceSplitId: 's1');
+      // Prasyarat: galat mentahnya memang membocorkan note.
+      await expectLater(
+        local.updateTransaction(TransactionModel.fromEntity(tx)),
+        throwsA(
+          predicate<Object>((e) => e.toString().contains('Warung Bu Tini')),
+        ),
+      );
+      expect(
+        await repo.updateTransaction(tx),
+        const Left<Failure, void>(CacheFailure()),
+      );
+      expect(dicatat, hasLength(1));
+      expect(dicatat.single, contains('SqliteException'));
+      expect(dicatat.single, isNot(contains('Warung Bu Tini')));
+    },
+  );
+
+  test(
+    'M3 · transaksi biasa: galat push memuat note → tersaring juga',
+    () async {
+      await sisip(_tx('tx-1'));
+      when(
+        () => remote.updateTransaction(any()),
+      ).thenThrow(const FormatException('note: Warung Bu Tini'));
+      await repo.updateTransaction(_tx('tx-1', note: 'Warung Bu Tini'));
+      expect(dicatat, hasLength(1));
+      expect(dicatat.single, isNot(contains('Warung Bu Tini')));
     },
   );
 

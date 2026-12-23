@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
@@ -22,12 +23,14 @@ class TransactionRepositoryImpl implements TransactionRepository {
     required FirebaseAuth auth,
     required Future<void> Function() requestFlush,
     required SessionGuard session,
+    void Function(Object error, StackTrace stack)? recordError,
   }) : _local = localDataSource,
        _remote = remoteDataSource,
        _networkInfo = networkInfo,
        _auth = auth,
        _requestFlush = requestFlush,
-       _session = session;
+       _session = session,
+       _recordError = recordError ?? _keCrashlytics;
 
   final TransactionLocalDataSource _local;
   final TransactionRemoteDataSource _remote;
@@ -36,11 +39,19 @@ class TransactionRepositoryImpl implements TransactionRepository {
   final Future<void> Function() _requestFlush;
   final SessionGuard _session;
 
-  static void _logError(Object e, StackTrace stack) {
+  /// Seam test (pola `SplitRepositoryImpl.recordError`); produksi = Crashlytics.
+  final void Function(Object, StackTrace) _recordError;
+
+  static void _keCrashlytics(Object e, StackTrace stack) {
     try {
       FirebaseCrashlytics.instance.recordError(e, stack);
     } catch (_) {}
   }
+
+  /// §7.2 — `note` transaksi (untuk `split_*` = judul split) ikut termuat di
+  /// `SqliteException.toString()`, jadi isi galat disaring dulu.
+  void _logError(Object e, StackTrace stack) =>
+      _recordError(tanpaIsi(e), stack);
 
   /// Pemanggil tulis TIDAK menunggu flush. `Future.sync` mengubah lemparan
   /// SINKRON jadi Future gagal yang ikut ditelan; tanpa itu lemparan merambat

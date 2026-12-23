@@ -72,8 +72,10 @@ void main() {
   late AppDatabase db;
   late SplitRepositoryImpl repo;
   late SplitRepositoryImpl Function(SplitLocalDatasource) repoDengan;
+  final dicatat = <String>[];
 
   setUp(() {
+    dicatat.clear();
     db = AppDatabase(NativeDatabase.memory());
     final auth = _Auth();
     final user = _User();
@@ -93,6 +95,7 @@ void main() {
       ),
       network: net,
       session: session,
+      recordError: (e, _) => dicatat.add('$e'),
     );
     repo = repoDengan(SplitLocalDatasourceImpl(db));
   });
@@ -602,6 +605,34 @@ void main() {
       },
     );
   });
+
+  test(
+    'M3 · §7.2: galat memuat isi (judul/nama) di semua jalur baca → yang direkam TANPA isi',
+    () async {
+      const isi = FormatException('payload', '{"title":"Warung Bu Tini"}');
+      expect(isi.toString(), contains('Warung Bu Tini')); // prasyarat
+      final local = _Local();
+      when(() => local.latestMode()).thenThrow(isi);
+      when(
+        () => local.recentByUpdatedAt(any()),
+      ).thenAnswer((_) => Future.error(isi));
+      when(
+        () => local.rowsNeedingReevaluation(),
+      ).thenAnswer((_) => Future.error(isi));
+      when(() => local.watchHeaders()).thenAnswer((_) => Stream.error(isi));
+      final r = repoDengan(local);
+      await r.getDefaults();
+      await r.getNameSuggestions(excludeNameKeys: const {});
+      await r.reevaluatePayloadStates();
+      await r.watchSplits().first;
+      expect(dicatat, hasLength(4));
+      for (final c in dicatat) {
+        expect(c, contains('FormatException'));
+        expect(c, isNot(contains('Warung Bu Tini')));
+      }
+    },
+  );
+
   // ── Ronde R1: I1 (header Unopenable jujur) dan m1-m3 dari review. ──
 
   Future<SplitLoad> muat(String id) async => (await repo.watchSplit(id).first)

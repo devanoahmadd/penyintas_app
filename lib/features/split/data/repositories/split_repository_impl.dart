@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:dartz/dartz.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
@@ -49,8 +49,9 @@ class SplitRepositoryImpl implements SplitRepository {
   final NetworkInfo _network;
   final SessionGuard _session;
 
-  /// Jalur restore saja. Seam test (pola `SyncService.recordError`, P16):
-  /// produksi = Crashlytics; cara mengunci §7.2/K5e "TANPA isi payload/nama".
+  /// Seam test (pola `SyncService.recordError`, P16): produksi = Crashlytics;
+  /// cara mengunci §7.2/K5e "TANPA isi payload/nama". Galat tangkapan selalu
+  /// lewat [tanpaIsi] dulu.
   final void Function(Object, StackTrace) _recordError;
 
   /// Rules §7.1: `sourceSplitId.size() <= 64`. Split ber-id lebih panjang yang
@@ -65,11 +66,11 @@ class SplitRepositoryImpl implements SplitRepository {
   }
 
   /// Galat stream → satu `Left` (bukan error yang mematikan BLoC).
-  static StreamTransformer<T, Either<Failure, T>> _keEither<T>() =>
+  StreamTransformer<T, Either<Failure, T>> _keEither<T>() =>
       StreamTransformer.fromHandlers(
         handleData: (d, sink) => sink.add(Right(d)),
         handleError: (e, s, sink) {
-          _log(e, s);
+          _recordError(tanpaIsi(e), s);
           sink.add(const Left(CacheFailure()));
         },
       );
@@ -152,7 +153,7 @@ class SplitRepositoryImpl implements SplitRepository {
       kategori ??= await _local.firstExpenseCategory();
       return Right(SplitDefaults(mode: mode, category: kategori));
     } catch (e, s) {
-      _log(e, s);
+      _recordError(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }
@@ -179,7 +180,7 @@ class SplitRepositoryImpl implements SplitRepository {
       }
       return Right(hasil);
     } catch (e, s) {
-      _log(e, s);
+      _recordError(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }
@@ -197,7 +198,7 @@ class SplitRepositoryImpl implements SplitRepository {
       }
       return Right(berubah);
     } catch (e, s) {
-      _log(e, s);
+      _recordError(tanpaIsi(e), s);
       return const Left(CacheFailure());
     }
   }
@@ -218,7 +219,7 @@ class SplitRepositoryImpl implements SplitRepository {
       token = _session.capture();
     } catch (e, s) {
       // Lemparan sinkron akan memutus literal daftar `Future.wait` koordinator.
-      _recordError(_tanpaIsi(e), s);
+      _recordError(tanpaIsi(e), s);
       return Future.value(const Left(ServerFailure()));
     }
     if (token == null) return Future.value(const Right(0));
@@ -232,14 +233,6 @@ class SplitRepositoryImpl implements SplitRepository {
     _tokenBerjalan = token;
     return _restoreBerjalan = run;
   }
-
-  /// §7.2 — `SqliteException.toString()` memuat `parameters:` pernyataan yang
-  /// gagal, yaitu judul & payload berisi nama teman, dan Crashlytics memakai
-  /// `toString()` sebagai alasan. `FirebaseException` tetap utuh (kodenya
-  /// diperlukan untuk diagnosa, mis. `permission-denied`).
-  static Object _tanpaIsi(Object e) => e is FirebaseException
-      ? e
-      : StateError('restore split gagal: ${e.runtimeType}');
 
   Future<Either<Failure, int>> _restore(SessionToken token) async {
     try {
@@ -255,7 +248,7 @@ class SplitRepositoryImpl implements SplitRepository {
     } on SessionChangedException {
       return const Left(SessionChangedFailure());
     } catch (e, s) {
-      _recordError(_tanpaIsi(e), s);
+      _recordError(tanpaIsi(e), s);
       return const Left(ServerFailure());
     }
   }
