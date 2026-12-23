@@ -40,7 +40,6 @@ class PrimaryButton extends StatelessWidget {
       label: label,
       child: SizedBox(
         width: width,
-        height: 48, // hit target minimum Android 48dp
         child: Material(
           color: _active ? AppColors.primary : AppColors.primary.withAlpha(100),
           borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -49,28 +48,38 @@ class PrimaryButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.lg),
             splashColor: AppColors.primaryDeep.withAlpha(80),
             highlightColor: AppColors.primaryDeep.withAlpha(40),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  child: isLoading
-                      ? const SizedBox(
-                          key: ValueKey('loading'),
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
+            // Tinggi minimum 48dp (hit target Android); label panjang membungkus
+            // dan tombol bertambah tinggi. heightFactor: 1 agar Center tidak
+            // memenuhi tinggi parent yang longgar.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xl,
+                  vertical: AppSpacing.sm,
+                ),
+                child: Center(
+                  heightFactor: 1,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: isLoading
+                        ? const SizedBox(
+                            key: ValueKey('loading'),
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
                             ),
+                          )
+                        : _ButtonContent(
+                            key: const ValueKey('content'),
+                            label: label,
+                            icon: icon,
                           ),
-                        )
-                      : _ButtonContent(
-                          key: const ValueKey('content'),
-                          label: label,
-                          icon: icon,
-                        ),
+                  ),
                 ),
               ),
             ),
@@ -93,7 +102,13 @@ class _ButtonContent extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[icon!, const SizedBox(width: AppSpacing.sm)],
-        Text(label, style: AppTextStyles.label.copyWith(color: Colors.white)),
+        Flexible(
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.label.copyWith(color: Colors.white),
+          ),
+        ),
       ],
     );
   }

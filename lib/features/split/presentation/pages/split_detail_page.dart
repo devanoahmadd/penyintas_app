@@ -25,6 +25,7 @@ import 'package:penyintas_app/features/transaction/domain/entities/transaction_e
 import 'package:penyintas_app/features/transaction/domain/usecases/update_transaction_usecase.dart';
 import 'package:penyintas_app/features/transaction/presentation/bloc/edit_transaction_bloc.dart';
 import 'package:penyintas_app/features/transaction/presentation/widgets/edit_transaction_sheet.dart';
+import 'package:penyintas_app/widgets/common/primary_button.dart';
 
 /// Detail satu split (§4.4): bagianmu, rincian bergaya struk, status tercatat,
 /// serta hapus/Urungkan. Bloc disediakan rute (N1).
@@ -319,27 +320,9 @@ class _Terbuka extends StatelessWidget {
               ),
             )
           else if (header.myShare > 0)
-            // Bukan PrimaryButton: Row label-nya tak fleksibel → overflow di skala
-            // teks 2,0. FilledButton membiarkan label membungkus (tinggi min 48).
-            FilledButton(
+            PrimaryButton(
+              label: l10n.splitRecordMyShare,
               onPressed: () => _catat(context),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(double.infinity, 48),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.md,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                ),
-              ),
-              child: Text(
-                l10n.splitRecordMyShare,
-                textAlign: TextAlign.center,
-                style: AppTextStyles.label.copyWith(color: Colors.white),
-              ),
             ),
         ],
       ),
