@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/features/split/data/models/split_payload_codec.dart';
 import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
 import 'package:penyintas_app/features/split/domain/entities/record_share_outcome.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_defaults.dart';
@@ -13,6 +14,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_load.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_mode.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_payload_state.dart';
+import 'package:penyintas_app/features/split/domain/entities/split_record.dart';
 import 'package:penyintas_app/features/split/domain/usecases/delete_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/get_split_defaults.dart';
 import 'package:penyintas_app/features/split/domain/usecases/record_my_share.dart';
@@ -22,6 +24,8 @@ import 'package:penyintas_app/features/split/presentation/bloc/split_detail_bloc
 import 'package:penyintas_app/features/transaction/domain/entities/category_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/get_categories_usecase.dart';
+
+import '../split_test_fixtures.dart';
 
 class _Watch extends Mock implements WatchSplit {}
 
@@ -286,4 +290,50 @@ void main() {
       expect(terpicu, 2);
     },
   );
+  SplitRecord rekaman() {
+    final m = splitRata();
+    return SplitRecord(
+      header: m.toHeader(isRecorded: false),
+      payload: (m.decodePayload() as SplitDecodeOk).payload,
+    );
+  }
+
+  test(
+    'T23.15a · Left saat masih loading → loadFailed, failure TIDAK diisi (listener SnackBar diam)',
+    () async {
+      final b = bangun();
+      muat.add(const Left(CacheFailure()));
+      final s = await b.stream.firstWhere(
+        (s) => s.status == SplitDetailStatus.loadFailed,
+      );
+      expect(s.failure, isNull);
+      await b.close();
+    },
+  );
+
+  test('T23.15b · Left SESUDAH data tampil → state tak berubah', () async {
+    final b = bangun();
+    muat.add(Right(SplitLoaded(rekaman())));
+    final dimuat = await b.stream.firstWhere(
+      (s) => s.status == SplitDetailStatus.loaded,
+    );
+    muat.add(const Left(CacheFailure()));
+    await pumpEventQueue();
+    expect(b.state, dimuat);
+    expect(b.state.status, SplitDetailStatus.loaded);
+    expect(b.state.record, isNotNull);
+    await b.close();
+  });
+
+  test('T23.15c · Left lalu SplitLoaded → loaded seperti biasa', () async {
+    final b = bangun();
+    muat.add(const Left(CacheFailure()));
+    await b.stream.firstWhere((s) => s.status == SplitDetailStatus.loadFailed);
+    muat.add(Right(SplitLoaded(rekaman())));
+    final s = await b.stream.firstWhere(
+      (s) => s.status == SplitDetailStatus.loaded,
+    );
+    expect(s.record, isNotNull);
+    await b.close();
+  });
 }

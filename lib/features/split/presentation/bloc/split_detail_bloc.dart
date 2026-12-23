@@ -87,7 +87,11 @@ class SplitDetailBloc extends Bloc<SplitDetailEvent, SplitDetailState> {
       return state;
     }
     return r.fold(
-      (f) => state.copyWith(failure: f),
+      // Galat stream: belum ada data → loadFailed (failure SENGAJA kosong agar
+      // SnackBar "belum tersimpan" tak terpicu); sudah ada data → biarkan.
+      (_) => state.status == SplitDetailStatus.loading
+          ? state.copyWith(status: SplitDetailStatus.loadFailed)
+          : state,
       (l) => switch (l) {
         SplitLoaded(:final record) => state.copyWith(
           status: SplitDetailStatus.loaded,

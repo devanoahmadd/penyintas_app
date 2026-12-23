@@ -2,6 +2,9 @@ part of 'split_detail_bloc.dart';
 
 enum SplitDetailStatus {
   loading,
+
+  /// Stream split gagal sebelum ada data sama sekali (bukan split rusak).
+  loadFailed,
   loaded,
   unopenable,
   missing,

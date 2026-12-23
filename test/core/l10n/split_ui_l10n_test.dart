@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 
-/// Tiga artefak (pola `challenge_bento_l10n_test.dart`) untuk 117 kunci UI
+/// Tiga artefak (pola `challenge_bento_l10n_test.dart`) untuk 118 kunci UI
 /// A3 + nilai persis untuk kunci yang disalin dari spec + konsistensi
 /// placeholder ID ↔ EN.
 void main() {
@@ -138,6 +138,7 @@ void main() {
     'logout_pending_leave',
     // Rev 12
     'split_list_load_failed',
+    'split_load_failed',
     'split_undo_failed',
     'split_delete_permanent',
     'split_zero_share_warning',
@@ -299,6 +300,10 @@ void main() {
     'split_list_load_failed': (
       "Riwayat belum bisa dimuat. Coba buka lagi, ya.",
       "History couldn't load. Please try opening it again.",
+    ),
+    'split_load_failed': (
+      "Split ini gagal dibuka. Coba buka lagi, ya.",
+      "This split couldn't load. Please try opening it again.",
     ),
     'split_undo_failed': (
       "Split belum bisa dipulihkan.",
