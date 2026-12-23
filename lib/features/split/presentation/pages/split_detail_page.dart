@@ -21,6 +21,7 @@ import 'package:penyintas_app/features/split/presentation/bloc/split_detail_bloc
 import 'package:penyintas_app/features/split/presentation/utils/l10n_split_share_strings.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_receipt_view.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_record_sheet.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_share_sheet.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/update_transaction_usecase.dart';
 import 'package:penyintas_app/features/transaction/presentation/bloc/edit_transaction_bloc.dart';
@@ -166,6 +167,13 @@ class _Isi extends StatelessWidget {
       appBar: AppBar(
         title: Text(judul, style: AppTextStyles.h2),
         actions: [
+          if (state.status == SplitDetailStatus.loaded && state.record != null)
+            IconButton(
+              tooltip: l10n.splitShare,
+              icon: const Icon(Icons.ios_share),
+              onPressed: () =>
+                  showSplitShareSheet(context, record: state.record!),
+            ),
           if (adaMenu)
             PopupMenuButton<String>(
               onSelected: (v) => _pilihMenu(context, v),

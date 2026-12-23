@@ -715,4 +715,35 @@ void main() {
       }
     },
   );
+
+  testWidgets('T27.5 · tombol Bagikan tampil saat loaded → membuka sheet', (
+    tester,
+  ) async {
+    await pasang(tester, muat(_rata()));
+    await tester.tap(find.byTooltip(l10n.splitShare));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.splitShareSendText), findsOneWidget);
+    expect(find.text(l10n.splitShareCopy), findsOneWidget);
+  });
+
+  testWidgets('T27.6 · S-D5: tak bisa dibuka → tombol Bagikan TIDAK ada', (
+    tester,
+  ) async {
+    await pasang(
+      tester,
+      SplitDetailState(
+        status: SplitDetailStatus.unopenable,
+        header: _kepala(SplitPayloadState.corrupt),
+      ),
+    );
+    expect(find.byTooltip(l10n.splitShare), findsNothing);
+  });
+
+  testWidgets('T27.6b · galat muat → tombol Bagikan TIDAK ada', (tester) async {
+    await pasang(
+      tester,
+      const SplitDetailState(status: SplitDetailStatus.loadFailed),
+    );
+    expect(find.byTooltip(l10n.splitShare), findsNothing);
+  });
 }
