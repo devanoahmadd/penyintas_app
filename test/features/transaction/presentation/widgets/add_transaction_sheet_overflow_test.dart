@@ -74,4 +74,52 @@ void main() {
       });
     }
   }
+
+  // Header & baris tanggal di layar sempit: SEMUA luberan (termasuk
+  // horizontal) dinilai.
+  for (final lang in ['id', 'en']) {
+    for (final skala in [1.0, 2.0]) {
+      testWidgets('sheet tambah 320 dp $lang skala $skala: tanpa overflow', (
+        tester,
+      ) async {
+        final teks = await tester.runAsync(() => muatL10n(lang));
+        layarSempit(tester, tinggi: 568);
+        tester.platformDispatcher.textScaleFactorTestValue = skala;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final galat = <String>[];
+        final asli = FlutterError.onError;
+        FlutterError.onError = (d) => galat.add(d.exceptionAsString());
+        final getCategories = _GetCategories();
+        when(
+          () => getCategories(any()),
+        ).thenAnswer((_) async => const Right(<CategoryEntity>[]));
+        final bloc = AddTransactionBloc(
+          addTransaction: _Add(),
+          getCategories: getCategories,
+        );
+        addTearDown(bloc.close);
+        await tester.pumpWidget(
+          splitTestApp(
+            l10n: teks!,
+            home: Scaffold(
+              body: BlocProvider<AddTransactionBloc>.value(
+                value: bloc,
+                child: const AddTransactionSheet(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        FlutterError.onError = asli; // sebelum expect: galat test tetap tampil
+        expect(galat, isEmpty);
+        // Tombol tutup tetap di dalam layar, tak terdorong judul.
+        final tutup = tester.getRect(
+          find.byIcon(Icons.close, skipOffstage: false),
+        );
+        expect(tutup.right, lessThanOrEqualTo(320));
+        expect(find.text(teks.txRecordTitle), findsOneWidget);
+      });
+    }
+  }
 }

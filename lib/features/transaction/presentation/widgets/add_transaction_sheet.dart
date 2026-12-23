@@ -367,15 +367,19 @@ class _SheetHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            context.l10n.txRecordTitle,
-            style: AppTextStyles.h3.copyWith(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: textColor,
+          Expanded(
+            child: Text(
+              context.l10n.txRecordTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.h3.copyWith(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: textColor,
+              ),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: AppSpacing.sm),
           GestureDetector(
             onTap: () => Navigator.of(context).pop(),
             child: Container(
@@ -828,11 +832,13 @@ class _DateField extends StatelessWidget {
                   color: mutedColor,
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Text(
-                  label,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: textColor,
-                    fontWeight: FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: textColor,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
