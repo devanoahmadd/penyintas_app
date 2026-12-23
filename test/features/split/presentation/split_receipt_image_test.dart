@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
@@ -400,6 +401,122 @@ void main() {
       );
       final nominal2 = find.text('Rp 50.000.000').first;
       expect((garisDasar(nama2) - garisDasar(nominal2)).abs(), lessThan(1));
+    },
+  );
+
+  testWidgets(
+    'T28.15 · fontFamily varian cocok dengan weight-nya (berkas font tebal sungguhan)',
+    (tester) async {
+      // Varian dihitung dari google_fonts sendiri: copyWith(fontWeight) tak mengganti fontFamily.
+      String varian(String keluarga, FontWeight w) => switch (keluarga
+          .split('_')
+          .first) {
+        'PlusJakartaSans' => GoogleFonts.plusJakartaSans(
+          fontWeight: w,
+        ).fontFamily!,
+        'InterTight' => GoogleFonts.interTight(fontWeight: w).fontFamily!,
+        'JetBrainsMono' => GoogleFonts.jetBrainsMono(fontWeight: w).fontFamily!,
+        _ => fail('keluarga tak dikenal: $keluarga'),
+      };
+
+      for (final c in [
+        _isi(
+          mode: SplitMode.itemized,
+          orang: 3,
+          panjangNama: 6,
+          items: 'es teh (1/3)',
+        ),
+        _isi(mode: SplitMode.equal, orang: 3, panjangNama: 6),
+      ]) {
+        await pasang(tester, c);
+        final teks = semuaTeks(tester);
+        for (final t in teks) {
+          final s = t.style!;
+          expect(
+            s.fontFamily,
+            varian(s.fontFamily!, s.fontWeight ?? FontWeight.w400),
+            reason: t.data,
+          );
+        }
+        // Empat tempat yang dulu memakai copyWith(fontWeight).
+        TextStyle gaya(String data) =>
+            teks.firstWhere((t) => t.data == data).style!;
+        expect(
+          gaya(l10n.appName).fontFamily,
+          GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700).fontFamily,
+        );
+        expect(
+          gaya('Rp 50.000.000').fontFamily,
+          GoogleFonts.jetBrainsMono(fontWeight: FontWeight.w600).fontFamily,
+        );
+        expect(
+          gaya(c.totalLine).fontFamily,
+          c.mode == SplitMode.equal
+              ? GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w700,
+                ).fontFamily
+              : GoogleFonts.jetBrainsMono(
+                  fontWeight: FontWeight.w700,
+                ).fontFamily,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'T28.16 · struk tak bergantung gaya sekitar: tanpa Material = dengan Scaffold',
+    (tester) async {
+      final c = _isi(
+        mode: SplitMode.itemized,
+        orang: 3,
+        panjangNama: 6,
+        items: 'es teh (1/3)',
+      );
+      Widget struk() => Align(
+        alignment: Alignment.topLeft,
+        child: SplitReceiptImage(
+          content: c,
+          strings: L10nSplitShareStrings(l10n),
+          wordmark: l10n.appName,
+        ),
+      );
+      List<(String, TextDecoration?, double?, double?, Size)> efektif() => [
+        for (final r in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byType(SplitReceiptImage),
+            matching: find.byType(RichText),
+          ),
+        ))
+          (
+            r.text.toPlainText(),
+            r.text.style?.decoration,
+            r.text.style?.letterSpacing,
+            r.text.style?.wordSpacing,
+            r.size,
+          ),
+      ];
+
+      await tester.pumpWidget(
+        Directionality(textDirection: TextDirection.ltr, child: struk()),
+      );
+      await tester.pump();
+      final polos = efektif();
+      final ukuranPolos = tester.getSize(find.byType(SplitReceiptImage));
+      await tester.pumpWidget(
+        splitTestApp(
+          l10n: l10n,
+          home: Scaffold(body: struk()),
+        ),
+      );
+      await tester.pump();
+      final bertema = efektif();
+
+      expect(polos, isNotEmpty);
+      expect(bertema, polos);
+      expect(tester.getSize(find.byType(SplitReceiptImage)), ukuranPolos);
+      for (final e in polos) {
+        expect(e.$2 ?? TextDecoration.none, TextDecoration.none, reason: e.$1);
+      }
     },
   );
 }

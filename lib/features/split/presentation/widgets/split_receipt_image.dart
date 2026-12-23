@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
@@ -56,53 +57,71 @@ class SplitReceiptImage extends StatelessWidget {
       width: kSplitReceiptWidth,
       decoration: const BoxDecoration(color: AppColors.bgLight),
       padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            content.date.toUpperCase(),
-            style: AppTextStyles.caption.copyWith(color: AppColors.mutedLight),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            content.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: AppTextStyles.h3.copyWith(color: AppColors.textLight),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _garis(),
-          const SizedBox(height: AppSpacing.md),
-          if (rata) ..._rata() else ..._orang(tier),
-          const SizedBox(height: AppSpacing.md),
-          _garis(),
-          const SizedBox(height: AppSpacing.md),
-          if (!rata) _angkaBesar(content.totalLine, AppTextStyles.numericMd),
-          if (content.feesLine case final f?) _kecil(f),
-          if (content.paidByLine case final p?) _kecil(p),
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            children: [
-              SvgPicture.asset(
-                'assets/images/logo-m7.svg',
-                width: 24,
-                height: 24,
+      // Gaya dasar sendiri: tanpa ini teks mewarisi DefaultTextStyle sekitar
+      // (tanpa Material = garis bawah kuning; dengan tema = letterSpacing lain).
+      child: DefaultTextStyle(
+        style: const TextStyle(
+          color: AppColors.textLight,
+          decoration: TextDecoration.none,
+          letterSpacing: 0,
+          wordSpacing: 0,
+          fontStyle: FontStyle.normal,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              content.date.toUpperCase(),
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.mutedLight,
               ),
-              const SizedBox(width: AppSpacing.md), // clear-space ½ tinggi logo
-              Text(
-                wordmark,
-                style: AppTextStyles.h3.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textLight,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              content.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.h3.copyWith(color: AppColors.textLight),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _garis(),
+            const SizedBox(height: AppSpacing.md),
+            if (rata) ..._rata() else ..._orang(tier),
+            const SizedBox(height: AppSpacing.md),
+            _garis(),
+            const SizedBox(height: AppSpacing.md),
+            if (!rata) _angkaBesar(content.totalLine, AppTextStyles.numericMd),
+            if (content.feesLine case final f?) _kecil(f),
+            if (content.paidByLine case final p?) _kecil(p),
+            const SizedBox(height: AppSpacing.lg),
+            Row(
+              children: [
+                SvgPicture.asset(
+                  'assets/images/logo-m7.svg',
+                  width: 24,
+                  height: 24,
                 ),
-              ),
-            ],
-          ),
-        ],
+                const SizedBox(
+                  width: AppSpacing.md,
+                ), // clear-space ½ tinggi logo
+                Text(wordmark, style: _pjsTebal(AppTextStyles.h3)),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  /// `copyWith(fontWeight:)` tak mengganti `fontFamily` varian (mis.
+  /// "PlusJakartaSans_600"), jadi glyph lama tetap dipakai. Gaya tebal dibangun
+  /// ulang lewat google_fonts agar berkas weight yang dibundel yang termuat.
+  TextStyle _pjsTebal(TextStyle dasar) => GoogleFonts.plusJakartaSans(
+    textStyle: dasar,
+    fontWeight: FontWeight.w700,
+    color: AppColors.textLight,
+  );
 
   Widget _garis() => const SplitDashedDivider(color: AppColors.mutedLight);
 
@@ -113,7 +132,8 @@ class SplitReceiptImage extends StatelessWidget {
     alignment: Alignment.centerLeft,
     child: Text(
       teks,
-      style: dasar.copyWith(
+      style: GoogleFonts.jetBrainsMono(
+        textStyle: dasar,
         fontWeight: FontWeight.w700,
         color: AppColors.textLight,
       ),
@@ -184,7 +204,8 @@ class SplitReceiptImage extends StatelessWidget {
             const SizedBox(width: AppSpacing.sm),
             Text(
               line.amount,
-              style: AppTextStyles.numericSm.copyWith(
+              style: GoogleFonts.jetBrainsMono(
+                textStyle: AppTextStyles.numericSm,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textLight,
               ),
@@ -210,10 +231,7 @@ class SplitReceiptImage extends StatelessWidget {
         content.totalLine,
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
-        style: AppTextStyles.h3.copyWith(
-          fontWeight: FontWeight.w700,
-          color: AppColors.textLight,
-        ),
+        style: _pjsTebal(AppTextStyles.h3),
       ),
       if (content.perPersonLine case final p?) ...[
         const SizedBox(height: AppSpacing.xs),
