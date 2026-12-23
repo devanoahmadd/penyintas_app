@@ -14,6 +14,7 @@ import 'package:penyintas_app/features/split/domain/usecases/record_my_share.dar
 import 'package:penyintas_app/features/split/domain/usecases/undo_delete_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/watch_splits.dart';
+import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.dart';
 
 /// DI fitur Bagi Tagihan. Fungsi PUBLIK ber-parameter `GetIt` (bukan
@@ -61,4 +62,12 @@ void registerSplit(GetIt g) {
   // singleton (bandingkan StreakBloc/ChallengeBloc yang harus di-reset
   // manual di `_redirect`). Split tidak menambah daftar itu.
   g.registerFactory(() => SplitListBloc(watchSplits: g()));
+  g.registerFactory(
+    () => SplitEditorBloc(
+      getDefaults: g(),
+      watchSplit: g(),
+      preferences: g(),
+      clock: g(),
+    ),
+  );
 }
