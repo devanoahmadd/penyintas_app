@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
@@ -12,6 +13,9 @@ import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/features/goal/domain/entities/goal_entity.dart';
 import 'package:penyintas_app/features/goal/domain/usecases/load_goals_usecase.dart';
 import 'package:penyintas_app/features/goal/presentation/bloc/goal_bloc.dart';
+import 'package:penyintas_app/features/split/domain/usecases/watch_split.dart';
+import 'package:penyintas_app/features/split/presentation/utils/l10n_split_share_strings.dart';
+import 'package:penyintas_app/features/split/presentation/utils/split_tx_link.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/update_transaction_usecase.dart';
 import 'package:penyintas_app/features/transaction/presentation/bloc/add_transaction_bloc.dart';
@@ -262,7 +266,10 @@ class _TransactionListViewState extends State<_TransactionListView> {
         child: TransactionDetailSheet(
           transaction: tx,
           activeGoals: activeGoals,
-          onDuplicate: (t) => _openDuplicateSheet(t, activeGoals),
+          // E9 — menduplikat bagian patungan hampir selalu tak sengaja.
+          onDuplicate: isSplitTxId(tx.id)
+              ? null
+              : (t) => _openDuplicateSheet(t, activeGoals),
           onEdit: (t) => _openEditSheet(t, activeGoals),
         ),
       ),
@@ -301,6 +308,15 @@ class _TransactionListViewState extends State<_TransactionListView> {
     List<GoalEntity> activeGoals,
   ) async {
     final listBloc = context.read<TransactionListBloc>();
+    var link = const SplitTxLink();
+    if (isSplitTxId(tx.id)) {
+      link = await resolveSplitTxLink(
+        tx: tx,
+        watchSplit: sl<WatchSplit>(),
+        strings: L10nSplitShareStrings(context.l10n),
+      );
+      if (!mounted) return;
+    }
 
     final saved = await showModalBottomSheet<bool>(
       context: context,
@@ -315,7 +331,11 @@ class _TransactionListViewState extends State<_TransactionListView> {
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(context).viewInsets.bottom,
           ),
-          child: EditTransactionSheet(activeGoals: activeGoals),
+          child: EditTransactionSheet(
+            activeGoals: activeGoals,
+            splitLockTitle: link.lockTitle,
+            splitOriginUnopenable: link.originUnopenable,
+          ),
         ),
       ),
     );

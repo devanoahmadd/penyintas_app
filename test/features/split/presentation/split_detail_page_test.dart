@@ -362,6 +362,19 @@ void main() {
   );
 
   testWidgets(
+    'T24.13 · baris Tercatat → sheet edit TERKUNCI berjudul split (txSplitLockedNote)',
+    (tester) async {
+      layarSempit(tester, lebar: 400, tinggi: 1000);
+      await pasang(tester, muat(_rata(), tx: _tx));
+      await tester.tap(find.text(l10n.splitRecordedRow(l10n.categoryFood)));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditTransactionSheet), findsOneWidget);
+      expect(find.text(l10n.txSplitLockedNote('Warung')), findsOneWidget);
+      expect(find.text(l10n.txDoneBtn), findsNothing); // numpad tak terbuka
+    },
+  );
+
+  testWidgets(
     'T23.5 · Catat bagianku → sheet → SplitRecordRequested(kategori pilihan)',
     (tester) async {
       await pasang(tester, muat(_rata()));

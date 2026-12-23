@@ -16,8 +16,21 @@ import 'package:penyintas_app/features/transaction/presentation/bloc/edit_transa
 // ── Main Sheet ────────────────────────────────────────────────────────────
 
 class EditTransactionSheet extends StatefulWidget {
-  const EditTransactionSheet({super.key, this.activeGoals = const []});
+  const EditTransactionSheet({
+    super.key,
+    this.activeGoals = const [],
+    this.splitLockTitle,
+    this.splitOriginUnopenable = false,
+  });
   final List<GoalEntity> activeGoals;
+
+  /// E9 — non-null = transaksi hasil bagi tagihan: nominal, tanggal, dan tipe
+  /// read-only (mengikuti split berjudul ini). Hanya kategori & catatan bebas.
+  final String? splitLockTitle;
+
+  /// E11 — split asal ada tapi tak bisa dibuka: tetap bisa diedit penuh,
+  /// dengan keterangan yang jujur.
+  final bool splitOriginUnopenable;
 
   @override
   State<EditTransactionSheet> createState() => _EditTransactionSheetState();
@@ -25,6 +38,8 @@ class EditTransactionSheet extends StatefulWidget {
 
 class _EditTransactionSheetState extends State<EditTransactionSheet> {
   final _noteController = TextEditingController();
+
+  bool get _terkunci => widget.splitLockTitle != null;
 
   @override
   void initState() {
@@ -36,7 +51,7 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
       if (s is EditTransactionInProgress && s.note.isNotEmpty) {
         _noteController.text = s.note;
       }
-      _openNumpad();
+      if (!_terkunci) _openNumpad();
     });
   }
 
@@ -115,12 +130,33 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _EditTypeToggle(isDark: isDark),
+                      _Terkunci(
+                        terkunci: _terkunci,
+                        child: _EditTypeToggle(isDark: isDark),
+                      ),
                       const SizedBox(height: AppSpacing.lg),
                       GestureDetector(
-                        onTap: _openNumpad,
-                        child: _EditNominalCard(isDark: isDark),
+                        onTap: _terkunci ? null : _openNumpad,
+                        child: _EditNominalCard(
+                          isDark: isDark,
+                          terkunci: _terkunci,
+                        ),
                       ),
+                      if (_terkunci || widget.splitOriginUnopenable) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          _terkunci
+                              ? context.l10n.txSplitLockedNote(
+                                  widget.splitLockTitle!,
+                                )
+                              : context.l10n.txSplitOriginUnopenable,
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: isDark
+                                ? AppColors.textSoftDark
+                                : AppColors.textSoftLight,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.xl),
                       _EditSectionLabel(
                         context.l10n.txSectionCategory,
@@ -144,7 +180,10 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
                         isDark: isDark,
                       ),
                       const SizedBox(height: AppSpacing.sm),
-                      _EditDateField(isDark: isDark),
+                      _Terkunci(
+                        terkunci: _terkunci,
+                        child: _EditDateField(isDark: isDark),
+                      ),
                       if (widget.activeGoals.isNotEmpty)
                         BlocBuilder<EditTransactionBloc, EditTransactionState>(
                           builder: (context, state) {
@@ -181,6 +220,19 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
       ),
     );
   }
+}
+
+/// E9 — bagian yang mengikuti split: tak menerima ketukan dan tampak redup.
+class _Terkunci extends StatelessWidget {
+  const _Terkunci({required this.terkunci, required this.child});
+  final bool terkunci;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: terkunci,
+    child: Opacity(opacity: terkunci ? 0.5 : 1, child: child),
+  );
 }
 
 // ── Numpad Sub-Sheet ──────────────────────────────────────────────────────
@@ -497,8 +549,11 @@ class _EditTypeButton extends StatelessWidget {
 // ── Nominal Card ───────────────────────────────────────────────────────────
 
 class _EditNominalCard extends StatelessWidget {
-  const _EditNominalCard({required this.isDark});
+  const _EditNominalCard({required this.isDark, this.terkunci = false});
   final bool isDark;
+
+  /// Terkunci (E9): ikon edit disembunyikan — kartu tak menjanjikan aksi mati.
+  final bool terkunci;
 
   @override
   Widget build(BuildContext context) {
@@ -530,7 +585,8 @@ class _EditNominalCard extends StatelessWidget {
                     style: AppTextStyles.caption.copyWith(color: mutedColor),
                   ),
                   const Spacer(),
-                  Icon(Icons.edit_outlined, size: 14, color: mutedColor),
+                  if (!terkunci)
+                    Icon(Icons.edit_outlined, size: 14, color: mutedColor),
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),

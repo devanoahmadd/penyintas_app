@@ -375,7 +375,16 @@ class _Terbuka extends StatelessWidget {
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: const EditTransactionSheet(activeGoals: []),
+        // E9 — split sendiri selalu bisa dibuka di halaman ini: kunci
+        // nominal/tanggal/tipe memakai judul tampilannya.
+        child: EditTransactionSheet(
+          activeGoals: const [],
+          splitLockTitle: splitDisplayTitle(
+            title: header.title,
+            dayKey: header.dayKey,
+            s: L10nSplitShareStrings(context.l10n),
+          ),
+        ),
       ),
     ),
   );

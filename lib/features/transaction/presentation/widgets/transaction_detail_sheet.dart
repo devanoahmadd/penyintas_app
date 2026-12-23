@@ -248,18 +248,22 @@ class TransactionDetailSheet extends StatelessWidget {
                     },
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm2),
-                Expanded(
-                  child: _ActionButton(
-                    icon: Icons.copy_outlined,
-                    label: context.l10n.txDetailDuplicate,
-                    isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-                      onDuplicate?.call(transaction);
-                    },
+                // P8 — `onDuplicate: null` (transaksi `split_*`) = tombol TAK
+                // digambar; dulu tetap tampil dan hanya `?.call`.
+                if (onDuplicate != null) ...[
+                  const SizedBox(width: AppSpacing.sm2),
+                  Expanded(
+                    child: _ActionButton(
+                      icon: Icons.copy_outlined,
+                      label: context.l10n.txDetailDuplicate,
+                      isDark: isDark,
+                      onTap: () {
+                        Navigator.pop(context);
+                        onDuplicate?.call(transaction);
+                      },
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

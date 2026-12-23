@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
@@ -70,7 +71,11 @@ class TransactionItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 1),
-                Row(
+                // Wrap (bukan Row): label kategori panjang atau skala teks besar
+                // menurunkan jam/chip ke baris berikut — tak ada yang terdorong
+                // keluar. Bila muat satu baris, tampilannya sama dengan Row.
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       categoryLabel.toUpperCase(),
@@ -78,6 +83,8 @@ class TransactionItem extends StatelessWidget {
                         fontSize: 10,
                         color: mutedColor,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(
@@ -96,6 +103,33 @@ class TransactionItem extends StatelessWidget {
                         color: mutedColor,
                       ),
                     ),
+                    if (isSplitTxId(transaction.id))
+                      // Bentuk = badge status Riwayat (padding & radius), tanpa titik.
+                      Padding(
+                        padding: const EdgeInsets.only(left: AppSpacing.xs),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: surfaceColor,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Text(
+                            context.l10n.txSplitChip,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            // V8 — Caption apa adanya (12, type scale); teks
+                            // textSoft (muted di surface = 3,85:1 — gagal AA).
+                            style: AppTextStyles.caption.copyWith(
+                              color: isDark
+                                  ? AppColors.textSoftDark
+                                  : AppColors.textSoftLight,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ],
@@ -106,12 +140,24 @@ class TransactionItem extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                '${isIncome ? '+' : '−'} ${formatRupiah(transaction.amount)}',
-                style: AppTextStyles.numericSm.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: amtColor,
+              // Kolom nominal non-flex: pada skala teks besar di layar sempit ia
+              // mendorong Row keluar. Dibatasi 45% lebar layar, nominal menyusut
+              // (bukan dipotong) — nominal yang muat tak berubah sama sekali.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    '${isIncome ? '+' : '−'} ${formatRupiah(transaction.amount)}',
+                    style: AppTextStyles.numericSm.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: amtColor,
+                    ),
+                  ),
                 ),
               ),
               if (!transaction.isSynced)
