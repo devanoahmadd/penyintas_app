@@ -785,5 +785,9 @@
   "split_undo_failed": "The split couldn't be restored.",
   "split_delete_permanent": "This split can't be restored once deleted.",
   "split_zero_share_warning": "Someone's share is {amount}. Please check the items again.",
-  "logout_pending_retry": "Try sending again"
+  "logout_pending_retry": "Try sending again",
+  "data_pending_title": "Your account data hasn't loaded yet",
+  "data_pending_body": "Check your connection, then try again. Your data is safe.",
+  "data_pending_retry": "Try again",
+  "data_pending_sign_out": "Log out"
 }

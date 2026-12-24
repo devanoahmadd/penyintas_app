@@ -1171,6 +1171,10 @@ class AppLocalizations {
   String splitZeroShareWarning(String amount) =>
       _isi('split_zero_share_warning', {'amount': amount});
   String get logoutPendingRetry => _t('logout_pending_retry');
+  String get dataPendingTitle => _t('data_pending_title');
+  String get dataPendingBody => _t('data_pending_body');
+  String get dataPendingRetry => _t('data_pending_retry');
+  String get dataPendingSignOut => _t('data_pending_sign_out');
 }
 
 class _AppLocalizationsDelegate

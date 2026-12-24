@@ -785,5 +785,9 @@
   "split_undo_failed": "Split belum bisa dipulihkan.",
   "split_delete_permanent": "Split ini tidak bisa diurungkan setelah dihapus.",
   "split_zero_share_warning": "Ada yang bagiannya {amount}. Cek lagi pembagian itemnya, ya.",
-  "logout_pending_retry": "Coba kirim lagi"
+  "logout_pending_retry": "Coba kirim lagi",
+  "data_pending_title": "Data akunmu belum termuat",
+  "data_pending_body": "Cek koneksimu, lalu coba lagi. Datamu aman.",
+  "data_pending_retry": "Coba lagi",
+  "data_pending_sign_out": "Keluar"
 }
