@@ -155,6 +155,21 @@ void main() {
       act: (bloc) => bloc.add(const FcmTokenRefreshed('tok-baru')),
       verify: (_) => verify(() => mockRegisterToken(tUid)).called(1),
     );
+
+    // Logout: data disapu → token perangkat dihapus → FCM menerbitkan token
+    // baru, sementara akun lama masih login sampai `signOut` selesai.
+    blocTest<NotificationBloc, NotificationState>(
+      'sesi sedang diakhiri → token baru tidak didaftarkan ke akun lama',
+      build: buildBloc,
+      setUp: () async {
+        final user = MockUser();
+        when(() => user.uid).thenReturn(tUid);
+        when(() => mockAuth.currentUser).thenReturn(user);
+        await testDb.clearAllLocalData();
+      },
+      act: (bloc) => bloc.add(const FcmTokenRefreshed('tok-baru')),
+      verify: (_) => verifyNever(() => mockRegisterToken(any())),
+    );
   });
 
   group('SetPushPreference', () {

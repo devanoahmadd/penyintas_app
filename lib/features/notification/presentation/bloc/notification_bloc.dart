@@ -139,6 +139,9 @@ class NotificationBloc extends Bloc<NotificationEvent, NotificationState> {
     FcmTokenRefreshed event,
     Emitter<NotificationState> emit,
   ) async {
+    // Logout menghapus token selagi akun lama masih login; token penggantinya
+    // tidak boleh didaftarkan ke akun itu. Login berikutnya mendaftar sendiri.
+    if (_db.sessionSealed) return;
     final uid = _auth.currentUser?.uid;
     if (uid == null) return;
     await _registerToken(uid);
