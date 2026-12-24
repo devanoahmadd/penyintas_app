@@ -21,4 +21,7 @@ abstract interface class SplitShareStrings {
 
   /// V18 — judul share/PNG untuk split tanpa judul ("Patungan" / "Split").
   String get untitledTitle;
+
+  /// #304 — nama teman yang kosong sesudah dibersihkan ("Teman 1").
+  String unnamedFriend(int number);
 }

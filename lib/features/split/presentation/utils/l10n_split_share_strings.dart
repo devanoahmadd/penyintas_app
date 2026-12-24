@@ -39,4 +39,6 @@ class L10nSplitShareStrings implements SplitShareStrings {
   String get listAnd => _l.splitListAnd;
   @override
   String get untitledTitle => _l.splitShareUntitled;
+  @override
+  String unnamedFriend(int number) => _l.splitShareFriend('$number');
 }

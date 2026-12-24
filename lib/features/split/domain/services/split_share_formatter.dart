@@ -116,7 +116,13 @@ abstract final class SplitShareFormatter {
     final d = split.payload.draft;
     final r = split.payload.result;
     String nama(SplitParticipant p) {
-      if (!p.isMe) return clean(p.name);
+      if (!p.isMe) {
+        final bersih = clean(p.name);
+        if (bersih.trim().isNotEmpty) return bersih;
+        // #304 — data lama/hasil restore; nama mentah akan merusak format WA.
+        final teman = d.participants.where((x) => !x.isMe).toList();
+        return s.unnamedFriend(teman.indexWhere((x) => x.id == p.id) + 1);
+      }
       // meName yang hanya berisi karakter format WA ("*_*") kosong sesudah
       // clean(): jatuh ke s.me, jangan sampai baris orang tanpa nama.
       final aku = clean(r.meName ?? s.me);

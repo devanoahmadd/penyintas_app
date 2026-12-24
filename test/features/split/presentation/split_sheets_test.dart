@@ -523,4 +523,90 @@ void main() {
       expect(sheet.color, AppColors.bgLight);
     },
   );
+
+  group('#304 — sheet nama menolak nama yang hilang di teks bagikan', () {
+    String? hasil;
+
+    Future<void> buka(
+      WidgetTester tester, {
+      Set<String> teman = const {},
+      List<String> saran = const [],
+    }) async {
+      hasil = 'belum';
+      await tester.pumpWidget(
+        splitTestApp(
+          l10n: l10n,
+          home: Builder(
+            builder: (c) => TextButton(
+              onPressed: () async => hasil = await showSplitNameSheet(
+                c,
+                suggestions: Future.value(saran),
+                takenKeys: teman,
+                selfKeys: const {'aku', 'me'},
+              ),
+              child: const Text('buka'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('buka'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> ketik(WidgetTester tester, String nama) async {
+      await tester.enterText(find.byType(TextField), nama);
+      await tester.pump();
+      await tester.tap(find.text(l10n.splitAddConfirm));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('N1 · hanya tanda format → ditolak dengan pesan', (
+      tester,
+    ) async {
+      for (final nama in ['*', '~ _', '>']) {
+        await buka(tester);
+        await ketik(tester, nama);
+        expect(find.text(l10n.splitNameNoText), findsOneWidget, reason: nama);
+        expect(hasil, 'belum', reason: nama);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('N2 · kembar sesudah dibersihkan, dua arah', (tester) async {
+      for (final (ada, baru) in [('raka', 'Raka*'), ('raka*', 'Raka')]) {
+        await buka(tester, teman: {ada});
+        await ketik(tester, baru);
+        expect(
+          find.text(l10n.splitNameDuplicate(baru)),
+          findsOneWidget,
+          reason: '$ada / $baru',
+        );
+        expect(hasil, 'belum');
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('N3 · "Aku*" tetap dikenali sebagai dirimu', (tester) async {
+      await buka(tester);
+      await ketik(tester, 'Aku*');
+      expect(find.text(l10n.splitNameSameAsYou('Aku*')), findsOneWidget);
+      expect(hasil, 'belum');
+    });
+
+    testWidgets('N4 · saran lama yang tak sah tak ditawarkan', (tester) async {
+      await buka(tester, teman: {'raka'}, saran: ['*', 'Raka_', 'Sinta']);
+      expect(find.widgetWithText(ActionChip, 'Sinta'), findsOneWidget);
+      expect(find.byType(ActionChip), findsOneWidget);
+    });
+
+    testWidgets('N5 · nama berisi tanda di tengah tetap diterima apa adanya', (
+      tester,
+    ) async {
+      await buka(tester);
+      await ketik(tester, 'Dwi_A');
+      expect(hasil, 'Dwi_A');
+    });
+  });
 }

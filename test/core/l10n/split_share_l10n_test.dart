@@ -54,6 +54,7 @@ void main() {
     'split_default_title': ('Patungan {date}', 'Split {date}'),
     'split_list_and': ('dan', 'and'),
     'split_share_untitled': ('Patungan', 'Split'),
+    'split_share_friend': ('Teman {number}', 'Friend {number}'),
   };
 
   test('T6.1 · nilai ID & EN = tabel §5.1', () {

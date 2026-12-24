@@ -879,4 +879,40 @@ Includes tax 11%, split by order.
 Paid upfront by Devano.''');
     },
   );
+
+  group('#304 — nama teman yang kosong sesudah dibersihkan', () {
+    const bintang = SplitParticipant(
+      id: 'p2',
+      name: '*',
+      isMe: false,
+      sharing: true,
+    );
+    const garis = SplitParticipant(
+      id: 'p3',
+      name: '~ _',
+      isMe: false,
+      sharing: true,
+    );
+    final r = _rec(
+      draft: const SplitDraft(
+        mode: SplitMode.equal,
+        participants: [_aku, bintang, garis],
+        payerId: 'p1',
+        equalTotal: 30000,
+      ),
+      shares: const {'p1': 10000, 'p2': 10000, 'p3': 10000},
+      grandTotal: 30000,
+    );
+
+    test('F1 · jatuh ke "Teman n"/"Friend n" bernomor, bukan nama mentah', () {
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('id')).split('\n').last,
+        'Teman 1, Teman 2, Devano (yang bayar)',
+      );
+      expect(
+        SplitShareFormatter.format(split: r, s: _s('en')).split('\n').last,
+        'Friend 1, Friend 2, Devano (paid)',
+      );
+    });
+  });
 }

@@ -82,6 +82,7 @@ void main() {
     'split_invalid_total_below_sharers',
     'split_name_same_as_you',
     'split_name_duplicate',
+    'split_name_no_text',
     'split_action_remove_friend',
     'split_action_stop_sharing',
     'split_you_covered',
@@ -211,6 +212,10 @@ void main() {
     'split_name_same_as_you': (
       "Nama ini sama dengan namamu. Bedakan, mis. '{name} K'.",
       "This matches your name. Tell them apart, e.g. '{name} K'.",
+    ),
+    'split_name_no_text': (
+      "Nama ini hanya berisi tanda format. Tambahkan huruf.",
+      "This name is only formatting symbols. Add some letters.",
     ),
     'split_name_duplicate': (
       "Nama ini sudah ada. Bedakan, mis. '{name} K'.",
@@ -450,6 +455,7 @@ void main() {
         'split_default_title',
         'split_list_and',
         'split_share_untitled',
+        'split_share_friend',
       };
       final liar = id.keys.where(
         (k) =>

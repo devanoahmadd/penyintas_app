@@ -1090,6 +1090,9 @@ class AppLocalizations {
       _isi('split_invalid_total_below_sharers', {'n': '$n'});
   String splitNameSameAsYou(String name) =>
       _isi('split_name_same_as_you', {'name': name});
+  String get splitNameNoText => _t('split_name_no_text');
+  String splitShareFriend(String number) =>
+      _isi('split_share_friend', {'number': number});
   String splitNameDuplicate(String name) =>
       _isi('split_name_duplicate', {'name': name});
   String splitActionRemoveFriend(String name) =>

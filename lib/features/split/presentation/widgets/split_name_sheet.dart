@@ -3,6 +3,7 @@ import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
+import 'package:penyintas_app/features/split/domain/services/split_share_formatter.dart';
 import 'package:penyintas_app/features/split/domain/services/split_text_limits.dart';
 import 'package:penyintas_app/features/split/presentation/utils/split_text_input_formatter.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_field.dart';
@@ -61,11 +62,19 @@ class _SplitNameSheetState extends State<SplitNameSheet> {
     final t = cleanText(mentah); // V7
     if (t.isEmpty) return null;
     if (!fitsParticipantName(t)) return l10n.splitTextTooLong;
-    final k = nameKey(t);
-    if (widget.selfKeys.contains(k)) return l10n.splitNameSameAsYou(t);
-    if (widget.takenKeys.contains(k)) return l10n.splitNameDuplicate(t);
+    // #304 — bandingkan bentuk yang TAMPIL di teks bagikan: "Raka*" = "Raka".
+    final k = _kunciTampil(t);
+    if (k.isEmpty) return l10n.splitNameNoText;
+    if (widget.selfKeys.map(_kunciTampil).contains(k)) {
+      return l10n.splitNameSameAsYou(t);
+    }
+    if (widget.takenKeys.map(_kunciTampil).contains(k)) {
+      return l10n.splitNameDuplicate(t);
+    }
     return null;
   }
+
+  static String _kunciTampil(String s) => nameKey(SplitShareFormatter.clean(s));
 
   void _kirim(String mentah) {
     final t = cleanText(mentah); // V7
@@ -129,9 +138,7 @@ class _SplitNameSheetState extends State<SplitNameSheet> {
                     final saran = [
                       for (final n in snap.data ?? const <String>[])
                         // V21 — nama yang sama dengan namamu juga tak ditawarkan.
-                        if (!widget.takenKeys.contains(nameKey(n)) &&
-                            !widget.selfKeys.contains(nameKey(n)))
-                          n,
+                        if (_galat(n) == null) n,
                     ];
                     if (saran.isEmpty) return const SizedBox.shrink();
                     return Padding(
