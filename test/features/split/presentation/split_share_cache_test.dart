@@ -69,4 +69,27 @@ void main() {
       contains('sweepSplitShareCache(includeSharePlusCache: false)'),
     );
   });
+
+  test(
+    'U9 · sapu mengenali nama baru DAN nama lama; berkas mirip lain tetap',
+    () async {
+      final tmp = await Directory.systemTemp.createTemp('sapu-nama');
+      addTearDown(() => tmp.delete(recursive: true));
+      const hapus = [
+        'penyintas-split-2026-12-23-065112.png',
+        'split_share_abc.png',
+      ];
+      const tetap = ['penyintas-split.pdf', 'penyintas-laporan.png'];
+      for (final n in [...hapus, ...tetap]) {
+        await File('${tmp.path}/$n').writeAsBytes([1]);
+      }
+      await sweepSplitShareCache(tempDir: () async => tmp);
+      for (final n in hapus) {
+        expect(File('${tmp.path}/$n').existsSync(), isFalse, reason: n);
+      }
+      for (final n in tetap) {
+        expect(File('${tmp.path}/$n').existsSync(), isTrue, reason: n);
+      }
+    },
+  );
 }

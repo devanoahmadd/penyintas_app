@@ -22,6 +22,7 @@ import 'package:penyintas_app/features/split/presentation/utils/split_date_range
 import 'package:penyintas_app/features/split/presentation/utils/split_text_input_formatter.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_amount_field.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_fees_block.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_field.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_item_row.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_item_sheet.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_name_sheet.dart';
@@ -256,7 +257,7 @@ class _SplitEditorPageState extends State<SplitEditorPage> {
                                         _kirim(SplitPersonRemoved(id)),
                                     onAdd: () => _tambahNama(s),
                                   ),
-                                  const SizedBox(height: AppSpacing.sm),
+                                  const SizedBox(height: AppSpacing.md),
                                   _BarisPembayar(
                                     state: s,
                                     onPick: (id) =>
@@ -354,14 +355,13 @@ class _BarisPembayar extends StatelessWidget {
     final id = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (c) => Container(
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(AppRadius.lg),
-          ),
-        ),
+      // Latar di sheet, bukan di Container: Container berwarna menutupi riak
+      // ketuk RadioListTile.
+      backgroundColor: isDark ? AppColors.bgDark : AppColors.bgLight,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
+      ),
+      builder: (c) => Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: SafeArea(
           top: false,
@@ -401,33 +401,14 @@ class _BarisPembayar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final soft = isDark ? AppColors.textSoftDark : AppColors.textSoftLight;
     final pembayar = state.participants.firstWhere(
       (p) => p.id == state.payerId,
       orElse: () => state.me,
     );
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.sm),
+    return SplitTapField(
+      value: l10n.splitPayerRow(pembayar.isMe ? l10n.splitMe : pembayar.name),
+      icon: Icons.expand_more,
       onTap: () => _buka(context),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                l10n.splitPayerRow(
-                  pembayar.isMe ? l10n.splitMe : pembayar.name,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.body.copyWith(color: soft),
-              ),
-            ),
-            Icon(Icons.expand_more, color: soft),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -490,43 +471,24 @@ class _BlokJudulTanggalState extends State<_BlokJudulTanggal> {
           maxLines: 1,
           textInputAction: TextInputAction.done,
           inputFormatters: const [SplitTextInputFormatter()], // V7
-          decoration: InputDecoration(
+          decoration: splitFieldDecoration(context).copyWith(
             labelText: l10n.splitTitleLabel,
             errorText: s.titleTooLong ? l10n.splitTextTooLong : null,
-            // warn di surface hanya 2,31:1 → teks galat pakai text*.
+            // warn di bgLight di bawah 4,5:1 → teks galat pakai text*.
             errorStyle: AppTextStyles.caption.copyWith(color: teks),
             errorMaxLines: 3,
           ),
           onChanged: widget.onTitle,
         ),
         const SizedBox(height: AppSpacing.md),
-        InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+        SplitTapField(
+          label: l10n.splitDateLabel,
+          value: DateFormat(
+            'EEEE, d MMM y',
+            locale,
+          ).format(localMidnightOf(s.dayKey)),
+          icon: Icons.calendar_today_outlined,
           onTap: _pilihTanggal,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l10n.splitDateLabel,
-                    style: AppTextStyles.body.copyWith(color: soft),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Flexible(
-                  child: Text(
-                    DateFormat(
-                      'EEEE, d MMM y',
-                      locale,
-                    ).format(localMidnightOf(s.dayKey)),
-                    textAlign: TextAlign.end,
-                    style: AppTextStyles.body.copyWith(color: teks),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
         if (pindahCatatan)
           Padding(

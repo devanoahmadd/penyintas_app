@@ -50,6 +50,7 @@ void main() {
                 categories: [_cat('food', 0), _cat('transport', 1)],
                 initialCategory: 'food',
                 dayKey: 20260924,
+                amount: 34966,
               ),
               child: const Text('buka'),
             ),
@@ -100,6 +101,7 @@ void main() {
                 ],
                 initialCategory: 'food',
                 dayKey: 20260924,
+                amount: 34966,
               ),
               child: const Text('buka'),
             ),
@@ -121,7 +123,7 @@ void main() {
 
   for (final gelap in [false, true]) {
     testWidgets(
-      'T22.13 · label chip terpilih & tak terpilih kontras >= 4,5:1 di surface (${gelap ? 'gelap' : 'terang'})',
+      'T22.13 · label chip terpilih & tak terpilih kontras >= 4,5:1 di latar sheet (${gelap ? 'gelap' : 'terang'})',
       (tester) async {
         await tester.pumpWidget(
           splitTestApp(
@@ -134,6 +136,7 @@ void main() {
                   categories: [_cat('food', 0), _cat('transport', 1)],
                   initialCategory: 'food',
                   dayKey: 20260924,
+                  amount: 34966,
                 ),
                 child: const Text('buka'),
               ),
@@ -142,17 +145,12 @@ void main() {
         );
         await tester.tap(find.text('buka'));
         await tester.pumpAndSettle();
-        final surface = gelap ? AppColors.surfaceDark : AppColors.surfaceLight;
+        final surface = gelap ? AppColors.bgDark : AppColors.bgLight;
         for (final label in [l10n.categoryFood, l10n.categoryTransport]) {
           final chip = find.widgetWithText(ChoiceChip, label);
-          // Latar chip dirender Material di dalam chip; komposit di atas surface.
-          final latar = tester
-              .widget<Material>(
-                find
-                    .descendant(of: chip, matching: find.byType(Material))
-                    .first,
-              )
-              .color;
+          // Latar chip dilukis Ink di dalam Material → baca dari properti.
+          final w = tester.widget<ChoiceChip>(chip);
+          final latar = w.selected ? w.selectedColor : w.backgroundColor;
           final dasar = Color.alphaBlend(latar ?? Colors.transparent, surface);
           final para = tester.renderObject<RenderParagraph>(
             find.descendant(of: chip, matching: find.text(label)),
@@ -164,6 +162,70 @@ void main() {
             reason: '$label (${gelap ? 'gelap' : 'terang'})',
           );
         }
+      },
+    );
+  }
+
+  for (final gelap in [false, true]) {
+    testWidgets(
+      'U6 · sheet Catat (${gelap ? 'gelap' : 'terang'}): latar bg*, nominal tampil, chip terpilih hijau berteks putih, garis chip lain ≥ 3:1',
+      (tester) async {
+        await tester.pumpWidget(
+          splitTestApp(
+            l10n: l10n,
+            dark: gelap,
+            home: Builder(
+              builder: (c) => TextButton(
+                onPressed: () => showSplitRecordSheet(
+                  c,
+                  categories: [_cat('food', 0), _cat('transport', 1)],
+                  initialCategory: 'food',
+                  dayKey: 20260924,
+                  amount: 34966,
+                ),
+                child: const Text('buka'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('buka'));
+        await tester.pumpAndSettle();
+        final bg = gelap ? AppColors.bgDark : AppColors.bgLight;
+        expect(find.text('Rp 34.966'), findsOneWidget);
+        final sheet = tester
+            .widgetList<Container>(
+              find.descendant(
+                of: find.byType(SplitRecordSheet),
+                matching: find.byType(Container),
+              ),
+            )
+            .map((c) => c.decoration)
+            .whereType<BoxDecoration>()
+            .first;
+        expect(sheet.color, bg);
+        Material chip(String label) => tester.widget<Material>(
+          find
+              .descendant(
+                of: find.widgetWithText(ChoiceChip, label),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        // Latar chip dilukis Ink di dalam Material; baca dari properti chip.
+        final pilih = tester.widget<ChoiceChip>(
+          find.widgetWithText(ChoiceChip, l10n.categoryFood),
+        );
+        expect(pilih.selectedColor, AppColors.primary);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text(l10n.categoryFood))
+              .text
+              .style!
+              .color,
+          Colors.white,
+        );
+        final lain = chip(l10n.categoryTransport).shape! as OutlinedBorder;
+        expect(rasioKontras(lain.side.color, bg), greaterThanOrEqualTo(3));
       },
     );
   }

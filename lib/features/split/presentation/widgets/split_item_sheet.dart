@@ -8,6 +8,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_item.dart';
 import 'package:penyintas_app/features/split/domain/services/split_text_limits.dart';
 import 'package:penyintas_app/features/split/domain/split_constants.dart';
 import 'package:penyintas_app/features/split/presentation/utils/split_text_input_formatter.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_field.dart';
 import 'package:penyintas_app/widgets/common/amount_keypad.dart';
 import 'package:penyintas_app/widgets/common/primary_button.dart';
 
@@ -86,6 +87,7 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
     final l10n = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? AppColors.textDark : AppColors.textLight;
+    final textSoft = isDark ? AppColors.textSoftDark : AppColors.textSoftLight;
     final initial = widget.initial;
     final t = cleanText(_ctrl.text);
     final namaGalat = t.isNotEmpty && !fitsItemName(t)
@@ -97,7 +99,7 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
       ),
       child: Container(
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+          color: isDark ? AppColors.bgDark : AppColors.bgLight,
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(AppRadius.lg),
           ),
@@ -123,10 +125,14 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
                   maxLines: 1,
                   textInputAction: TextInputAction.next,
                   inputFormatters: const [SplitTextInputFormatter()], // V7
-                  decoration: InputDecoration(
-                    hintText: l10n.splitItemNameHint,
+                  decoration: splitFieldDecoration(context).copyWith(
+                    labelText: l10n.splitItemNameHint,
+                    // Contoh memuat jumlah: tak ada isian kuantitas, harga =
+                    // total baris. Label selalu di atas supaya contoh terlihat.
+                    hintText: l10n.splitItemNameExample,
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
                     errorText: namaGalat,
-                    // warn di surface hanya 2,31:1 → teks galat pakai text*.
+                    // warn di bgLight di bawah 4,5:1 → teks galat pakai text*.
                     errorStyle: AppTextStyles.caption.copyWith(
                       color: textColor,
                     ),
@@ -135,6 +141,11 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: AppSpacing.md),
+                Text(
+                  l10n.splitItemAmountLabel,
+                  style: AppTextStyles.caption.copyWith(color: textSoft),
+                ),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   formatRupiah(_nominal),
                   style: AppTextStyles.numericMd.copyWith(color: textColor),
@@ -179,7 +190,7 @@ class _SplitItemSheetState extends State<SplitItemSheet> {
                   onPressed: _kirim,
                 ),
                 if (initial != null)
-                  // Koreksi desain: teks `text*` (warn di surface hanya 2,31:1),
+                  // Koreksi desain: teks `text*` (warn di bgLight di bawah 4,5:1),
                   // isyarat bahaya dibawa ikon `warn`.
                   Align(
                     alignment: Alignment.center,

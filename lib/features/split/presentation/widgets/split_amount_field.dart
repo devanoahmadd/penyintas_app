@@ -4,11 +4,12 @@ import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/core/utils/currency_formatter.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_field.dart';
 import 'package:penyintas_app/widgets/common/amount_keypad.dart';
 import 'package:penyintas_app/widgets/common/primary_button.dart';
 
-/// Baris nominal bertap (label + nilai) yang membuka sheet keypad.
-/// `null` = "belum diisi" (ditampilkan "—"); 0 dari keypad dikirim sebagai null.
+/// Isian nominal (kotak berlabel) yang membuka sheet keypad.
+/// `null` = belum diisi (hanya label); 0 dari keypad dikirim sebagai null.
 class SplitAmountField extends StatelessWidget {
   const SplitAmountField({
     super.key,
@@ -32,33 +33,13 @@ class SplitAmountField extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final teks = isDark ? AppColors.textDark : AppColors.textLight;
-    final soft = isDark ? AppColors.textSoftDark : AppColors.textSoftLight;
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      onTap: () => _buka(context),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: AppTextStyles.body.copyWith(color: soft),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Text(
-              value == null ? '—' : formatRupiah(value!),
-              style: AppTextStyles.numericSm.copyWith(color: teks),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SplitTapField(
+    label: label,
+    value: value == null ? null : formatRupiah(value!),
+    valueStyle: AppTextStyles.numericSm,
+    icon: Icons.dialpad_rounded,
+    onTap: () => _buka(context),
+  );
 }
 
 /// Isi sheet: tampilan nominal + [AmountKeypad] + tombol simpan.
@@ -82,8 +63,8 @@ class _AmountSheetState extends State<_AmountSheet> {
     final teks = isDark ? AppColors.textDark : AppColors.textLight;
     return Container(
       decoration: BoxDecoration(
-        // Panel keypad memakai surfaceAlt (aturan proyek).
-        color: isDark ? AppColors.surfaceAltDark : AppColors.surfaceAltLight,
+        // Sewarna latar layar (keputusan pemilik), bukan surfaceAlt.
+        color: isDark ? AppColors.bgDark : AppColors.bgLight,
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(AppRadius.lg),
         ),

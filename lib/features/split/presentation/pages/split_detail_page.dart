@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
@@ -11,6 +12,7 @@ import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/utils/category_metadata.dart';
 import 'package:penyintas_app/core/utils/currency_formatter.dart';
+import 'package:penyintas_app/core/utils/date_helper.dart';
 import 'package:penyintas_app/features/split/domain/entities/deleted_split_snapshot.dart';
 import 'package:penyintas_app/features/split/domain/entities/record_share_outcome.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_header.dart';
@@ -286,6 +288,14 @@ class _Terbuka extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(
+            DateFormat(
+              'EEEE, d MMM y',
+              l10n.locale.languageCode,
+            ).format(localMidnightOf(header.dayKey)),
+            style: AppTextStyles.bodySmall.copyWith(color: textSoft),
+          ),
+          const SizedBox(height: AppSpacing.md),
           // Hero langsung di atas latar (catatan desain).
           if (tanpaBagian)
             Text(
@@ -350,6 +360,7 @@ class _Terbuka extends StatelessWidget {
       categories: state.expenseCategories,
       initialCategory: state.defaultCategory,
       dayKey: header.dayKey,
+      amount: header.myShare,
     );
     if (slug != null) bloc.add(SplitRecordRequested(slug));
   }

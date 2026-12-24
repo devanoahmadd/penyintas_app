@@ -5,6 +5,7 @@ import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/core/utils/category_metadata.dart';
+import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/category_entity.dart';
 import 'package:penyintas_app/widgets/common/primary_button.dart';
@@ -16,6 +17,7 @@ Future<String?> showSplitRecordSheet(
   required List<CategoryEntity> categories,
   required String? initialCategory,
   required int dayKey,
+  required int amount,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
@@ -24,6 +26,7 @@ Future<String?> showSplitRecordSheet(
     categories: categories,
     initialCategory: initialCategory,
     dayKey: dayKey,
+    amount: amount,
   ),
 );
 
@@ -34,6 +37,7 @@ class SplitRecordSheet extends StatefulWidget {
     required this.categories,
     required this.initialCategory,
     required this.dayKey,
+    required this.amount,
   });
 
   /// Hanya kategori expense (E25 — daftar kosong → tombol nonaktif).
@@ -42,6 +46,9 @@ class SplitRecordSheet extends StatefulWidget {
 
   /// Tanggal split `yyyymmdd` — hanya ditampilkan.
   final int dayKey;
+
+  /// Bagianku — nominal yang akan dicatat (hanya ditampilkan).
+  final int amount;
 
   @override
   State<SplitRecordSheet> createState() => _SplitRecordSheetState();
@@ -64,6 +71,8 @@ class _SplitRecordSheetState extends State<SplitRecordSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? AppColors.textDark : AppColors.textLight;
     final textSoft = isDark ? AppColors.textSoftDark : AppColors.textSoftLight;
+    final latar = isDark ? AppColors.bgDark : AppColors.bgLight;
+    final garis = isDark ? AppColors.mutedDark : AppColors.mutedLight;
     final tanggal = DateFormat(
       'EEEE, d MMM y',
       l10n.locale.languageCode,
@@ -74,7 +83,7 @@ class _SplitRecordSheetState extends State<SplitRecordSheet> {
       ),
       child: Container(
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+          color: latar,
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(AppRadius.lg),
           ),
@@ -89,6 +98,11 @@ class _SplitRecordSheetState extends State<SplitRecordSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(l10n.splitRecordMyShare, style: AppTextStyles.h3),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  formatRupiah(widget.amount),
+                  style: AppTextStyles.numericMd.copyWith(color: textColor),
+                ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   l10n.splitRecordCategory,
@@ -105,11 +119,21 @@ class _SplitRecordSheetState extends State<SplitRecordSheet> {
                         child: ChoiceChip(
                           label: Text(CategoryMetadata.resolveLabel(c, l10n)),
                           selected: _terpilih == c.slug,
-                          // Tak terpilih: muted* di surface hanya 3,85/3,99 → text*.
-                          // Terpilih tetap warna bawaan tema (13,29/12,18).
-                          labelStyle: _terpilih == c.slug
-                              ? null
-                              : TextStyle(color: textColor),
+                          // Gaya pil filter Transaksi: terpilih hijau + teks
+                          // putih; lainnya sewarna latar bergaris muted*.
+                          selectedColor: AppColors.primary,
+                          backgroundColor: latar,
+                          checkmarkColor: Colors.white,
+                          side: BorderSide(
+                            color: _terpilih == c.slug
+                                ? AppColors.primary
+                                : garis,
+                          ),
+                          labelStyle: TextStyle(
+                            color: _terpilih == c.slug
+                                ? Colors.white
+                                : textColor,
+                          ),
                           materialTapTargetSize: MaterialTapTargetSize.padded,
                           onSelected: (_) => setState(() => _terpilih = c.slug),
                         ),

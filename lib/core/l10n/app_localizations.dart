@@ -1112,6 +1112,8 @@ class AppLocalizations {
   String get splitItemSheetTitle => _t('split_item_sheet_title');
   String get splitItemSheetTitleEdit => _t('split_item_sheet_title_edit');
   String get splitItemNameHint => _t('split_item_name_hint');
+  String get splitItemNameExample => _t('split_item_name_example');
+  String get splitItemAmountLabel => _t('split_item_amount_label');
   String get splitItemDelete => _t('split_item_delete');
   String splitItemAmountInvalid(String min, String max) =>
       _isi('split_item_amount_invalid', {'min': min, 'max': max});

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/widgets/common/amount_keypad.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
@@ -1088,5 +1089,131 @@ void main() {
     );
     await tester.pump();
     expect(kirim, isEmpty);
+  });
+
+  // ── Uji emulator 2026-12-24 (U1, U4) ──
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'U1 · semua isian = kotak sewarna latar + garis tepi ≥ 3:1 (${dark ? 'gelap' : 'terang'})',
+      (tester) async {
+        layarSempit(tester, lebar: 400, tinggi: 2400);
+        final latar = dark ? AppColors.bgDark : AppColors.bgLight;
+        void periksa(List<String> label) {
+          final kotak = tester
+              .widgetList<InputDecorator>(find.byType(InputDecorator))
+              .toList();
+          expect(kotak, hasLength(label.length));
+          for (final k in kotak) {
+            // Warna AKHIR kotak: tanpa isi = latar layar tembus.
+            final isi = k.decoration.filled!
+                ? k.decoration.fillColor!
+                : Colors.transparent;
+            expect(Color.alphaBlend(isi, latar), latar);
+            final tepi = k.decoration.enabledBorder! as OutlineInputBorder;
+            expect(
+              rasioKontras(tepi.borderSide.color, latar),
+              greaterThanOrEqualTo(3),
+            );
+          }
+          for (final l in label) {
+            expect(
+              find.descendant(
+                of: find.byType(InputDecorator),
+                matching: find.text(l),
+              ),
+              findsOneWidget,
+              reason: l,
+            );
+          }
+        }
+
+        when(() => bloc.state).thenReturn(st(equalTotal: null));
+        await buka(tester, dark: dark);
+        periksa([
+          l10n.splitPayerRow(l10n.splitMe),
+          l10n.splitTotalOnReceipt,
+          l10n.splitTitleLabel,
+          l10n.splitDateLabel,
+        ]);
+
+        await tester.pumpWidget(const SizedBox());
+        when(
+          () => bloc.state,
+        ).thenReturn(st(mode: SplitMode.itemized, equalTotal: null));
+        await buka(tester, dark: dark);
+        periksa([
+          l10n.splitPayerRow(l10n.splitMe),
+          l10n.splitTaxLabel,
+          l10n.splitServiceLabel,
+          l10n.splitDiscountLabel,
+          l10n.splitTotalOnReceipt,
+          l10n.splitTitleLabel,
+          l10n.splitDateLabel,
+        ]);
+      },
+    );
+  }
+
+  testWidgets(
+    'U1 · Total kosong: tombol ber-ikon keypad, tinggi ≥ 48, ketuk → keypad',
+    (tester) async {
+      when(() => bloc.state).thenReturn(st(equalTotal: null));
+      await buka(tester);
+      final kotak = find.ancestor(
+        of: find.text(l10n.splitTotalOnReceipt),
+        matching: find.byType(InputDecorator),
+      );
+      expect(
+        find.descendant(
+          of: kotak,
+          matching: find.byIcon(Icons.dialpad_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(kotak).height, greaterThanOrEqualTo(48));
+      expect(
+        tester.getSemantics(find.text(l10n.splitTotalOnReceipt)),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+      await tester.tap(kotak);
+      await tester.pumpAndSettle();
+      expect(find.byType(AmountKeypad), findsOneWidget);
+      // U6 — sheet keypad sewarna latar layar.
+      final sheet = tester
+          .widgetList<Container>(
+            find.ancestor(
+              of: find.byType(AmountKeypad),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .first;
+      expect(sheet.color, AppColors.bgLight);
+    },
+  );
+
+  testWidgets('U4 · Tanggal: nilai di dalam kotak, sejajar isian lain', (
+    tester,
+  ) async {
+    layarSempit(tester, lebar: 400, tinggi: 1600);
+    when(() => bloc.state).thenReturn(st(title: 'Warung'));
+    await buka(tester);
+    expect(
+      tester.getTopLeft(find.text('Kamis, 24 Sep 2026')).dx,
+      moreOrLessEquals(tester.getTopLeft(find.text('Warung')).dx, epsilon: 0.5),
+    );
+  });
+
+  testWidgets('U6 · sheet pilih pembayar sewarna latar', (tester) async {
+    when(() => bloc.state).thenReturn(st());
+    await buka(tester);
+    await tester.tap(find.text(l10n.splitPayerRow(l10n.splitMe)));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
+      AppColors.bgLight,
+    );
   });
 }

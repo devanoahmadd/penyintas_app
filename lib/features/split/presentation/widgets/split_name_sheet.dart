@@ -5,6 +5,7 @@ import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/features/split/domain/services/split_text_limits.dart';
 import 'package:penyintas_app/features/split/presentation/utils/split_text_input_formatter.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_field.dart';
 import 'package:penyintas_app/widgets/common/primary_button.dart';
 
 /// Membuka sheet nama; hasilnya nama ter-trim atau null bila dibatalkan.
@@ -88,7 +89,7 @@ class _SplitNameSheetState extends State<SplitNameSheet> {
       ),
       child: Container(
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+          color: isDark ? AppColors.bgDark : AppColors.bgLight,
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(AppRadius.lg),
           ),
@@ -110,10 +111,10 @@ class _SplitNameSheetState extends State<SplitNameSheet> {
                   maxLines: 1,
                   textInputAction: TextInputAction.done,
                   inputFormatters: const [SplitTextInputFormatter()], // V7
-                  decoration: InputDecoration(
+                  decoration: splitFieldDecoration(context).copyWith(
                     hintText: l10n.splitNameHint,
                     errorText: galat,
-                    // warn di surface hanya 2,31:1 → teks galat pakai text*.
+                    // warn di bgLight di bawah 4,5:1 → teks galat pakai text*.
                     errorStyle: AppTextStyles.caption.copyWith(
                       color: textColor,
                     ),
@@ -155,6 +156,11 @@ class _SplitNameSheetState extends State<SplitNameSheet> {
                                     minHeight: 48,
                                   ),
                                   child: ActionChip(
+                                    side: BorderSide(
+                                      color: isDark
+                                          ? AppColors.mutedDark
+                                          : AppColors.mutedLight,
+                                    ),
                                     label: Text(n),
                                     materialTapTargetSize:
                                         MaterialTapTargetSize.padded,

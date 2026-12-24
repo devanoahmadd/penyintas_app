@@ -8,6 +8,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_invalid_reaso
 import 'package:penyintas_app/features/split/domain/services/split_share_formatter.dart';
 import 'package:penyintas_app/features/split/presentation/bloc/split_editor_bloc.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_amount_field.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_field.dart';
 
 final _persen = RegExp(r'^(\d{1,3})(?:[.,](\d{1,2}))?$');
 
@@ -103,11 +104,11 @@ class _SplitFeesBlockState extends State<SplitFeesBlock>
       controller: ctrl,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-      decoration: InputDecoration(
+      decoration: splitFieldDecoration(context).copyWith(
         labelText: label,
         suffixText: '%',
         errorText: galat,
-        // warn di surface 2,31:1 → teks galat pakai text*.
+        // warn di bgLight di bawah 4,5:1 → teks galat pakai text*.
         errorStyle: AppTextStyles.caption.copyWith(color: warnaTeks),
         errorMaxLines: 3,
       ),
@@ -164,7 +165,7 @@ class _SplitFeesBlockState extends State<SplitFeesBlock>
                 ),
                 warnaTeks: teks,
               ),
-              const SizedBox(height: AppSpacing.sm),
+              const SizedBox(height: AppSpacing.md),
               SplitAmountField(
                 label: l10n.splitDiscountLabel,
                 value: s.discount == 0 ? null : s.discount,
@@ -173,6 +174,7 @@ class _SplitFeesBlockState extends State<SplitFeesBlock>
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.md),
         SplitAmountField(
           label: l10n.splitTotalOnReceipt,
           value: s.totalOverride ?? s.result.helperTotal,

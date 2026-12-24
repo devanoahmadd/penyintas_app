@@ -8,7 +8,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:uuid/uuid.dart';
 
 const _logo = 'assets/images/logo-m7.svg';
 
@@ -75,7 +74,6 @@ Future<Uint8List> captureSplitReceipt(
 /// V24 — iPad melempar bila `sharePositionOrigin` kosong.
 Future<ShareResult> _shareDefault(XFile f, Rect? origin) => SharePlus.instance
     .share(ShareParams(files: [f], sharePositionOrigin: origin));
-String _uuidV4() => const Uuid().v4();
 
 /// Seam test — default = produksi.
 class SplitImageDeps {
@@ -84,12 +82,12 @@ class SplitImageDeps {
     this.capture = captureSplitReceipt,
     this.tempDir = getTemporaryDirectory,
     this.share = _shareDefault,
-    this.newId = _uuidV4,
+    this.now = DateTime.now,
   });
 
   final Future<void> Function() prepare;
   final Future<Uint8List> Function(GlobalKey key) capture;
   final Future<Directory> Function() tempDir;
   final Future<ShareResult> Function(XFile file, Rect? origin) share;
-  final String Function() newId;
+  final DateTime Function() now;
 }

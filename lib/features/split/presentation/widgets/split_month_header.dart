@@ -14,6 +14,9 @@ const double _tinggiMinHeader = 76;
 /// Pemisah antarsegmen ringkasan (sama dengan bentuk literal di berkas split lain).
 const String _pemisahSegmen = ' · ';
 
+/// Spasi tak-putus: "Rp" dan angkanya tak boleh terpisah baris.
+String _rupiahUtuh(int n) => formatRupiah(n).replaceAll(' ', '\u00A0');
+
 double _tinggiTeks(TextScaler skala, TextStyle gaya) =>
     skala.scale(gaya.fontSize ?? 12) * (gaya.height ?? 1.3);
 
@@ -53,11 +56,10 @@ class SplitMonthHeader extends StatelessWidget {
       if (summary case final s?) ...[
         l10n.splitMonthCount(s.count),
         if (s.myShareSum > 0)
-          l10n.splitMonthYourShare(formatRupiah(s.myShareSum)),
-        if (s.coveredSum > 0)
-          l10n.splitMonthCovered(formatRupiah(s.coveredSum)),
+          l10n.splitMonthYourShare(_rupiahUtuh(s.myShareSum)),
+        if (s.coveredSum > 0) l10n.splitMonthCovered(_rupiahUtuh(s.coveredSum)),
         if (s.unrecordedSum > 0)
-          l10n.splitMonthUnrecorded(formatRupiah(s.unrecordedSum)),
+          l10n.splitMonthUnrecorded(_rupiahUtuh(s.unrecordedSum)),
       ],
     ];
     return Container(

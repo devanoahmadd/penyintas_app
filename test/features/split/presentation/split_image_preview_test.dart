@@ -33,7 +33,7 @@ import '../split_test_fixtures.dart';
 import 'split_test_app.dart';
 
 const _sukses = ShareResult('uji', ShareResultStatus.success);
-const _uuid = '0b8c5d0e-1111-4aaa-8bbb-123456789abc';
+final _jamKirim = DateTime(2026, 12, 24, 6, 5, 12);
 final _png = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]);
 
 /// Per item: N orang, satu item per orang, 10.000 masing-masing; Aku (Devano) bayar.
@@ -131,7 +131,7 @@ Future<Rekam> bukaPratinjau(
       return (capture ?? captureSplitReceipt)(k);
     },
     tempDir: () async => rekam.tmp,
-    newId: () => _uuid,
+    now: () => _jamKirim,
     share:
         share ??
         (f, _) async {
@@ -382,7 +382,7 @@ void main() {
   });
 
   ujiW(
-    'T29.7 · berkas split_share_{uuid}.png di temp, tanpa judul; ada saat share, terhapus sesudahnya',
+    'T29.7 · berkas penyintas-split-{tanggal split}-{jam kirim}.png di temp, tanpa judul; ada saat share, terhapus sesudahnya',
     (tester) async {
       final rekam = await bukaPratinjau(
         tester,
@@ -393,7 +393,7 @@ void main() {
       await tester.tap(find.text(l10n.splitPreviewSend));
       await tuntaskan(tester);
       final path = rekam.dibagikan.single;
-      expect(path, '${rekam.tmp.path}/split_share_$_uuid.png');
+      expect(path, '${rekam.tmp.path}/penyintas-split-2026-09-24-060512.png');
       expect(path, isNot(contains('Raka')));
       expect(rekam.adaSaatShare.single, isTrue);
       expect(File(path).existsSync(), isFalse);
@@ -522,7 +522,7 @@ void main() {
                     capture: (_) async => _png,
                     tempDir: () async => tmp,
                     share: (_, _) async => _sukses,
-                    newId: () => _uuid,
+                    now: () => _jamKirim,
                   ),
                 ),
                 child: const Text('bagikan'),
@@ -581,7 +581,7 @@ void main() {
                     capture: (_) async => _png,
                     tempDir: () async => tmp,
                     share: (_, _) async => _sukses,
-                    newId: () => _uuid,
+                    now: () => _jamKirim,
                   ),
                 ),
                 child: const Text('bagikan'),
@@ -694,7 +694,7 @@ void main() {
         capture: (_) async => _png,
         tempDir: () async => tmp,
         share: (_, _) => tahan.future,
-        newId: () => _uuid,
+        now: () => _jamKirim,
       );
       await tester.pumpWidget(
         splitTestApp(
@@ -751,7 +751,7 @@ void main() {
         layarSempit(tester, lebar: 320, tinggi: 568);
         tester.platformDispatcher.textScaleFactorTestValue = 2;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final bg = gelap ? AppColors.surfaceDark : AppColors.surfaceLight;
+        final bg = gelap ? AppColors.bgDark : AppColors.bgLight;
         final rekam = await bukaPratinjau(
           tester,
           l10n,
@@ -793,7 +793,7 @@ void main() {
         layarSempit(tester, lebar: 320, tinggi: 568);
         tester.platformDispatcher.textScaleFactorTestValue = 2;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final bg = gelap ? AppColors.surfaceDark : AppColors.surfaceLight;
+        final bg = gelap ? AppColors.bgDark : AppColors.bgLight;
         await bukaPratinjau(
           tester,
           l10n,
@@ -811,4 +811,35 @@ void main() {
       },
     );
   }
+
+  ujiW('U6 · pratinjau: latar bgLight, gambar bergaris tepi DI LUAR boundary', (
+    tester,
+  ) async {
+    await bukaPratinjau(tester, l10n, _perItem(3));
+    expect(
+      tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
+      AppColors.bgLight,
+    );
+    final bingkai = find.byKey(const ValueKey('split-preview-frame'));
+    final hias =
+        tester.widget<DecoratedBox>(bingkai).decoration as BoxDecoration;
+    expect(hias.border, isNotNull);
+    expect(
+      find.descendant(of: bingkai, matching: find.byType(SplitReceiptImage)),
+      findsOneWidget,
+    );
+    // Garis tak ikut terkirim: bingkai bukan keturunan struk/boundary capture.
+    expect(
+      find.descendant(
+        of: find
+            .ancestor(
+              of: find.byType(SplitReceiptImage),
+              matching: find.byType(RepaintBoundary),
+            )
+            .first,
+        matching: bingkai,
+      ),
+      findsNothing,
+    );
+  });
 }

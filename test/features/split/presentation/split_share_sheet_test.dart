@@ -202,7 +202,7 @@ void main() {
 
   for (final dark in [false, true]) {
     testWidgets(
-      'T27.9 · 320x568, skala teks 2,0, ${dark ? "gelap" : "terang"} → bisa digulir, tanpa overflow, judul text* ≥ 4,5:1 di surface*',
+      'T27.9 · 320x568, skala teks 2,0, ${dark ? "gelap" : "terang"} → bisa digulir, tanpa overflow, judul text* ≥ 4,5:1 di bg*',
       (tester) async {
         layarSempit(tester, lebar: 320, tinggi: 568);
         tester.platformDispatcher.textScaleFactorTestValue = 2.0;
@@ -217,7 +217,7 @@ void main() {
           findsOneWidget,
         );
         final teks = dark ? AppColors.textDark : AppColors.textLight;
-        final surface = dark ? AppColors.surfaceDark : AppColors.surfaceLight;
+        final surface = dark ? AppColors.bgDark : AppColors.bgLight;
         for (final judul in [l10n.splitShareSendText, l10n.splitShareCopy]) {
           final warna = tester.widget<Text>(find.text(judul)).style?.color;
           expect(warna, teks, reason: judul);
@@ -321,7 +321,7 @@ void main() {
       expect(
         rasioKontras(
           tester.widget<Text>(pesan).style!.color!,
-          AppColors.surfaceLight,
+          AppColors.bgLight,
         ),
         greaterThanOrEqualTo(4.5),
       );
@@ -357,4 +357,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(tercatat, [SplitShareFormat.text]);
   });
+
+  for (final dark in [false, true]) {
+    testWidgets('U6 · sheet Bagikan sewarna latar (dark=$dark)', (
+      tester,
+    ) async {
+      await buka(tester, splitPerItemContoh(), dark: dark);
+      expect(
+        tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
+        dark ? AppColors.bgDark : AppColors.bgLight,
+      );
+    });
+  }
 }

@@ -11,6 +11,8 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_record_sheet.dart';
+import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
@@ -787,4 +789,42 @@ void main() {
       verify(() => an.logSplitShared(format: 'copy')).called(1);
     },
   );
+
+  testWidgets('U2 · nominal tiap orang rata kanan di tepi isi struk', (
+    tester,
+  ) async {
+    await pasang(tester, muat(_itemized()));
+    final struk = tester.getRect(find.byType(SplitReceiptView));
+    for (final nominal in ['Rp 1.001.000', 'Rp 1.002.000', 'Rp 1.003.000']) {
+      final f = find.descendant(
+        of: find.byType(SplitReceiptView),
+        matching: find.text(nominal),
+      );
+      expect(
+        tester.getTopRight(f).dx,
+        moreOrLessEquals(struk.right - AppSpacing.lg, epsilon: 0.5),
+        reason: nominal,
+      );
+    }
+  });
+
+  testWidgets('U8 · detail menampilkan tanggal split', (tester) async {
+    await pasang(tester, muat(_rata()));
+    expect(find.text('Kamis, 24 Sep 2026'), findsOneWidget);
+  });
+
+  testWidgets('U6 · sheet Catat dari detail memuat nominal bagianku', (
+    tester,
+  ) async {
+    await pasang(tester, muat(_rata()));
+    await tester.tap(find.text(l10n.splitRecordMyShare));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(SplitRecordSheet),
+        matching: find.text('Rp 30.000'),
+      ),
+      findsOneWidget,
+    );
+  });
 }

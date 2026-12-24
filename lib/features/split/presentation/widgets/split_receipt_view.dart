@@ -120,36 +120,40 @@ class _BarisOrang extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Wrap: nominal turun ke baris sendiri bila nama panjang / skala teks
-        // besar — tak pernah terpotong atau overflow.
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.xs,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  baris.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.body.copyWith(color: textColor),
-                ),
-                if (baris.isPayer)
+        // besar — tak pernah terpotong atau overflow. Lebar penuh: tanpa ini
+        // Wrap menyusut selebar isi dan nominal tak rata kanan.
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    tagPembayar,
-                    style: AppTextStyles.caption.copyWith(color: textSoft),
+                    baris.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.body.copyWith(color: textColor),
                   ),
-              ],
-            ),
-            Text(
-              baris.amount,
-              textAlign: TextAlign.end,
-              style: AppTextStyles.numericSm.copyWith(color: textColor),
-            ),
-          ],
+                  if (baris.isPayer)
+                    Text(
+                      tagPembayar,
+                      style: AppTextStyles.caption.copyWith(color: textSoft),
+                    ),
+                ],
+              ),
+              Text(
+                baris.amount,
+                textAlign: TextAlign.end,
+                style: AppTextStyles.numericSm.copyWith(color: textColor),
+              ),
+            ],
+          ),
         ),
         if (baris.items != null && baris.items!.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xs),

@@ -208,7 +208,7 @@ void main() {
     },
   );
 
-  testWidgets('T20.9 · dark mode: latar sheet surfaceDark', (tester) async {
+  testWidgets('T20.9 · dark mode: latar sheet bgDark', (tester) async {
     await tester.pumpWidget(
       splitTestApp(
         l10n: l10n,
@@ -236,14 +236,14 @@ void main() {
     );
     expect(
       kotak.any(
-        (k) => (k.decoration as BoxDecoration?)?.color == AppColors.surfaceDark,
+        (k) => (k.decoration as BoxDecoration?)?.color == AppColors.bgDark,
       ),
       isTrue,
     );
   });
 
   testWidgets(
-    'T20.11 · teks "Hapus item" kontras >= 4,5:1 di surfaceLight & surfaceDark',
+    'T20.11 · teks "Hapus item" kontras >= 4,5:1 di bgLight & bgDark',
     (tester) async {
       const awal = SplitItem(
         id: 'i0',
@@ -269,7 +269,7 @@ void main() {
           .style!
           .color!;
       expect(
-        rasioKontras(terang, AppColors.surfaceLight),
+        rasioKontras(terang, AppColors.bgLight),
         greaterThanOrEqualTo(4.5),
       );
 
@@ -280,10 +280,7 @@ void main() {
           .widget<Text>(find.text(l10n.splitItemDelete))
           .style!
           .color!;
-      expect(
-        rasioKontras(gelap, AppColors.surfaceDark),
-        greaterThanOrEqualTo(4.5),
-      );
+      expect(rasioKontras(gelap, AppColors.bgDark), greaterThanOrEqualTo(4.5));
     },
   );
 
@@ -348,7 +345,7 @@ void main() {
   );
 
   testWidgets(
-    'T20.13 · teks galat (nama, nama item, nominal) kontras >= 4,5:1 di surfaceLight & surfaceDark',
+    'T20.13 · teks galat (nama, nama item, nominal) kontras >= 4,5:1 di bgLight & bgDark',
     (tester) async {
       Widget app({
         required bool dark,
@@ -381,7 +378,7 @@ void main() {
           await tester.pumpWidget(app(dark: dark, buka: buka));
           await tester
               .pumpAndSettle(); // tanpa ini warna terbaca di tengah animasi
-          final latar = dark ? AppColors.surfaceDark : AppColors.surfaceLight;
+          final latar = dark ? AppColors.bgDark : AppColors.bgLight;
           expect(
             rasioKontras(warnaRender(pesan), latar),
             greaterThanOrEqualTo(4.5),
@@ -483,4 +480,47 @@ void main() {
       ['es teh', 9000, false],
     );
   });
+
+  testWidgets(
+    'U5 · sheet item: label Nama item + contoh "es teh 3x" + label Harga total terlihat sebelum mengetik; latar bgLight',
+    (tester) async {
+      await tester.pumpWidget(
+        splitTestApp(
+          l10n: l10n,
+          home: Builder(
+            builder: (c) => TextButton(
+              onPressed: () => showSplitItemSheet(c),
+              child: const Text('buka'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('buka'));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.splitItemNameHint), findsOneWidget);
+      final contoh = find.text(l10n.splitItemNameExample);
+      expect(contoh, findsOneWidget);
+      final redup = find.ancestor(
+        of: contoh,
+        matching: find.byType(AnimatedOpacity),
+      );
+      for (final o in tester.widgetList<AnimatedOpacity>(redup)) {
+        expect(o.opacity, 1);
+      }
+      expect(find.text(l10n.splitItemAmountLabel), findsOneWidget);
+      final kotak = tester.widget<InputDecorator>(find.byType(InputDecorator));
+      expect(kotak.decoration.fillColor, AppColors.bgLight);
+      final sheet = tester
+          .widgetList<Container>(
+            find.descendant(
+              of: find.byType(SplitItemSheet),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .first;
+      expect(sheet.color, AppColors.bgLight);
+    },
+  );
 }

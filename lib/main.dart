@@ -63,7 +63,7 @@ void main() async {
 
     registerFontLicenses();
     runApp(const PenyintasApp());
-    // V23 — sisa crash: berkas asli split_share_*.png yatim. share_plus/ TIDAK
+    // V23 — sisa crash: berkas asli gambar split yatim. share_plus/ TIDAK
     // disentuh saat start (aplikasi penerima mungkin masih membacanya).
     // Best-effort: sweepSplitShareCache tak pernah melempar.
     unawaited(sweepSplitShareCache(includeSharePlusCache: false));

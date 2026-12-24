@@ -300,7 +300,7 @@ void main() {
   );
 
   testWidgets(
-    'T30.5 · segmen: "1 patungan · kamu talangi Rp 20.000"; bagianmu & belum dicatat 0 → disembunyikan',
+    'T30.5 · U3 segmen (Rp + angka tak terpisah baris): "1 patungan · kamu talangi Rp 20.000"; bagianmu & belum dicatat 0 → disembunyikan',
     (tester) async {
       when(() => bloc.state).thenReturn(
         loaded([_h(myShare: 0)]).copyWith(
@@ -319,16 +319,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          '${l10n.splitMonthCount(1)} · ${l10n.splitMonthCovered('Rp 20.000')}',
+          '${l10n.splitMonthCount(1)} · ${l10n.splitMonthCovered('Rp\u00A020.000')}',
         ),
         findsOneWidget,
       );
       expect(
-        find.textContaining(l10n.splitMonthYourShare('Rp 0')),
+        find.textContaining(l10n.splitMonthYourShare('Rp\u00A00')),
         findsNothing,
       );
       expect(
-        find.textContaining(l10n.splitMonthUnrecorded('Rp 0')),
+        find.textContaining(l10n.splitMonthUnrecorded('Rp\u00A00')),
         findsNothing,
       );
     },

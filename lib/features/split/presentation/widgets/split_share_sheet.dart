@@ -34,7 +34,7 @@ Future<void> showSplitShareSheet(
   final isDark = Theme.of(context).brightness == Brightness.dark;
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+    backgroundColor: isDark ? AppColors.bgDark : AppColors.bgLight,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
     ),

@@ -10,6 +10,7 @@ import 'package:penyintas_app/features/split/domain/entities/split_record.dart';
 import 'package:penyintas_app/features/split/domain/services/split_share_formatter.dart';
 import 'package:penyintas_app/features/split/presentation/utils/l10n_split_share_strings.dart';
 import 'package:penyintas_app/features/split/presentation/utils/split_image_capture.dart';
+import 'package:penyintas_app/features/split/presentation/utils/split_share_cache.dart';
 import 'package:penyintas_app/features/split/presentation/utils/split_share_origin.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_receipt_image.dart';
 import 'package:penyintas_app/widgets/common/primary_button.dart';
@@ -27,7 +28,7 @@ Future<void> showSplitImagePreview(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+    backgroundColor: isDark ? AppColors.bgDark : AppColors.bgLight,
     constraints: BoxConstraints(maxHeight: tinggiMaks),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
@@ -85,7 +86,11 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
       final png = await widget.deps.capture(_kunci);
       final dir = await widget.deps.tempDir();
       // S-E3 — nama TANPA judul (judul bisa memuat nama orang).
-      berkas = File('${dir.path}/split_share_${widget.deps.newId()}.png');
+      final nama = splitShareFileName(
+        dayKey: widget.record.header.dayKey,
+        sentAt: widget.deps.now(),
+      );
+      berkas = File('${dir.path}/$nama');
       await berkas.writeAsBytes(png, flush: true);
     } catch (_) {
       final tulis = berkas;
@@ -128,6 +133,7 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final warnaTeks = isDark ? AppColors.textDark : AppColors.textLight;
     final warnaSoft = isDark ? AppColors.textSoftDark : AppColors.textSoftLight;
+    final warnaGaris = isDark ? AppColors.borderDark : AppColors.borderLight;
     final strings = L10nSplitShareStrings(l10n);
     final isi = _isi ??= SplitShareFormatter.content(
       split: widget.record,
@@ -157,18 +163,27 @@ class _SplitImagePreviewState extends State<SplitImagePreviewSheet> {
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: RepaintBoundary(
-                key: _kunci,
-                child: MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: TextScaler.noScaling),
-                  child: Theme(
-                    data: AppTheme.light,
-                    child: SplitReceiptImage(
-                      content: isi,
-                      strings: strings,
-                      wordmark: l10n.appName,
+              // Struk sewarna sheet: garis tepi hanya di pratinjau (di LUAR
+              // boundary), tak ikut ke gambar yang dikirim.
+              child: DecoratedBox(
+                key: const ValueKey('split-preview-frame'),
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  border: Border.all(color: warnaGaris),
+                ),
+                child: RepaintBoundary(
+                  key: _kunci,
+                  child: MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: TextScaler.noScaling),
+                    child: Theme(
+                      data: AppTheme.light,
+                      child: SplitReceiptImage(
+                        content: isi,
+                        strings: strings,
+                        wordmark: l10n.appName,
+                      ),
                     ),
                   ),
                 ),
