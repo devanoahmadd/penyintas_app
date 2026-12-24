@@ -12,8 +12,13 @@ abstract class BudgetRepository {
   Future<Either<Failure, int>> saveBudgetLimit(BudgetLimitEntity limit);
   Future<Either<Failure, void>> deleteBudgetLimit(int id, String categoryName);
 
-  /// #247: restore budget dari cloud bila lokal kosong; cache ke lokal.
-  /// Dipakai splash saat reinstall. Lokal-hit → no-op network.
-  /// Note: implicitly marks onboardingCompleted = true via saveBudgetSettings.
+  /// #247: restore budget dari cloud bila lokal kosong. Lokal-hit → no-op
+  /// network. Tiga jawaban yang TIDAK boleh disamakan:
+  /// - `Right(entity)`: ada, dan sudah tersimpan di lokal.
+  /// - `Right(null)`: server MENJAWAB tidak ada budget yang bisa dipakai.
+  /// - `Left`: belum diketahui (gagal, offline, sesi berganti). Jangan membuka
+  ///   form kosong berdasarkan ini.
+  ///
+  /// Tanpa batas waktu sendiri; pemanggil yang membatasi tunggu.
   Future<Either<Failure, BudgetSettingsEntity?>> syncBudgetFromRemote();
 }

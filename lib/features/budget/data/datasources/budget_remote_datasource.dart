@@ -6,6 +6,9 @@ import 'package:penyintas_app/features/budget/data/models/budget_limit_model.dar
 import 'package:penyintas_app/features/budget/data/models/budget_settings_model.dart';
 
 abstract class BudgetRemoteDatasource {
+  /// Dijawab SERVER, bukan cache. `null` = server menyatakan dokumennya tidak
+  /// ada; selain itu melempar. Pemanggil membuka form onboarding berdasarkan
+  /// `null`, jadi "tidak tahu" tidak boleh menyamar sebagai `null`.
   Future<BudgetSettingsModel?> getBudgetSettings();
   Future<void> saveBudgetSettings(BudgetSettingsModel settings);
   Future<void> saveBudgetLimit(BudgetLimitModel limit);
@@ -36,15 +39,14 @@ class BudgetRemoteDatasourceImpl implements BudgetRemoteDatasource {
 
   @override
   Future<BudgetSettingsModel?> getBudgetSettings() async {
-    final uid = _auth.currentUser?.uid;
-    if (uid == null) return null;
+    final uid = _uid; // AuthException bila belum login — sebelum try/catch
     try {
       final doc = await _firestore
           .collection('users')
           .doc(uid)
           .collection('budget_settings')
           .doc('current')
-          .get();
+          .get(const GetOptions(source: Source.server));
       if (!doc.exists) return null;
       return BudgetSettingsModel.fromFirestore(doc);
     } catch (e, stack) {

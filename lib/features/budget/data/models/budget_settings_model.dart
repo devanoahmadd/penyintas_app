@@ -29,9 +29,12 @@ class BudgetSettingsModel extends BudgetSettingsEntity {
       monthlyIncome: (data['monthlyIncome'] as num?)?.toInt() ?? 0,
       paymentDate: (data['paymentDate'] as num?)?.toInt() ?? 1,
       emergencyFundPct: (data['emergencyFundPct'] as num?)?.toDouble() ?? 0.10,
-      createdAt: data['createdAt'] is Timestamp
-          ? (data['createdAt'] as Timestamp).toDate()
-          : DateTime.now(),
+      // Dua bentuk: `Timestamp` (dokumen lama) dan epoch milidetik (#283).
+      createdAt: switch (data['createdAt']) {
+        final Timestamp t => t.toDate(),
+        final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt()),
+        _ => DateTime.now(),
+      },
       rentExpense: rentExp,
       utilitiesExpense: utilitiesExp,
       internetExpense: internetExp,
@@ -59,7 +62,9 @@ class BudgetSettingsModel extends BudgetSettingsEntity {
     'paymentDate': paymentDate,
     'fixedExpenses': fixedExpenses, // backward compat bagi reader lama
     'emergencyFundPct': emergencyFundPct,
-    'createdAt': Timestamp.fromDate(createdAt),
+    // Angka, bukan `Timestamp`: peta ini juga masuk `jsonEncode` antrean
+    // sinkron, dan `Timestamp` membuat simpan offline gagal (#283).
+    'createdAt': createdAt.millisecondsSinceEpoch,
     'rentExpense': rentExpense,
     'utilitiesExpense': utilitiesExpense,
     'internetExpense': internetExpense,

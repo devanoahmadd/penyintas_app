@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_limit_model.dart';
@@ -18,15 +21,24 @@ class BudgetRepositoryImpl implements BudgetRepository {
     required BudgetRemoteDatasource remote,
     required NetworkInfo networkInfo,
     required FirebaseAuth auth,
+    required SessionGuard session,
+    Duration saveTimeout = const Duration(seconds: 5),
   }) : _local = local,
        _remote = remote,
        _network = networkInfo,
-       _auth = auth;
+       _auth = auth,
+       _session = session,
+       _saveTimeout = saveTimeout;
 
   final BudgetLocalDatasource _local;
   final BudgetRemoteDatasource _remote;
   final NetworkInfo _network;
   final FirebaseAuth _auth;
+  final SessionGuard _session;
+
+  /// `set()` menunggu jawaban server, jadi tanpa batas ia menggantung selama
+  /// koneksi putus.
+  final Duration _saveTimeout;
 
   @override
   Future<Either<Failure, BudgetSettingsEntity>> getBudgetSettings() async {
@@ -51,7 +63,13 @@ class BudgetRepositoryImpl implements BudgetRepository {
       await _local.saveBudgetSettings(settings);
       final model = BudgetSettingsModel.fromEntity(settings);
       if (await _network.isConnected) {
-        await _remote.saveBudgetSettings(model);
+        try {
+          await _remote.saveBudgetSettings(model).timeout(_saveTimeout);
+        } on TimeoutException {
+          // Lokal sudah tersimpan dan tulisannya masih dipegang antrean bawaan
+          // Firestore. JANGAN ikut dimasukkan ke SyncQueue: dua antrean untuk
+          // satu dokumen bisa saling menimpa.
+        }
       } else {
         // #252: doc path penuh ter-resolve — pola transaksi/goal.
         final uid = _auth.currentUser?.uid;
@@ -151,12 +169,31 @@ class BudgetRepositoryImpl implements BudgetRepository {
       final localData = await _local.getBudgetSettings();
       if (localData != null) return Right(localData);
 
-      if (await _network.isConnected) {
-        final remoteData = await _remote.getBudgetSettings();
-        if (remoteData != null) await _local.saveBudgetSettings(remoteData);
-        return Right(remoteData);
+      // Token SEBELUM tarikan. Sengaja tanpa cek `isConnected`: ia bergantung
+      // pada dns.google, dan jaringan yang memblokirnya dulu terbaca sebagai
+      // "tidak ada budget".
+      final token = _session.capture();
+      if (token == null) return const Left(SessionChangedFailure());
+      void ensureCurrent() => _session.ensureCurrent(token);
+
+      final remoteData = await _remote.getBudgetSettings();
+      if (remoteData == null) return const Right(null);
+
+      if (remoteData.monthlyIncome <= 0) {
+        final ditulis = await _local.seedBudgetDraft(
+          remoteData,
+          ensureCurrent: ensureCurrent,
+        );
+        return Right(ditulis ? null : await _local.getBudgetSettings());
       }
-      return const Right(null);
+      final ditulis = await _local.seedBudgetSettings(
+        remoteData,
+        ensureCurrent: ensureCurrent,
+      );
+      // Pengguna sempat menyimpan selagi tarikan berjalan → isiannya menang.
+      return Right(ditulis ? remoteData : await _local.getBudgetSettings());
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
     } on CacheException catch (e) {
       return Left(CacheFailure(e.message));
     } on ServerException catch (e) {

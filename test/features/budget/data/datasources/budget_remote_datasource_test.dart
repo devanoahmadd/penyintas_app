@@ -1,9 +1,13 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_settings_model.dart';
+
+import '../../../../helpers/firestore_doc_mock.dart';
 
 class MockFirebaseAuth extends Mock implements FirebaseAuth {}
 
@@ -40,10 +44,25 @@ void main() {
       expect(result, isNull);
     });
 
-    test('returns null jika uid null', () async {
+    // Dulu null. null berarti "server menjawab: tidak ada", jadi membuka form
+    // onboarding kosong untuk akun yang datanya belum pernah ditanyakan.
+    test('uid null → melempar AuthException, bukan null', () async {
       when(() => auth.currentUser).thenReturn(null);
-      final result = await datasource.getBudgetSettings();
-      expect(result, isNull);
+      await expectLater(
+        datasource.getBudgetSettings(),
+        throwsA(isA<AuthException>()),
+      );
+    });
+
+    test('membaca dari server, bukan cache', () async {
+      final m = dokumenTunggal(cuplikan(null));
+      await BudgetRemoteDatasourceImpl(
+        auth: auth,
+        firestore: m.firestore,
+      ).getBudgetSettings();
+      final opsi =
+          verify(() => m.doc.get(captureAny())).captured.single as GetOptions?;
+      expect(opsi?.source, Source.server);
     });
 
     test('returns model jika dokumen ada', () async {

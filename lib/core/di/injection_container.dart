@@ -548,6 +548,7 @@ void _initBudget() {
       remote: sl(),
       networkInfo: sl(),
       auth: sl(),
+      session: sl(),
     ),
   );
   sl.registerLazySingleton<BudgetLocalDatasource>(

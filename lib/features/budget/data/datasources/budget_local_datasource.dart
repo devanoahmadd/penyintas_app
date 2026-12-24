@@ -9,6 +9,22 @@ import 'package:penyintas_app/features/budget/domain/entities/budget_settings_en
 abstract class BudgetLocalDatasource {
   Future<BudgetSettingsEntity?> getBudgetSettings();
   Future<void> saveBudgetSettings(BudgetSettingsEntity settings);
+
+  /// Simpan budget hasil tarikan, HANYA bila lokal belum punya. `false` =
+  /// tidak menulis karena pengguna sudah menyimpan lebih dulu. Cek, tulis, dan
+  /// [ensureCurrent] (terakhir) berada di satu transaksi.
+  Future<bool> seedBudgetSettings(
+    BudgetSettingsEntity settings, {
+    required void Function() ensureCurrent,
+  });
+
+  /// Isi draft onboarding langkah pertama dari dokumen cloud yang incomenya
+  /// hilang atau ≤ 0, supaya formnya terbuka terisi. Tidak pernah menandai
+  /// onboarding selesai. `false` bila sudah ada draft atau budget.
+  Future<bool> seedBudgetDraft(
+    BudgetSettingsEntity settings, {
+    required void Function() ensureCurrent,
+  });
   Future<List<BudgetLimitEntity>> getBudgetLimits();
   Future<int> saveBudgetLimit(BudgetLimitEntity limit);
   Future<void> deleteBudgetLimit(int id);
@@ -75,6 +91,42 @@ class BudgetLocalDatasourceImpl implements BudgetLocalDatasource {
           ),
         );
   }
+
+  @override
+  Future<bool> seedBudgetSettings(
+    BudgetSettingsEntity settings, {
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    if (await getBudgetSettings() != null) return false;
+    await saveBudgetSettings(settings);
+    ensureCurrent();
+    return true;
+  });
+
+  @override
+  Future<bool> seedBudgetDraft(
+    BudgetSettingsEntity settings, {
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    final existing = await (_db.select(
+      _db.appSettings,
+    )..where((t) => t.id.equals(1))).getSingleOrNull();
+    if (existing?.partialOnboardingStep != null ||
+        await getBudgetSettings() != null) {
+      return false;
+    }
+    await saveBudgetSettings(settings);
+    await (_db.update(_db.appSettings)..where((t) => t.id.equals(1))).write(
+      AppSettingsCompanion(
+        onboardingCompleted: const Value(false),
+        monthlyIncome: const Value(0),
+        partialOnboardingStep: const Value(0),
+        partialOnboardingAt: Value(DateTime.now().millisecondsSinceEpoch),
+      ),
+    );
+    ensureCurrent();
+    return true;
+  });
 
   @override
   Future<List<BudgetLimitEntity>> getBudgetLimits() async {

@@ -3,7 +3,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/error/exceptions.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_settings_model.dart';
@@ -23,12 +27,15 @@ class MockFirebaseAuth extends Mock implements FirebaseAuth {}
 
 class MockUser extends Mock implements User {}
 
+class MockSessionGuard extends Mock implements SessionGuard {}
+
 class FakeBudgetSettingsEntity extends Fake implements BudgetSettingsEntity {}
 
 class FakeBudgetLimitEntity extends Fake implements BudgetLimitEntity {}
 
 void main() {
   setUpAll(() {
+    registerFallbackValue(() {});
     registerFallbackValue(FakeBudgetSettingsEntity());
     registerFallbackValue(FakeBudgetLimitEntity());
     // Diperlukan karena stubQueueOk() memakai any(named: 'operation') —
@@ -42,6 +49,7 @@ void main() {
   late MockNetworkInfo network;
   late MockFirebaseAuth auth;
   late MockUser user;
+  late MockSessionGuard session;
 
   final tEntity = BudgetSettingsEntity(
     monthlyIncome: 3000000,
@@ -66,11 +74,14 @@ void main() {
     user = MockUser();
     when(() => auth.currentUser).thenReturn(user);
     when(() => user.uid).thenReturn('uid-1');
+    session = MockSessionGuard();
+    when(() => session.capture()).thenReturn(const SessionToken('uid-1', 0));
     repository = BudgetRepositoryImpl(
       local: local,
       remote: remote,
       networkInfo: network,
       auth: auth,
+      session: session,
     );
   });
 
@@ -88,29 +99,103 @@ void main() {
       'local miss + online + remote ada — cache lokal lalu return remote',
       () async {
         when(() => local.getBudgetSettings()).thenAnswer((_) async => null);
-        when(() => network.isConnected).thenAnswer((_) async => true);
         when(() => remote.getBudgetSettings()).thenAnswer((_) async => tModel);
-        when(() => local.saveBudgetSettings(any())).thenAnswer((_) async {});
+        when(
+          () => local.seedBudgetSettings(
+            any(),
+            ensureCurrent: any(named: 'ensureCurrent'),
+          ),
+        ).thenAnswer((_) async => true);
 
         final result = await repository.syncBudgetFromRemote();
 
         expect(result, Right<dynamic, BudgetSettingsEntity?>(tModel));
-        verify(() => local.saveBudgetSettings(tModel)).called(1);
+        verify(
+          () => local.seedBudgetSettings(
+            tModel,
+            ensureCurrent: any(named: 'ensureCurrent'),
+          ),
+        ).called(1);
+        verifyNever(() => local.saveBudgetSettings(any()));
       },
     );
 
-    test(
-      'local miss + offline — return Right(null), tak sentuh remote',
-      () async {
-        when(() => local.getBudgetSettings()).thenAnswer((_) async => null);
-        when(() => network.isConnected).thenAnswer((_) async => false);
+    void takMenulis() {
+      verifyNever(() => local.saveBudgetSettings(any()));
+      verifyNever(
+        () => local.seedBudgetSettings(
+          any(),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
+      );
+      verifyNever(
+        () => local.seedBudgetDraft(
+          any(),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
+      );
+    }
 
-        final result = await repository.syncBudgetFromRemote();
+    // Pengganti "offline → Right(null)": offline berarti BELUM DIKETAHUI.
+    test('local miss + server gagal → Left, tidak menulis', () async {
+      when(() => local.getBudgetSettings()).thenAnswer((_) async => null);
+      when(
+        () => remote.getBudgetSettings(),
+      ).thenThrow(const ServerException('unavailable'));
 
-        expect(result, const Right<dynamic, BudgetSettingsEntity?>(null));
-        verifyNever(() => remote.getBudgetSettings());
-      },
-    );
+      final result = await repository.syncBudgetFromRemote();
+
+      expect(result.fold((l) => l, (_) => null), isA<ServerFailure>());
+      takMenulis();
+    });
+
+    test('local miss + dokumen tidak ada → Right(null)', () async {
+      when(() => local.getBudgetSettings()).thenAnswer((_) async => null);
+      when(() => remote.getBudgetSettings()).thenAnswer((_) async => null);
+
+      final result = await repository.syncBudgetFromRemote();
+
+      expect(result, const Right<Failure, BudgetSettingsEntity?>(null));
+      takMenulis();
+    });
+
+    test('sesi tidak sah (capture null) → Left(SessionChangedFailure), remote '
+        'tak dipanggil', () async {
+      when(() => local.getBudgetSettings()).thenAnswer((_) async => null);
+      when(() => session.capture()).thenReturn(null);
+
+      final result = await repository.syncBudgetFromRemote();
+
+      expect(result.fold((l) => l, (_) => null), isA<SessionChangedFailure>());
+      verifyNever(() => remote.getBudgetSettings());
+    });
+
+    test('budget disimpan pengguna selagi tarikan → isian lokal yang '
+        'dikembalikan', () async {
+      final jawaban = <BudgetSettingsEntity?>[null, tEntity];
+      when(
+        () => local.getBudgetSettings(),
+      ).thenAnswer((_) async => jawaban.removeAt(0));
+      when(() => remote.getBudgetSettings()).thenAnswer(
+        (_) async => BudgetSettingsModel(
+          monthlyIncome: 1,
+          paymentDate: 1,
+          emergencyFundPct: 0.1,
+          createdAt: DateTime(2026),
+        ),
+      );
+      when(
+        () => local.seedBudgetSettings(
+          any(),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
+      ).thenAnswer((_) async => false);
+
+      expect(
+        await repository.syncBudgetFromRemote(),
+        Right<Failure, BudgetSettingsEntity?>(tEntity),
+      );
+    });
   });
 
   group('sync queue path #252', () {
