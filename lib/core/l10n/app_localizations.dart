@@ -1159,6 +1159,9 @@ class AppLocalizations {
   String get logoutPendingLeave => _t('logout_pending_leave');
   // Rev 12
   String get splitListLoadFailed => _t('split_list_load_failed');
+  String get splitRestoreLoading => _t('split_restore_loading');
+  String get splitRestoreFailed => _t('split_restore_failed');
+  String get splitRestoreRetry => _t('split_restore_retry');
   String get splitLoadFailed => _t('split_load_failed');
   String get splitUndoFailed => _t('split_undo_failed');
   String get splitDeletePermanent => _t('split_delete_permanent');

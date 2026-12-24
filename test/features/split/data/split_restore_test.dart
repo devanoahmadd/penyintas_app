@@ -241,6 +241,23 @@ class _RemoteFirebase extends _Remote {
   );
 }
 
+/// #315 — tarik bertahap pertama ditahan di gerbang; semuanya berhalaman kosong.
+class _RemoteTahanBertahap extends _Remote {
+  _RemoteTahanBertahap() : super(const []);
+  final gerbang = Completer<void>();
+  @override
+  Future<List<SplitRemoteDoc>> fetchChangedSince(
+    String uid, {
+    required int sinceMs,
+    SplitRemoteDoc? after,
+    int limit = kSplitRestorePageSize,
+  }) async {
+    panggilanBertahap.add(sinceMs);
+    if (panggilanBertahap.length == 1) await gerbang.future;
+    return const [];
+  }
+}
+
 void main() {
   late AppDatabase db;
   late _Auth auth;
@@ -1396,5 +1413,133 @@ void main() {
     when(() => auth.currentUser).thenReturn(null);
     expect((await repo(remote).syncSplitsFromRemote()).getOrElse(() => -1), 0);
     expect(remote.panggilan, isEmpty);
+  });
+
+  group('#315 — ensureSplitsRestored: dicoba lagi saat Riwayat dibuka', () {
+    int jumlahPanggilan(_Remote r) =>
+        r.panggilan.length + r.panggilanBertahap.length;
+
+    test('R1 · gagal → false; panggilan berikut menarik lagi → true', () async {
+      final remote = _Remote(_dokumen(2))..gagalPadaHalaman = 1;
+      final r = repo(remote);
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(false));
+      expect(await semua(), isEmpty);
+
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(true));
+      expect(await semua(), hasLength(2));
+    });
+
+    test(
+      'R2 · bootstrap sudah sukses di sesi ini → true TANPA jaringan',
+      () async {
+        final remote = _Remote(_dokumen(2));
+        final r = repo(remote);
+        await r.syncSplitsFromRemote();
+        final n = jumlahPanggilan(remote);
+
+        expect(
+          await r.ensureSplitsRestored(),
+          const Right<Failure, bool>(true),
+        );
+        expect(jumlahPanggilan(remote), n);
+      },
+    );
+
+    test('R3 · offline (Right(0)) TIDAK dihitung sukses', () async {
+      final remote = _Remote(_dokumen(2));
+      final r = repo(remote);
+      when(() => net.isConnected).thenAnswer((_) async => false);
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(false));
+      expect(remote.panggilan, isEmpty);
+
+      when(() => net.isConnected).thenAnswer((_) async => true);
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(true));
+      expect(await semua(), hasLength(2));
+    });
+
+    test('R4 · belum login → false tanpa fetch', () async {
+      final remote = _Remote(_dokumen(2));
+      when(() => auth.currentUser).thenReturn(null);
+      expect(
+        await repo(remote).ensureSplitsRestored(),
+        const Right<Failure, bool>(false),
+      );
+      expect(remote.panggilan, isEmpty);
+    });
+
+    test(
+      'R5 · tanpa retry otomatis: satu panggilan = paling banyak satu run',
+      () async {
+        final remote = _Remote(_dokumen(2))..gagalPadaHalaman = 1;
+        await repo(remote).ensureSplitsRestored();
+        expect(remote.panggilan, hasLength(1));
+      },
+    );
+
+    test(
+      'R6 · run bootstrap masih berjalan → digabung, bukan tarikan kedua',
+      () async {
+        final gerbang = Completer<void>();
+        final remote = _Remote(_dokumen(2))
+          ..sebelumHalaman = (n) async {
+            if (n == 1) await gerbang.future;
+          };
+        final r = repo(remote);
+        final bootstrap = r.syncSplitsFromRemote();
+        await pumpEventQueue();
+        final riwayat = r.ensureSplitsRestored();
+        await pumpEventQueue();
+        expect(remote.panggilan, hasLength(1));
+
+        gerbang.complete();
+        expect(await riwayat, const Right<Failure, bool>(true));
+        await bootstrap;
+        expect(remote.panggilan, [null, 'r001']);
+      },
+    );
+
+    test('R7 · ganti akun → sukses akun lama tak berlaku', () async {
+      final remote = _Remote(_dokumen(2));
+      final r = repo(remote);
+      await r.ensureSplitsRestored();
+      await db.clearAllLocalData();
+      db.openSessionSeal();
+      when(() => user.uid).thenReturn('u2');
+
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(true));
+      expect(remote.uidFetch.last, 'u2');
+      expect(await semua(), hasLength(2));
+    });
+
+    test('R8 · run akun lama (halaman kosong) selesai belakangan TAK menimpa '
+        'penanda akun baru', () async {
+      await SplitLocalDatasourceImpl(db).writeRestoreMark(1000);
+      final remote = _RemoteTahanBertahap();
+      final r = repo(remote);
+      final lama = r.syncSplitsFromRemote();
+      await pumpEventQueue();
+      when(() => user.uid).thenReturn('u2');
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(true));
+
+      remote.gerbang.complete();
+      await lama;
+      final n = remote.panggilanBertahap.length;
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(true));
+      expect(remote.panggilanBertahap, hasLength(n));
+    });
+
+    test('R9 · split yang dihapus di sela percobaan tak hidup lagi', () async {
+      // Halaman 1 masuk, halaman kosong penutup gagal → belum sukses.
+      final remote = _Remote(_dokumen(2))..gagalPadaHalaman = 2;
+      final r = repo(remote);
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(false));
+      expect(await semua(), hasLength(2));
+      await writer.delete(splitId: 'r000', alsoDeleteTx: false);
+      // Antrean sudah terkirim: tinggal penjaga deletedThisSession.
+      await db.delete(db.syncQueue).go();
+
+      expect(await r.ensureSplitsRestored(), const Right<Failure, bool>(true));
+      expect((await semua()).map((s) => s.id), ['r001']);
+    });
   });
 }

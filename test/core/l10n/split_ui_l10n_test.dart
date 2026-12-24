@@ -140,6 +140,9 @@ void main() {
     'logout_pending_leave',
     // Rev 12
     'split_list_load_failed',
+    'split_restore_loading',
+    'split_restore_failed',
+    'split_restore_retry',
     'split_load_failed',
     'split_undo_failed',
     'split_delete_permanent',
@@ -305,6 +308,15 @@ void main() {
       "Diskon harus lebih kecil dari subtotal + service.",
       "Discount must be less than subtotal + service.",
     ),
+    'split_restore_loading': (
+      "Memuat riwayat dari cloud…",
+      "Loading your history from the cloud…",
+    ),
+    'split_restore_failed': (
+      "Riwayat dari cloud belum bisa dimuat. Cek koneksimu, lalu coba lagi.",
+      "We couldn't load your cloud history. Check your connection, then try again.",
+    ),
+    'split_restore_retry': ("Coba lagi", "Try again"),
     'split_list_load_failed': (
       "Riwayat belum bisa dimuat. Coba buka lagi, ya.",
       "History couldn't load. Please try opening it again.",

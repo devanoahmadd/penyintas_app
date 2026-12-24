@@ -84,14 +84,60 @@ void main() {
   testWidgets('T17.4 · kosong → copy hangat + CTA; tap CTA → /split/new', (
     tester,
   ) async {
-    when(
-      () => bloc.state,
-    ).thenReturn(const SplitListState(status: SplitListStatus.loaded));
+    when(() => bloc.state).thenReturn(
+      const SplitListState(
+        status: SplitListStatus.loaded,
+        restore: SplitRestoreStatus.selesai,
+      ),
+    );
     await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
     expect(find.text(l10n.splitEmptyBody), findsOneWidget);
     await tester.tap(find.text(l10n.splitEmptyCta));
     await tester.pumpAndSettle();
     expect(find.text('EDITOR'), findsOneWidget);
+  });
+
+  testWidgets('W1 · #315: kosong + memuat → spinner, BUKAN "belum ada"', (
+    tester,
+  ) async {
+    when(
+      () => bloc.state,
+    ).thenReturn(const SplitListState(status: SplitListStatus.loaded));
+    await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text(l10n.splitRestoreLoading), findsOneWidget);
+    expect(find.text(l10n.splitEmptyBody), findsNothing);
+  });
+
+  testWidgets('W2 · #315: kosong + gagal → pesan + "Coba lagi"', (
+    tester,
+  ) async {
+    when(() => bloc.state).thenReturn(
+      const SplitListState(
+        status: SplitListStatus.loaded,
+        restore: SplitRestoreStatus.gagal,
+      ),
+    );
+    await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
+    expect(find.text(l10n.splitRestoreFailed), findsOneWidget);
+    expect(find.text(l10n.splitEmptyBody), findsNothing);
+    await tester.tap(find.text(l10n.splitRestoreRetry));
+    verify(() => bloc.add(const SplitRestoreRequested())).called(1);
+  });
+
+  testWidgets('W3 · #315: daftar berisi + gagal → daftar tampil tanpa pesan', (
+    tester,
+  ) async {
+    when(() => bloc.state).thenReturn(
+      SplitListState(
+        status: SplitListStatus.loaded,
+        months: groupSplitsByMonth([_h()]),
+        restore: SplitRestoreStatus.gagal,
+      ),
+    );
+    await tester.pumpWidget(splitTestRouterApp(l10n: l10n, router: router()));
+    expect(find.byType(SplitHistoryRow), findsOneWidget);
+    expect(find.text(l10n.splitRestoreFailed), findsNothing);
   });
 
   testWidgets(

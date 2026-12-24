@@ -10,3 +10,8 @@ sealed class SplitListEvent extends Equatable {
 final class SplitListStarted extends SplitListEvent {
   const SplitListStarted();
 }
+
+/// #315 — pulihkan dari cloud: otomatis saat Riwayat dibuka, atau "Coba lagi".
+final class SplitRestoreRequested extends SplitListEvent {
+  const SplitRestoreRequested();
+}

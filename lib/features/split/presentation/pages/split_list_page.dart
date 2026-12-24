@@ -9,6 +9,7 @@ import 'package:penyintas_app/features/split/presentation/bloc/split_list_bloc.d
 import 'package:penyintas_app/features/split/presentation/widgets/split_empty_state.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_history_row.dart';
 import 'package:penyintas_app/features/split/presentation/widgets/split_month_header.dart';
+import 'package:penyintas_app/features/split/presentation/widgets/split_restore_state.dart';
 
 /// Riwayat Bagi Tagihan, dikelompokkan per bulan kalender (S-D6).
 class SplitListPage extends StatelessWidget {
@@ -58,7 +59,15 @@ class SplitListPage extends StatelessWidget {
                 ),
               ),
             ),
-            SplitListStatus.loaded when s.isEmpty => const SplitEmptyState(),
+            SplitListStatus.loaded when s.isEmpty => switch (s.restore) {
+              SplitRestoreStatus.memuat => const SplitRestoreState(),
+              SplitRestoreStatus.gagal => SplitRestoreState(
+                onRetry: () => context.read<SplitListBloc>().add(
+                  const SplitRestoreRequested(),
+                ),
+              ),
+              SplitRestoreStatus.selesai => const SplitEmptyState(),
+            },
             SplitListStatus.loaded => CustomScrollView(
               slivers: [
                 for (final g in s.months)

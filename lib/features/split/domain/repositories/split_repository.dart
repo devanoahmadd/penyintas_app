@@ -58,4 +58,8 @@ abstract class SplitRepository {
   /// §6.5 — restore insert-if-absent berhalaman. Tanpa flush di depan (K5a),
   /// tanpa flag "sudah restore" (idempoten). Jumlah baris tersisip.
   Future<Either<Failure, int>> syncSplitsFromRemote();
+
+  /// #315 — `true` bila riwayat cloud sudah tertarik tuntas di sesi ini;
+  /// bila belum, mencoba menarik SEKALI (tanpa retry otomatis).
+  Future<Either<Failure, bool>> ensureSplitsRestored();
 }

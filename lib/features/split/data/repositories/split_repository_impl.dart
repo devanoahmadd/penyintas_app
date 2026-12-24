@@ -206,6 +206,27 @@ class SplitRepositoryImpl implements SplitRepository {
   Future<Either<Failure, int>>? _restoreBerjalan;
   SessionToken? _tokenBerjalan;
 
+  /// #315 — sesi yang tarikannya TUNTAS. Sengaja bukan `split_restore_mark`:
+  /// akun tanpa split tak pernah menulis mark.
+  SessionToken? _tokenSukses;
+
+  @override
+  Future<Either<Failure, bool>> ensureSplitsRestored() async {
+    bool sukses() {
+      final token = _session.capture();
+      return token != null && _tokenSukses == token;
+    }
+
+    try {
+      if (sukses()) return const Right(true);
+      await syncSplitsFromRemote();
+      return Right(sukses());
+    } catch (e, s) {
+      _recordError(tanpaIsi(e), s);
+      return const Left(ServerFailure());
+    }
+  }
+
   /// §6.5 langkah 1 — satu restore pada satu waktu PER SESI (lapis kedua di
   /// samping memo `BootstrapCoordinator.ensure()`). `timeout` koordinator tak
   /// membatalkan kerja, jadi run akun lama bisa masih hidup saat akun baru
@@ -240,11 +261,13 @@ class SplitRepositoryImpl implements SplitRepository {
       final mark = await _local.readRestoreMark();
       // V5 — tarik penuh hanya sekali per (instalasi, akun); selanjutnya
       // bertahap: biaya baca & data seluler sebanding perubahan, bukan riwayat.
-      return Right(
-        mark == null
-            ? await _tarikPenuh(token)
-            : await _tarikBertahap(token, mark),
-      );
+      final n = mark == null
+          ? await _tarikPenuh(token)
+          : await _tarikBertahap(token, mark);
+      // Halaman kosong tak lewat `ensureCurrent`: run sesi lama yang selesai
+      // belakangan tak boleh menimpa penanda sesi baru.
+      if (_session.isCurrent(token)) _tokenSukses = token;
+      return Right(n);
     } on SessionChangedException {
       return const Left(SessionChangedFailure());
     } catch (e, s) {

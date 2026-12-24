@@ -6,6 +6,7 @@ import 'package:penyintas_app/features/split/data/datasources/split_remote_datas
 import 'package:penyintas_app/features/split/data/repositories/split_ledger_writer.dart';
 import 'package:penyintas_app/features/split/data/repositories/split_repository_impl.dart';
 import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
+import 'package:penyintas_app/features/split/domain/usecases/restore_splits.dart';
 import 'package:penyintas_app/features/split/domain/usecases/commit_save_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/delete_split.dart';
 import 'package:penyintas_app/features/split/domain/usecases/get_name_suggestions.dart';
@@ -55,6 +56,7 @@ void registerSplit(GetIt g) {
     ..registerLazySingleton(() => PreviewSaveSplit(g(), g()))
     ..registerLazySingleton(() => CommitSaveSplit(g(), g()))
     ..registerLazySingleton(() => WatchSplits(g()))
+    ..registerLazySingleton(() => RestoreSplits(g()))
     ..registerLazySingleton(() => WatchMonthlySummaries(g()))
     ..registerLazySingleton(() => WatchSplit(g()))
     ..registerLazySingleton(() => WatchLinkedTransaction(g()))
@@ -67,7 +69,13 @@ void registerSplit(GetIt g) {
   // N1 — SEMUA BLoC split `registerFactory`: tak ada state split di
   // singleton (bandingkan StreakBloc/ChallengeBloc yang harus di-reset
   // manual di `_redirect`). Split tidak menambah daftar itu.
-  g.registerFactory(() => SplitListBloc(watchSplits: g(), watchSummaries: g()));
+  g.registerFactory(
+    () => SplitListBloc(
+      watchSplits: g(),
+      watchSummaries: g(),
+      restoreSplits: g(),
+    ),
+  );
   g.registerFactory(
     () => SplitEditorBloc(
       getDefaults: g(),
