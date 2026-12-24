@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -114,6 +115,49 @@ void main() {
         expect(find.text(l10n.txDoneBtn), findsNothing);
         expect(tester.takeException(), isNull);
       });
+    }
+  }
+
+  // #300 — label dua kata sempat terpotong jadi "PENGELUARAN …".
+  for (final (w, h) in const [(427.0, 952.0), (320.0, 568.0)]) {
+    for (final skala in [1.0, 2.0]) {
+      testWidgets(
+        'label kategori terpanjang $w x $h skala $skala: utuh, kata tak patah, '
+        'di dalam kotaknya',
+        (tester) async {
+          await pasang(
+            tester,
+            lebar: w,
+            tinggi: h,
+            skala: skala,
+            splitLockTitle: 'Makan malam',
+          );
+          final label = l10n.categoryFixed.toUpperCase();
+          final teks = find.text(label);
+          final paragraf = tester.renderObject<RenderParagraph>(teks);
+          expect(paragraf.didExceedMaxLines, isFalse, reason: 'terpotong');
+
+          var awal = 0;
+          for (final kata in label.split(' ')) {
+            final kotak = paragraf.getBoxesForSelection(
+              TextSelection(baseOffset: awal, extentOffset: awal + kata.length),
+            );
+            expect(kotak, hasLength(1), reason: '"$kata" patah baris');
+            awal += kata.length + 1;
+          }
+
+          final sel = tester.getRect(
+            find
+                .ancestor(of: teks, matching: find.byType(AnimatedContainer))
+                .first,
+          );
+          final rect = tester.getRect(teks);
+          expect(rect.left, greaterThanOrEqualTo(sel.left));
+          expect(rect.right, lessThanOrEqualTo(sel.right));
+          expect(rect.bottom, lessThanOrEqualTo(sel.bottom));
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   }
 }

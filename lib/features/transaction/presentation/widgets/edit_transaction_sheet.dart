@@ -712,22 +712,64 @@ class _EditCategoryCell extends StatelessWidget {
           children: [
             Icon(icon, size: 22, color: isSelected ? Colors.white : textColor),
             const SizedBox(height: 4),
-            Text(
-              CategoryMetadata.resolveLabelFromSlug(
-                category,
-                context.l10n,
-              ).toUpperCase(),
-              style: AppTextStyles.caption.copyWith(
-                fontSize: 10,
-                color: isSelected ? Colors.white : textColor,
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                child: _CategoryLabel(
+                  CategoryMetadata.resolveLabelFromSlug(
+                    category,
+                    context.l10n,
+                  ).toUpperCase(),
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 10,
+                    color: isSelected ? Colors.white : textColor,
+                  ),
+                ),
               ),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Label sel kategori: maksimal dua baris dan tak pernah patah di tengah kata.
+/// Bila kata terpanjang melebihi sel (layar 320dp, skala teks besar), seluruh
+/// label diperkecil, bukan dipotong.
+class _CategoryLabel extends StatelessWidget {
+  const _CategoryLabel(this.label, {required this.style});
+  final String label;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final longestWord = painter.minIntrinsicWidth.ceilToDouble();
+        painter.dispose();
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: max(longestWord, constraints.maxWidth),
+            child: Text(
+              label,
+              style: style,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        );
+      },
     );
   }
 }
