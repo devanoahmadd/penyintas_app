@@ -285,36 +285,56 @@ void main() {
       },
     );
 
+    // Pengganti test F-D4 "Temuan 2". Aturan lama menolak profil selesai tanpa
+    // kota di zona bawaan, padahal semua isian form memang opsional (#321):
+    // pengguna lama dipaksa mengisi ulang sesudah pasang ulang.
+    Map<String, dynamic> dokumenTanpaKota({required String timezone}) => {
+      'timezone': timezone,
+      'baseCurrency': 'IDR',
+      'homeCurrency': 'IDR',
+      'language': 'id',
+      'currentCountry': 'ID',
+      'homeCountry': 'ID',
+      'isPerantau': false,
+      'profileCompleted': true,
+      'schemaVersion': 1,
+    };
+
+    test('#321: remote completed tanpa kota di Asia/Jakarta → SEED', () async {
+      when(
+        () => local.read(),
+      ).thenAnswer((_) async => PreferencesEntity.defaults);
+      // Lewat fromFirestore: jalur produksi, bukan fromEntity.
+      when(() => remote.fetch()).thenAnswer(
+        (_) async => PreferencesModel.fromFirestore(
+          dokumenTanpaKota(timezone: 'Asia/Jakarta'),
+        ),
+      );
+      when(() => local.write(any())).thenAnswer((_) async {});
+
+      final r = await repo.syncOnLaunch(budgetOnboardingCompleted: false);
+      expect(r, const Right(unit));
+      final seeded =
+          verify(() => local.write(captureAny())).captured.single
+              as PreferencesEntity;
+      expect(seeded.profileCompleted, true);
+      expect(seeded.currentCity, isNull);
+    });
+
     test(
-      'F-D4 trust-boundary (Temuan 2): remote completed TAPI all-defaults (tanpa kota, zona default) → TAK seed',
+      '#321: remote completed dengan zona bukan IANA ("WIB") → TAK seed',
       () async {
         when(
           () => local.read(),
         ).thenAnswer((_) async => PreferencesEntity.defaults);
-        // Temuan 2: lewat fromFirestore (JALUR PRODUKSI), bukan fromEntity. Doc all-defaults
-        // + profileCompleted:true lolos rules tapi BUKAN profil asli (tak ada kota, zona
-        // default) — mis. klien lama/buggy. fromFirestore meng-clamp timezone kosong → default,
-        // jadi cek "non-kosong" lama SELALU true; gerbang baru menolak by penanda profil asli.
         when(() => remote.fetch()).thenAnswer(
-          (_) async => PreferencesModel.fromFirestore(const {
-            'timezone': 'Asia/Jakarta',
-            'baseCurrency': 'IDR',
-            'homeCurrency': 'IDR',
-            'language': 'id',
-            'currentCountry': 'ID',
-            'homeCountry': 'ID',
-            'isPerantau': false,
-            'profileCompleted': true,
-            'schemaVersion': 1,
-          }),
+          (_) async =>
+              PreferencesModel.fromFirestore(dokumenTanpaKota(timezone: 'WIB')),
         );
-        when(() => remote.mirror(any())).thenAnswer((_) async {});
+        when(() => local.write(any())).thenAnswer((_) async {});
 
-        final r = await repo.syncOnLaunch(budgetOnboardingCompleted: false);
-        expect(r, const Right(unit));
-        verifyNever(
-          () => local.write(any()),
-        ); // jangan seed "completed" yg semu
+        await repo.syncOnLaunch(budgetOnboardingCompleted: false);
+        verifyNever(() => local.write(any()));
       },
     );
 

@@ -137,21 +137,12 @@ class PreferencesRepositoryImpl implements PreferencesRepository {
     }
   }
 
-  /// F-D4 (diperbaiki — audit Temuan 2): gerbang trust-boundary di sisi KONSUMSI.
-  /// CATATAN PENTING: `fromFirestore` (A3) sudah meng-clamp `timezone`/`baseCurrency`
-  /// kosong ke default, jadi cek "non-kosong" lama SELALU true lewat jalur `fetch()`
-  /// → tak menjaga apa pun. Yang benar-benar berbahaya: doc `{...defaults,
-  /// profileCompleted:true}` (klien lama/buggy) — semua default, tanpa kota, zona
-  /// default — lolos rules tapi BUKAN profil asli. Gerbang ini menolaknya: leg profil
-  /// asli (B4) SELALU memilih kota (`currentCity` terisi) ATAU menggeser zona via
-  /// escape-hatch (`timezone` ≠ default). (Jalur smart-default akun lama (E) sengaja
-  /// menulis defaults+completed TANPA gerbang ini — itu keputusan produk berbeda, §9.)
-  bool _isProfileValid(PreferencesEntity p) {
-    if (!p.timezone.contains('/')) return false; // bukan IANA wajar
-    final hasCity = (p.currentCity?.trim().isNotEmpty ?? false);
-    final movedTz = p.timezone != PreferencesEntity.defaults.timezone;
-    return hasCity || movedTz; // penanda leg profil asli pernah dijalankan
-  }
+  /// F-D4 — gerbang di sisi KONSUMSI: zona harus berbentuk IANA ("Asia/Jakarta"),
+  /// karena seluruh batas hari dan minggu dihitung darinya. Isian lain TIDAK jadi
+  /// syarat: kota memang opsional di form, dan cabang (E) sendiri menulis profil
+  /// bawaan yang selesai. Aturan lama menuntut kota atau zona bukan bawaan,
+  /// sehingga profil sah tanpa kota dipaksa diisi ulang (#321).
+  bool _isProfileValid(PreferencesEntity p) => p.timezone.contains('/');
 
   /// Mirror dgn timeout + swallow. SELALU dipanggil via `unawaited(...)` di jalur
   /// launch — JANGAN pernah menggantung splash (A2/F-D3) atau menggagalkan launch.
