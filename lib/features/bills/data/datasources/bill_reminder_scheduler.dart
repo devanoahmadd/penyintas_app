@@ -25,10 +25,15 @@ abstract class BillReminderScheduler {
   /// Bangun ulang seluruh jadwal pengingat dari daftar bill AKTIF.
   ///
   /// Idempoten: tiap bill di-cancel dulu, lalu dijadwalkan ulang bila layak.
+  ///
+  /// [masihSah] dipakai pemanggil yang bisa disalip logout: begitu `false`,
+  /// penjadwalan berhenti dan yang baru dipasang putaran ini dibatalkan,
+  /// supaya pengingat akun lama tidak hidup lagi di perangkat.
   Future<void> rescheduleAll(
     List<BillEntity> activeBills, {
     required int globalDaysBefore,
     required int globalHour,
+    bool Function()? masihSah,
   });
 
   /// Batalkan pengingat satu bill.
@@ -53,15 +58,19 @@ class BillReminderSchedulerImpl implements BillReminderScheduler {
     List<BillEntity> activeBills, {
     required int globalDaysBefore,
     required int globalHour,
+    bool Function()? masihSah,
   }) async {
+    bool sah() => masihSah?.call() ?? true;
     // Izin ditolak → berhenti tenang, jangan lempar. Tanpa izin, penjadwalan
     // tak akan pernah tampil; menunda lebih baik daripada crash.
     final granted = await _notifications.requestPermission();
     if (!granted) return;
 
     final now = _now();
+    final terpasang = <int>[];
 
     for (final bill in activeBills) {
+      if (!sah()) break;
       final notifId = BillReminderScheduler.notifIdOf(bill.id);
 
       // Selalu cancel dulu — membuat rescheduleAll idempoten dan membersihkan
@@ -93,6 +102,13 @@ class BillReminderSchedulerImpl implements BillReminderScheduler {
         body: _bodyFor(bill, leadDays),
         payload: 'bill:${bill.id}',
       );
+      terpasang.add(notifId);
+    }
+
+    if (!sah()) {
+      for (final id in terpasang) {
+        await _notifications.cancelBillReminder(id);
+      }
     }
   }
 

@@ -987,4 +987,62 @@ void main() {
       verify: (_) => expect(panggilan, 0),
     );
   });
+
+  group('kesimpulan ditunda sampai bootstrap selesai', () {
+    late StreamController<StreakSnapshot> kanal;
+    // Streak 7 (ruas baru), putus sebelumnya, dan jam bermasalah sekaligus:
+    // tiga kesimpulan yang tidak boleh ditarik dari data yang belum lengkap.
+    final isi = snap(streak: 7, anomaly: true, lastBreakDay: 20260829);
+
+    setUp(() {
+      kanal = StreamController<StreakSnapshot>();
+      when(() => watch()).thenAnswer((_) => kanal.stream);
+      when(() => repo.requestRecompute()).thenAnswer((_) => kanal.add(isi));
+      metaBerstatus();
+      bootstrapDone = false;
+    });
+
+    blocTest<StreakBloc, StreakState>(
+      'belum selesai → angka tampil, saveMeta tak dipanggil, tak ada '
+      'perayaan maupun banner putus',
+      build: buat,
+      act: (b) {
+        kanal.add(isi);
+        b.add(StreakSubscribed());
+      },
+      wait: const Duration(milliseconds: 40),
+      verify: (b) {
+        expect(b.state.status, StreakStatus.ready);
+        expect(b.state.snapshot?.currentStreak, 7);
+        expect(b.state.pendingCelebration, isNull);
+        expect(b.state.unacknowledgedBreakRun, isNull);
+        verifyNever(() => repo.saveMeta(any()));
+      },
+    );
+
+    blocTest<StreakBloc, StreakState>(
+      'sesudah selesai + StreakRefreshed dengan snapshot yang SAMA → meta '
+      'ditulis, perayaan muncul, anomali terhitung SEKALI',
+      build: buat,
+      act: (b) async {
+        kanal
+          ..add(isi)
+          ..add(isi);
+        b.add(StreakSubscribed());
+        await tunggu(30);
+        bootstrapDone = true;
+        b.add(StreakRefreshed());
+        await tunggu(30);
+        b.add(StreakRefreshed());
+      },
+      wait: const Duration(milliseconds: 40),
+      verify: (b) {
+        final ditulis = verify(() => repo.saveMeta(captureAny())).captured;
+        expect(ditulis, hasLength(1));
+        expect((ditulis.single as StreakMetaValues).clockAnomalyCount, 1);
+        expect(b.state.pendingCelebration, 7);
+        expect(b.state.unacknowledgedBreakRun, isNotNull);
+      },
+    );
+  });
 }

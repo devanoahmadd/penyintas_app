@@ -91,3 +91,10 @@ final class ChallengeEnabledToggled extends ChallengeEvent {
 final class ChallengeSessionReset extends ChallengeEvent {
   const ChallengeSessionReset();
 }
+
+/// `BootstrapCoordinator` selesai menarik data akun (atau habis batas
+/// tunggunya). Sebelum ini minggu lalu tidak boleh divonis: datanya mungkin
+/// belum tiba.
+final class ChallengeBootstrapCompleted extends ChallengeEvent {
+  const ChallengeBootstrapCompleted();
+}

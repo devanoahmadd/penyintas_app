@@ -41,6 +41,7 @@ class ChallengeBloc extends Bloc<ChallengeEvent, ChallengeState> {
     required SetChallengeEnabled setEnabled,
     required MarkChallengeResultSeen markResultSeen,
     required AppClock clock,
+    required bool Function() isBootstrapDone,
   }) : _watchInputs = watchInputs,
        _ensure = ensure,
        _changeCategory = changeCategory,
@@ -48,6 +49,7 @@ class ChallengeBloc extends Bloc<ChallengeEvent, ChallengeState> {
        _setEnabled = setEnabled,
        _markResultSeen = markResultSeen,
        _clock = clock,
+       _isBootstrapDone = isBootstrapDone,
        super(const ChallengeState()) {
     // M4 — `restartable()`: event ini di-dispatch di scope dashboard DAN di
     // rute /challenge, pada bloc singleton yang sama. Tanpa transformer, tiap
@@ -57,6 +59,7 @@ class ChallengeBloc extends Bloc<ChallengeEvent, ChallengeState> {
     on<ChallengeInputsUpdated>(_onInputsUpdated);
     on<ChallengeInputsFailed>(_onInputsFailed);
     on<ChallengeAppResumed>(_onAppResumed);
+    on<ChallengeBootstrapCompleted>(_onBootstrapCompleted);
     on<ChallengeCategoryChanged>(_onCategoryChanged);
     on<ChallengeWeekSkipped>(_onWeekSkipped);
     on<ChallengeResultDismissed>(_onResultDismissed);
@@ -71,6 +74,7 @@ class ChallengeBloc extends Bloc<ChallengeEvent, ChallengeState> {
   final SetChallengeEnabled _setEnabled;
   final MarkChallengeResultSeen _markResultSeen;
   final AppClock _clock;
+  final bool Function() _isBootstrapDone;
 
   /// Bahan terakhir dari stream. Hidup di field privat, BUKAN di state: ia
   /// bahan, bukan tampilan. Resume membutuhkannya karena ia merakit ulang
@@ -169,6 +173,17 @@ class ChallengeBloc extends Bloc<ChallengeEvent, ChallengeState> {
     ChallengeAppResumed event,
     Emitter<ChallengeState> emit,
   ) => _pastikanMingguIni(emit, _inputsTerakhir);
+
+  /// Tanpa bahan, `ensure` bisa berjalan saat budget belum ada lalu mengunci
+  /// minggu ini. Bahan yang menyusul memicunya sendiri lewat
+  /// [_onInputsUpdated].
+  Future<void> _onBootstrapCompleted(
+    ChallengeBootstrapCompleted event,
+    Emitter<ChallengeState> emit,
+  ) async {
+    if (_inputsTerakhir == null) return;
+    await _pastikanMingguIni(emit, _inputsTerakhir);
+  }
 
   // ── Aksi user ─────────────────────────────────────────────────────────────
 
@@ -346,6 +361,9 @@ class ChallengeBloc extends Bloc<ChallengeEvent, ChallengeState> {
     Emitter<ChallengeState> emit,
     ChallengeInputs? inputs,
   ) async {
+    // SEBELUM penjaga minggu dipasang: minggu yang terkunci di sini tidak akan
+    // dicoba lagi saat datanya tiba.
+    if (!_isBootstrapDone()) return;
     final mingguSekarang = weekKeyOf(_clock.now());
     if (state.lastEnsuredWeekKey == mingguSekarang) return;
     emit(state.copyWith(lastEnsuredWeekKey: mingguSekarang)); // SEBELUM await

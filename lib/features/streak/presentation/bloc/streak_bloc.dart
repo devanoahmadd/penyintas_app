@@ -42,9 +42,9 @@ class StreakBloc extends Bloc<StreakEvent, StreakState> {
     /// sesudah `reset()` saat logout — jadi tanpa batas ini, user baru yang
     /// offline bisa disambut skeleton selamanya.
     ///
-    /// D-10: 20 detik, BUKAN 6. `BootstrapCoordinator._run()` menjalankan
-    /// `_prefs.syncOnLaunch(...)` tanpa `timeout` sama sekali, jadi
-    /// terburuknya tidak berbatas. Jaring yang menyalak duluan mengembalikan
+    /// D-10: 20 detik, BUKAN 6. Bootstrap selesai paling lama 15 detik
+    /// (`OnboardingGate.pullTimeout`), dan jaring ini harus lebih panjang dari
+    /// itu. Jaring yang menyalak duluan mengembalikan
     /// persis kebohongan T24. Ia murni jaring pengaman — pelepas normalnya
     /// `StreakRefreshed` dari `BootstrapCoordinator.onComplete`.
     Duration restoringGrace = const Duration(seconds: 20),
@@ -247,6 +247,10 @@ class StreakBloc extends Bloc<StreakEvent, StreakState> {
     // saat pekerjaan async di bawah selesai — misalnya karena `restartable()`
     // membatalkannya ketika rute lain men-dispatch StreakSubscribed lagi.
     if (emit.isDone) return;
+    if (!_isBootstrapDone()) {
+      _tampilkanSementara(snapshot, emit, generasi);
+      return;
+    }
     final meta = await _repo.readMeta();
     // IB1: reset terjadi SELAMA `readMeta()` tertunda → jangan tulis balik
     // meta akun lama ke penyimpanan yang kini milik akun baru (atau kosong).
@@ -288,29 +292,15 @@ class StreakBloc extends Bloc<StreakEvent, StreakState> {
         snapshot.lastBreakDay != null &&
         snapshot.lastBreakDay != next.acknowledgedBreakDay;
 
-    // "Riwayat belum tiba" ≠ "streak nol". `hasStarted == false` sendirian
-    // tidak bisa membedakan user baru dari riwayat yang belum ditarik.
-    // `_restoringHabis` memberi keadaan itu batas waktu (S6).
-    final memulihkan =
-        !_isBootstrapDone() && !snapshot.hasStarted && !_restoringHabis;
-
     // M1: penjaga DULU. Serapan basi tidak boleh memasang timer yang lalu
     // menembakkan `add(...)` ke bloc yang sudah ditutup. IB1: `saveMeta()` di
     // atas juga sebuah `await` — reset bisa lewat selama itu, jadi generasi
     // dicek lagi di sini sebelum emit.
     if (emit.isDone || generasi != _generasi) return;
-    if (memulihkan) {
-      _armRestoringTimer();
-    } else {
-      // M2: keluar dari `restoring` secara normal juga harus mematikan
-      // timernya. Kalau tidak, ia tetap menyalak di detik ke-20 dan menyetel
-      // `_restoringHabis` semu — mematikan jaring S6 untuk sisa sesi.
-      _restoringTimer?.cancel();
-      _restoringTimer = null;
-    }
+    _matikanRestoringTimer();
     emit(
       state.copyWith(
-        status: memulihkan ? StreakStatus.restoring : StreakStatus.ready,
+        status: StreakStatus.ready,
         snapshot: snapshot,
         // I1: snapshot segar mengakhiri galat lama. Tanpa ini `failure`
         // menetap selamanya dan `status: ready` + `failure: CacheFailure`
@@ -326,6 +316,46 @@ class StreakBloc extends Bloc<StreakEvent, StreakState> {
       ),
     );
     _armMidnightTimer();
+  }
+
+  /// Tarikan riwayat masih berjalan: angkanya boleh tampil, kesimpulannya
+  /// belum. Tidak menulis StreakMeta, tidak merayakan ruas, tidak menyatakan
+  /// putus, dan tidak menyentuh [_anomaliSebelumnya] supaya transisinya tetap
+  /// terhitung sesudah bootstrap selesai (`StreakRefreshed` dari `onComplete`
+  /// memutar ulang snapshot-nya).
+  void _tampilkanSementara(
+    StreakSnapshot snapshot,
+    Emitter<StreakState> emit,
+    int generasi,
+  ) {
+    if (generasi != _generasi) return;
+    // "Riwayat belum tiba" ≠ "streak nol". `hasStarted == false` sendirian
+    // tidak bisa membedakan user baru dari riwayat yang belum ditarik.
+    // `_restoringHabis` memberi keadaan itu batas waktu (S6).
+    final memulihkan = !snapshot.hasStarted && !_restoringHabis;
+    if (memulihkan) {
+      _armRestoringTimer();
+    } else {
+      _matikanRestoringTimer();
+    }
+    emit(
+      state.copyWith(
+        status: memulihkan ? StreakStatus.restoring : StreakStatus.ready,
+        snapshot: snapshot,
+        clearFailure: true,
+        clearCelebration: true,
+        clearBreak: true,
+      ),
+    );
+    _armMidnightTimer();
+  }
+
+  /// M2: keluar dari `restoring` secara normal juga harus mematikan timernya.
+  /// Kalau tidak, ia tetap menyalak di detik ke-20 dan menyetel
+  /// `_restoringHabis` semu — mematikan jaring S6 untuk sisa sesi.
+  void _matikanRestoringTimer() {
+    _restoringTimer?.cancel();
+    _restoringTimer = null;
   }
 
   int _ruasTertinggiDicapai(int streak) =>

@@ -1,31 +1,36 @@
 import 'dart:async';
+
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart';
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/session/data_owner_guard.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_scheduler.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
 import 'package:penyintas_app/features/bills/domain/repositories/bill_repository.dart';
-import 'package:penyintas_app/features/budget/domain/repositories/budget_repository.dart';
 import 'package:penyintas_app/features/challenge/domain/repositories/challenge_repository.dart';
 import 'package:penyintas_app/features/goal/domain/repositories/goal_repository.dart';
-import 'package:penyintas_app/features/onboarding/data/datasources/onboarding_local_datasource.dart';
-import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
 import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
 import 'package:penyintas_app/features/streak/domain/repositories/streak_repository.dart';
 
-/// Gerbang bootstrap SATU-TEMBAK per sesi login (Temuan 1, Opsi 1).
-/// Menjalankan restorasi identity + budget + preferences (`syncOnLaunch`) SEKALI,
-/// dipakai bersama oleh splash (cold-start) DAN `_redirect` (fresh-login/deep-link)
-/// agar gerbang tak bergantung pada layar mana yang jadi entry-point. Memo `Future`
-/// → panggilan berikutnya menunggu Future yang sama (instan setelah selesai).
+/// Bootstrap satu kali per sesi login, dipakai bersama splash (cold-start) dan
+/// `_redirect` (fresh-login/deep-link).
+///
+/// Dua tahap:
+/// 1. [ensure] — ikat pemilik data, lalu mulai semua tarikan. Data lokal sudah
+///    lengkap → langsung selesai, jadi app terbuka tanpa menunggu jaringan.
+///    Belum → menunggu paling lama `stepTimeout`.
+/// 2. Latar — tunggu tarikan selesai atau habis batasnya, baru [isDone] +
+///    `onComplete`, pengingat tagihan, dan dorongan. Kesimpulan yang ditulis
+///    ke data (vonis tantangan, StreakMeta) menunggu [isDone].
 class BootstrapCoordinator {
   BootstrapCoordinator({
     required SyncUserSettingsUseCase syncUserSettings,
-    required BudgetRepository budgetRepository,
+    required OnboardingGate gate,
     required GoalRepository goalRepository,
-    required OnboardingLocalDataSource onboardingDs,
-    required PreferencesRepository prefsRepo,
     required BillRepository billRepository,
     required BillReminderScheduler billReminderScheduler,
     required BillReminderSettingsDatasource billReminderSettings,
@@ -33,14 +38,12 @@ class BootstrapCoordinator {
     required ChallengeRepository challengeRepository,
     required SplitRepository splitRepository,
     required DataOwnerGuard dataOwner,
-    required void Function()
-    onComplete, // produksi: () => resetOnboardingCache()
+    required SessionGuard session,
+    required void Function() onComplete,
     Duration stepTimeout = const Duration(seconds: 3),
   }) : _syncUserSettings = syncUserSettings,
-       _budget = budgetRepository,
+       _gate = gate,
        _goals = goalRepository,
-       _onboardingDs = onboardingDs,
-       _prefs = prefsRepo,
        _bills = billRepository,
        _billScheduler = billReminderScheduler,
        _billReminderSettings = billReminderSettings,
@@ -48,14 +51,13 @@ class BootstrapCoordinator {
        _challenge = challengeRepository,
        _splits = splitRepository,
        _dataOwner = dataOwner,
+       _session = session,
        _onComplete = onComplete,
        _stepTimeout = stepTimeout;
 
   final SyncUserSettingsUseCase _syncUserSettings;
-  final BudgetRepository _budget;
+  final OnboardingGate _gate;
   final GoalRepository _goals;
-  final OnboardingLocalDataSource _onboardingDs;
-  final PreferencesRepository _prefs;
   final BillRepository _bills;
   final BillReminderScheduler _billScheduler;
   final BillReminderSettingsDatasource _billReminderSettings;
@@ -63,96 +65,175 @@ class BootstrapCoordinator {
   final ChallengeRepository _challenge;
   final SplitRepository _splits;
   final DataOwnerGuard _dataOwner;
+  final SessionGuard _session;
   final void Function() _onComplete;
   final Duration _stepTimeout;
 
   Future<void>? _inflight;
+  bool _ensureBerjalan = false;
+
+  /// Pemilik data sudah diikat di sesi ini. Selama `false`, tidak satu pun
+  /// tarikan boleh jalan (V1).
+  bool _terikat = false;
+
+  /// Naik di [reset] dan [retry]; pekerjaan latar generasi lama berhenti di
+  /// langkah berikutnya.
+  int _generasi = 0;
+
   bool _done = false;
+
+  /// Tarikan sudah selesai atau habis batas tunggunya. BUKAN "tarikan sukses":
+  /// pengguna offline tidak boleh tertahan.
   bool get isDone => _done;
+
+  Future<void> _latarTerakhir = Future.value();
+
+  /// Selesai saat semua pekerjaan latar yang sudah dimulai selesai.
+  @visibleForTesting
+  Future<void> get settled => _latarTerakhir;
 
   /// Idempoten: jalan SEKALI per sesi; panggilan berikutnya menunggu Future yang sama.
   Future<void> ensure() => _inflight ??= _run();
 
   Future<void> _run() async {
-    // V1 — pemilik data DULU. Sengaja di luar try non-fatal: data milik akun
-    // lain tak boleh tampil atau dicampur restore (gagal-tertutup).
-    await _dataOwner.bindCurrentUser();
-    // Identity + budget + goal + bills paralel (restorasi data akun) — non-fatal.
+    final generasi = _generasi;
+    _ensureBerjalan = true;
     try {
-      await Future.wait([
-        _syncUserSettings(const NoParams()),
-        _budget.syncBudgetFromRemote().timeout(_stepTimeout),
-        _goals.syncGoalsFromRemote().timeout(_stepTimeout),
-        _bills.syncBillsFromRemote().timeout(_stepTimeout),
-        _streak.syncMarksFromRemote().timeout(_stepTimeout),
-        _challenge.syncChallengesFromRemote().timeout(_stepTimeout),
-        // A3 §6.5 — restore split paralel dengan fitur lain (tambahan tunggu
-        // ≈ 0). `timeout` = batas TAMPIL, bukan pembatalan: sisa halaman
-        // lanjut di latar belakang, dijaga SessionGuard (§6.4d).
-        _splits.syncSplitsFromRemote().timeout(_stepTimeout),
-        // §6.2 — hanya baris payloadState ≠ ok (biasanya nol baris).
-        _splits.reevaluatePayloadStates().timeout(_stepTimeout),
-      ]);
-    } catch (e, s) {
-      _recordNonFatal(e, s);
-    }
-    // Bootstrap preferences — butuh onboardingCompleted (smart-default akun lama, §9).
-    try {
-      final budgetDone = await _onboardingDs.isOnboardingCompleted();
-      await _prefs.syncOnLaunch(budgetOnboardingCompleted: budgetDone);
-    } catch (e, s) {
-      _recordNonFatal(e, s);
-    }
-    // Reschedule pengingat tagihan (Task 6.2) — pasca pull-all-on-first-sync
-    // di atas, device baru/reinstall/login akun lama langsung dapat pengingat
-    // tanpa perlu buka halaman Tagihan dulu. Non-fatal: kegagalan notif TIDAK
-    // boleh menggagalkan bootstrap.
-    try {
-      final activeResult = await _bills.watchActiveBills().first.timeout(
-        _stepTimeout,
-      );
-      final activeBills = activeResult.fold((_) => null, (bills) => bills);
-      if (activeBills != null) {
-        final settings = await _billReminderSettings.read();
-        await _billScheduler
-            .rescheduleAll(
-              activeBills,
-              globalDaysBefore: settings.daysBefore,
-              globalHour: settings.hour,
-            )
-            .timeout(_stepTimeout);
+      // V1 — pemilik data DULU, gagal-tertutup: data milik akun lain tak boleh
+      // tampil atau dicampur restore.
+      await _dataOwner.bindCurrentUser();
+      if (generasi != _generasi) return;
+      _terikat = true;
+      final token = _session.capture();
+      if (token == null) return;
+
+      final lokalLengkap = await _gate.isLocalComplete();
+      if (!_masihSah(generasi, token)) return;
+
+      final tarikan = Future.wait([_gate.pull(), _restore()]);
+      _mulaiLatar(generasi, token, tarikan);
+      if (!lokalLengkap) {
+        await tarikan.timeout(_stepTimeout, onTimeout: () => const []);
       }
-    } catch (e, s) {
-      _recordNonFatal(e, s);
+    } finally {
+      if (generasi == _generasi) _ensureBerjalan = false;
     }
-    // Dorong penanda yang belum sempat naik (D-9). SENGAJA di luar
-    // `Future.wait`: N panggilan jaringan berurutan tidak muat di jendela
-    // 3 detik, dan menaruhnya di dalam membuat timeout membatalkan
-    // pemulihan yang justru paling penting. Non-fatal.
+  }
+
+  /// Tarik ulang di sesi yang sama ("Coba lagi"). Selesai saat tarikan penentu
+  /// onboarding selesai; sisanya di latar.
+  Future<void> retry() {
+    if (_ensureBerjalan) return _inflight!;
+    // Tersegel = logout sedang berjalan. Mengikat ulang di sini akan membuka
+    // lagi segelnya.
+    final token = _session.capture();
+    if (token == null) return Future.value();
+    if (!_terikat) {
+      // Belum pernah terikat (atau pengikatannya gagal): ulangi dari awal,
+      // jangan menarik di atas data yang pemiliknya belum pasti.
+      _inflight = null;
+      return ensure();
+    }
+    final generasi = ++_generasi;
+    final penentu = _gate.pull();
+    _mulaiLatar(generasi, token, Future.wait([penentu, _restore()]));
+    return penentu;
+  }
+
+  bool _masihSah(int generasi, SessionToken token) =>
+      generasi == _generasi && _session.isCurrent(token);
+
+  /// Pemulihan data akun selain penentu onboarding, paralel. Tiap tarikan
+  /// punya batas sendiri dan gagal sendiri; tidak pernah melempar.
+  Future<void> _restore() => Future.wait([
+    _aman(() => _syncUserSettings(const NoParams())),
+    _aman(_goals.syncGoalsFromRemote),
+    _aman(_bills.syncBillsFromRemote),
+    _aman(_streak.syncMarksFromRemote),
+    _aman(_challenge.syncChallengesFromRemote),
+    // A3 §6.5 — `timeout` = batas tunggu, bukan pembatalan: sisa halaman
+    // lanjut di latar belakang, dijaga SessionGuard (§6.4d).
+    _aman(_splits.syncSplitsFromRemote),
+    // §6.2 — hanya baris payloadState ≠ ok (biasanya nol baris).
+    _aman(_splits.reevaluatePayloadStates),
+  ]);
+
+  Future<void> _aman(
+    Future<Object?> Function() kerja, [
+    Duration? batas,
+  ]) async {
     try {
-      await _streak.pushPendingMarks().timeout(const Duration(seconds: 15));
+      await kerja().timeout(batas ?? _stepTimeout);
     } catch (e, s) {
       _recordNonFatal(e, s);
     }
-    // Dorongan tantangan — blok TERPISAH dengan anggaran waktunya sendiri,
-    // sama alasannya dengan dorongan penanda di atas (D-9). Menaruhnya di
-    // dalam `Future.wait` tarikan ber-timeout 3 detik membuat tarikan tak
-    // pernah jalan — dan di Fase 1 itu lolos SELURUH test. Non-fatal.
-    try {
-      await _challenge.pushPendingChallenges().timeout(
-        const Duration(seconds: 15),
-      );
-    } catch (e, s) {
-      _recordNonFatal(e, s);
-    }
+  }
+
+  void _mulaiLatar(int generasi, SessionToken token, Future<void> tarikan) {
+    _latarTerakhir = Future.wait([
+      _latarTerakhir,
+      _latar(generasi, token, tarikan),
+    ]);
+  }
+
+  /// [_masihSah] diperiksa sebelum TIAP langkah: sapuan logout menaikkan epoch
+  /// lebih awal daripada [reset], dan sejak itu tidak satu pun langkah boleh
+  /// menyentuh perangkat atau cloud atas nama akun lama.
+  Future<void> _latar(
+    int generasi,
+    SessionToken token,
+    Future<void> tarikan,
+  ) async {
+    bool sah() => _masihSah(generasi, token);
+
+    await tarikan;
+    if (!sah()) return;
     _done = true;
-    _onComplete(); // reset cache guard SEKALI → pembaca berikutnya lihat state ter-bootstrap
+    try {
+      _onComplete();
+    } catch (e, s) {
+      _recordNonFatal(e, s);
+    }
+
+    // Device baru/reinstall langsung dapat pengingat tagihan tanpa perlu
+    // membuka halaman Tagihan dulu.
+    await _aman(() => _jadwalkanPengingat(token));
+
+    // Dorongan punya anggaran waktu sendiri (D-9): N panggilan jaringan
+    // berurutan tidak muat di `stepTimeout`.
+    const batasDorong = Duration(seconds: 15);
+    if (!sah()) return;
+    await _aman(_streak.pushPendingMarks, batasDorong);
+    if (!sah()) return;
+    await _aman(_challenge.pushPendingChallenges, batasDorong);
+  }
+
+  Future<void> _jadwalkanPengingat(SessionToken token) async {
+    final hasil = await _bills.watchActiveBills().first.timeout(_stepTimeout);
+    final aktif = hasil.fold((_) => null, (bills) => bills);
+    if (aktif == null) return;
+    final settings = await _billReminderSettings.read();
+    // Hanya SESI, bukan generasi: `retry()` di akun yang sama tidak membuat
+    // jadwal ini salah, dan membatalkannya bisa menghapus pengingat yang baru
+    // dipasang generasi berikutnya (ID-nya sama).
+    bool masihSah() => _session.isCurrent(token);
+    if (!masihSah()) return;
+    await _billScheduler.rescheduleAll(
+      aktif,
+      globalDaysBefore: settings.daysBefore,
+      globalHour: settings.hour,
+      masihSah: masihSah,
+    );
   }
 
   /// Dipanggil saat logout agar user berikutnya bootstrap dari awal.
   void reset() {
+    _generasi++;
     _inflight = null;
+    _ensureBerjalan = false;
+    _terikat = false;
     _done = false;
+    _gate.reset();
   }
 
   static void _recordNonFatal(Object e, StackTrace s) {

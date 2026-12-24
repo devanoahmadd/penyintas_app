@@ -6,13 +6,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/session/data_owner_guard.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_scheduler.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:penyintas_app/features/bills/domain/repositories/bill_repository.dart';
+import 'package:penyintas_app/features/budget/domain/entities/budget_settings_entity.dart';
 import 'package:penyintas_app/features/budget/domain/repositories/budget_repository.dart';
 import 'package:penyintas_app/features/challenge/domain/repositories/challenge_repository.dart';
 import 'package:penyintas_app/features/goal/domain/repositories/goal_repository.dart';
@@ -48,6 +52,8 @@ class _MockSplitRepo extends Mock implements SplitRepository {}
 
 class _MockDataOwner extends Mock implements DataOwnerGuard {}
 
+class _MockSession extends Mock implements SessionGuard {}
+
 void main() {
   late _MockSyncUserSettings syncUserSettings;
   late _MockBudgetRepo budgetRepo;
@@ -61,12 +67,17 @@ void main() {
   late _MockChallengeRepo challengeRepo;
   late _MockSplitRepo splitRepo;
   late _MockDataOwner dataOwner;
+  late _MockSession session;
+  late SessionToken? token;
+  late OnboardingGate gate;
   late int onCompleteCalls;
 
   setUpAll(() {
     registerFallbackValue(const NoParams());
     registerFallbackValue(PreferencesEntity.defaults);
     registerFallbackValue(<BillEntity>[]);
+    registerFallbackValue(const SessionToken('u', 0));
+    registerFallbackValue(() => true);
   });
   setUp(() {
     syncUserSettings = _MockSyncUserSettings();
@@ -81,6 +92,16 @@ void main() {
     challengeRepo = _MockChallengeRepo();
     splitRepo = _MockSplitRepo();
     dataOwner = _MockDataOwner();
+    session = _MockSession();
+    token = const SessionToken('u1', 0);
+    when(() => session.capture()).thenAnswer((_) => token);
+    when(
+      () => session.isCurrent(any()),
+    ).thenAnswer((i) => i.positionalArguments.first == token);
+    // Default: data lokal BELUM lengkap (profil default) → ensure() menunggu.
+    when(
+      () => prefsRepo.read(),
+    ).thenAnswer((_) async => PreferencesEntity.defaults);
     when(() => dataOwner.bindCurrentUser()).thenAnswer((_) async {});
     onCompleteCalls = 0;
     when(
@@ -112,6 +133,7 @@ void main() {
         any(),
         globalDaysBefore: any(named: 'globalDaysBefore'),
         globalHour: any(named: 'globalHour'),
+        masihSah: any(named: 'masihSah'),
       ),
     ).thenAnswer((_) async {});
     when(
@@ -132,28 +154,92 @@ void main() {
     ).thenAnswer((_) async => const Right(0));
   });
 
-  BootstrapCoordinator build({Duration? stepTimeout}) => BootstrapCoordinator(
-    syncUserSettings: syncUserSettings,
-    budgetRepository: budgetRepo,
-    goalRepository: goalRepo,
-    onboardingDs: onbDs,
-    prefsRepo: prefsRepo,
-    billRepository: billRepo,
-    billReminderScheduler: billScheduler,
-    billReminderSettings: billReminderSettingsDs,
-    streakRepository: streakRepo,
-    challengeRepository: challengeRepo,
-    splitRepository: splitRepo,
-    dataOwner: dataOwner,
-    onComplete: () => onCompleteCalls++,
-    stepTimeout: stepTimeout ?? const Duration(seconds: 3),
+  /// Gate ASLI, bukan tiruan: urutan budget → profil dan jawaban terlambat
+  /// ikut teruji bersama koordinator.
+  BootstrapCoordinator build({Duration? stepTimeout, Duration? pullTimeout}) {
+    gate = OnboardingGate(
+      budgetRepository: budgetRepo,
+      onboardingDs: onbDs,
+      prefsRepo: prefsRepo,
+      session: session,
+      pullTimeout: pullTimeout ?? const Duration(seconds: 15),
+    );
+    return BootstrapCoordinator(
+      syncUserSettings: syncUserSettings,
+      gate: gate,
+      goalRepository: goalRepo,
+      billRepository: billRepo,
+      billReminderScheduler: billScheduler,
+      billReminderSettings: billReminderSettingsDs,
+      streakRepository: streakRepo,
+      challengeRepository: challengeRepo,
+      splitRepository: splitRepo,
+      dataOwner: dataOwner,
+      session: session,
+      onComplete: () => onCompleteCalls++,
+      stepTimeout: stepTimeout ?? const Duration(seconds: 3),
+    );
+  }
+
+  void lokalLengkap() => when(() => prefsRepo.read()).thenAnswer(
+    (_) async => PreferencesEntity.defaults.copyWith(profileCompleted: true),
   );
+
+  void semuaTarikanMacet() {
+    when(
+      () => syncUserSettings(any()),
+    ).thenAnswer((_) => Completer<Either<Failure, Unit>>().future);
+    when(() => budgetRepo.syncBudgetFromRemote()).thenAnswer(
+      (_) => Completer<Either<Failure, BudgetSettingsEntity?>>().future,
+    );
+    when(
+      () => goalRepo.syncGoalsFromRemote(),
+    ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+    when(
+      () => billRepo.syncBillsFromRemote(),
+    ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+    when(
+      () => streakRepo.syncMarksFromRemote(),
+    ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+    when(
+      () => challengeRepo.syncChallengesFromRemote(),
+    ).thenAnswer((_) => Completer<Either<Failure, void>>().future);
+    when(
+      () => splitRepo.syncSplitsFromRemote(),
+    ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+    when(
+      () => splitRepo.reevaluatePayloadStates(),
+    ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+  }
+
+  void verifyPengingat(int n) => verify(
+    () => billScheduler.rescheduleAll(
+      any(),
+      globalDaysBefore: any(named: 'globalDaysBefore'),
+      globalHour: any(named: 'globalHour'),
+      masihSah: any(named: 'masihSah'),
+    ),
+  ).called(n);
+
+  void verifyTanpaPengingatDanDorongan() {
+    verifyNever(
+      () => billScheduler.rescheduleAll(
+        any(),
+        globalDaysBefore: any(named: 'globalDaysBefore'),
+        globalHour: any(named: 'globalHour'),
+        masihSah: any(named: 'masihSah'),
+      ),
+    );
+    verifyNever(() => streakRepo.pushPendingMarks());
+    verifyNever(() => challengeRepo.pushPendingChallenges());
+  }
 
   test(
     'ensure() menjalankan keenam langkah sync + onComplete (reset cache guard) SEKALI',
     () async {
       final c = build();
       await c.ensure();
+      await c.settled;
       verify(() => syncUserSettings(any())).called(1);
       verify(() => budgetRepo.syncBudgetFromRemote()).called(1);
       verify(() => goalRepo.syncGoalsFromRemote()).called(1);
@@ -173,6 +259,7 @@ void main() {
       'langkah lain selesai', () async {
     final c = build();
     await c.ensure();
+    await c.settled;
     verify(() => streakRepo.pushPendingMarks()).called(1);
   });
 
@@ -183,7 +270,8 @@ void main() {
     ).thenThrow(Exception('offline'));
     when(() => streakRepo.pushPendingMarks()).thenThrow(Exception('offline'));
     final c = build();
-    await c.ensure(); // tak melempar
+    await c.ensure();
+    await c.settled; // tak melempar
     verify(
       () => prefsRepo.syncOnLaunch(
         budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
@@ -196,12 +284,14 @@ void main() {
       'bills (device baru/reinstall langsung dapat pengingat)', () async {
     final c = build();
     await c.ensure();
+    await c.settled;
     verify(() => billRepo.syncBillsFromRemote()).called(1);
     verify(
       () => billScheduler.rescheduleAll(
         any(),
         globalDaysBefore: 1,
         globalHour: 9,
+        masihSah: any(named: 'masihSah'),
       ),
     ).called(1);
   });
@@ -214,10 +304,12 @@ void main() {
           any(),
           globalDaysBefore: any(named: 'globalDaysBefore'),
           globalHour: any(named: 'globalHour'),
+          masihSah: any(named: 'masihSah'),
         ),
       ).thenThrow(Exception('notif error'));
       final c = build();
-      await c.ensure(); // tak melempar
+      await c.ensure();
+      await c.settled; // tak melempar
       expect(c.isDone, true);
       expect(onCompleteCalls, 1);
     },
@@ -227,6 +319,7 @@ void main() {
     final c = build();
     await Future.wait([c.ensure(), c.ensure()]);
     await c.ensure();
+    await c.settled;
     verify(
       () => prefsRepo.syncOnLaunch(
         budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
@@ -235,30 +328,47 @@ void main() {
     expect(onCompleteCalls, 1); // onComplete tak berulang tiap ensure()
   });
 
-  test(
-    'non-fatal: identity/budget gagal → syncOnLaunch tetap jalan, ensure() selesai',
-    () async {
-      when(() => syncUserSettings(any())).thenThrow(Exception('offline'));
-      when(
-        () => budgetRepo.syncBudgetFromRemote(),
-      ).thenThrow(Exception('offline'));
-      final c = build();
-      await c.ensure(); // tak melempar
-      verify(
-        () => prefsRepo.syncOnLaunch(
-          budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
-        ),
-      ).called(1);
-      expect(c.isDone, true);
-    },
-  );
+  test('non-fatal: identity gagal → syncOnLaunch tetap jalan, ensure() '
+      'selesai', () async {
+    when(() => syncUserSettings(any())).thenThrow(Exception('offline'));
+    final c = build();
+    await c.ensure(); // tak melempar
+    await c.settled;
+    verify(
+      () => prefsRepo.syncOnLaunch(
+        budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
+      ),
+    ).called(1);
+    expect(c.isDone, true);
+  });
+
+  // Harapan lama ("budget gagal → syncOnLaunch tetap jalan") sengaja dibalik:
+  // menyimpulkan profil tanpa tahu budgetnya membuka form profil untuk akun
+  // lama.
+  test('non-fatal: budget gagal → profil TIDAK ditarik, ensure() tetap '
+      'selesai', () async {
+    when(
+      () => budgetRepo.syncBudgetFromRemote(),
+    ).thenThrow(Exception('offline'));
+    final c = build();
+    await c.ensure(); // tak melempar
+    await c.settled;
+    verifyNever(
+      () => prefsRepo.syncOnLaunch(
+        budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
+      ),
+    );
+    expect(c.isDone, true);
+  });
 
   test('reset(): user berikutnya bootstrap dari awal', () async {
     final c = build();
     await c.ensure();
+    await c.settled;
     c.reset();
     expect(c.isDone, false);
     await c.ensure();
+    await c.settled;
     // V1 — login berikutnya WAJIB mengikat pemilik lagi (bukan memo per proses).
     verify(() => dataOwner.bindCurrentUser()).called(2);
     verify(
@@ -276,7 +386,8 @@ void main() {
         () => goalRepo.syncGoalsFromRemote(),
       ).thenThrow(Exception('offline'));
       final c = build();
-      await c.ensure(); // tak melempar
+      await c.ensure();
+      await c.settled; // tak melempar
       verify(
         () => prefsRepo.syncOnLaunch(
           budgetOnboardingCompleted: any(named: 'budgetOnboardingCompleted'),
@@ -289,6 +400,7 @@ void main() {
   test('tarikan tantangan ikut blok pull paralel', () async {
     final c = build();
     await c.ensure();
+    await c.settled;
     verify(() => challengeRepo.syncChallengesFromRemote()).called(1);
   });
 
@@ -312,6 +424,7 @@ void main() {
 
     final c = build(stepTimeout: const Duration(milliseconds: 50));
     await c.ensure();
+    await c.settled;
 
     expect(dorongSelesai, isTrue);
   });
@@ -353,6 +466,7 @@ void main() {
       ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
       final c = build(stepTimeout: const Duration(milliseconds: 10));
       await c.ensure().timeout(const Duration(seconds: 2));
+      await c.settled.timeout(const Duration(seconds: 2));
       expect(c.isDone, isTrue);
     },
     timeout: const Timeout(Duration(seconds: 10)),
@@ -377,6 +491,7 @@ void main() {
     ).thenAnswer((_) async => const Left(ServerFailure()));
     final a = build();
     await a.ensure();
+    await a.settled;
     expect(a.isDone, isTrue);
 
     when(
@@ -384,6 +499,7 @@ void main() {
     ).thenAnswer((_) async => throw StateError('gagal'));
     final b = build();
     await b.ensure();
+    await b.settled;
     expect(b.isDone, isTrue);
     verify(
       () => prefsRepo.syncOnLaunch(
@@ -395,8 +511,10 @@ void main() {
   test('T14.56 · reset(): sesi berikut menarik split lagi', () async {
     final c = build();
     await c.ensure();
+    await c.settled;
     c.reset();
     await c.ensure();
+    await c.settled;
     verify(() => splitRepo.syncSplitsFromRemote()).called(2);
     verify(() => splitRepo.reevaluatePayloadStates()).called(2);
   });
@@ -483,7 +601,9 @@ void main() {
       urutan.add('bind');
     });
     catatSemuaLangkah(urutan);
-    await build().ensure();
+    final c = build();
+    await c.ensure();
+    await c.settled;
     expect(urutan.first, 'bind');
     expect(urutan, containsAll(semuaLangkah));
   });
@@ -521,4 +641,229 @@ void main() {
       expect(onCompleteCalls, 0);
     },
   );
+
+  group('dua tahap', () {
+    const cepat = Duration(milliseconds: 30);
+
+    test(
+      'data lokal lengkap: ensure() selesai walau SEMUA tarikan macet',
+      () async {
+        lokalLengkap();
+        semuaTarikanMacet();
+        final c = build();
+        await c.ensure().timeout(const Duration(milliseconds: 200));
+        expect(c.isDone, isFalse, reason: 'kesimpulan masih ditunda');
+      },
+    );
+
+    test('data lokal belum lengkap: ensure() menunggu paling lama '
+        'stepTimeout, tarikan lanjut', () async {
+      final macet = Completer<Either<Failure, BudgetSettingsEntity?>>();
+      when(
+        () => budgetRepo.syncBudgetFromRemote(),
+      ).thenAnswer((_) => macet.future);
+      final c = build(stepTimeout: cepat);
+      final jam = Stopwatch()..start();
+      await c.ensure().timeout(const Duration(seconds: 2));
+      expect(jam.elapsed, greaterThanOrEqualTo(cepat));
+      expect(gate.budgetAnswered, isFalse);
+
+      macet.complete(const Right(null));
+      await c.settled;
+      expect(gate.budgetAnswered, isTrue);
+      expect(c.isDone, isTrue);
+    });
+
+    test(
+      'semua tarikan macet: isDone tetap menjadi true sesudah batas tunggu',
+      () async {
+        lokalLengkap();
+        semuaTarikanMacet();
+        final c = build(stepTimeout: cepat, pullTimeout: cepat);
+        await c.ensure();
+        await c.settled.timeout(const Duration(seconds: 2));
+        expect(c.isDone, isTrue);
+        expect(onCompleteCalls, 1);
+      },
+    );
+
+    test('dorongan streak/tantangan yang macet tidak menahan ensure() maupun '
+        'isDone', () async {
+      when(
+        () => streakRepo.pushPendingMarks(),
+      ).thenAnswer((_) => Completer<int>().future);
+      when(
+        () => challengeRepo.pushPendingChallenges(),
+      ).thenAnswer((_) => Completer<Either<Failure, void>>().future);
+      final c = build();
+      await c.ensure().timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(c.isDone, isTrue);
+      expect(onCompleteCalls, 1);
+    });
+
+    test('reset() selagi latar berjalan → isDone tetap false, onComplete tak '
+        'dipanggil', () async {
+      lokalLengkap();
+      final macet = Completer<Either<Failure, int>>();
+      when(
+        () => goalRepo.syncGoalsFromRemote(),
+      ).thenAnswer((_) => macet.future);
+      final c = build();
+      await c.ensure();
+      c.reset();
+      macet.complete(const Right(0));
+      await c.settled;
+      expect(c.isDone, isFalse);
+      expect(onCompleteCalls, 0);
+      verifyTanpaPengingatDanDorongan();
+    });
+
+    test('reset() meneruskan ke gate', () async {
+      final c = build();
+      await c.ensure();
+      await c.settled;
+      expect(gate.profileAnswered, isTrue);
+      c.reset();
+      expect(gate.profileAnswered, isFalse);
+    });
+
+    test('sapuan selagi latar berjalan (sebelum signOut) → rescheduleAll & '
+        'dorongan tak dipanggil', () async {
+      lokalLengkap();
+      final macet = Completer<Either<Failure, int>>();
+      when(
+        () => goalRepo.syncGoalsFromRemote(),
+      ).thenAnswer((_) => macet.future);
+      final c = build();
+      await c.ensure();
+      token = null; // clearAllLocalData: epoch naik + segel tertutup
+      macet.complete(const Right(0));
+      await c.settled;
+      verifyTanpaPengingatDanDorongan();
+      expect(c.isDone, isFalse);
+    });
+
+    test('sapuan di antara pengingat dan dorongan → dorongan tak '
+        'dipanggil', () async {
+      // Diperiksa DI LUAR tiruan: galat `expect` di dalamnya ditelan
+      // penangkap non-fatal koordinator.
+      final sah = <bool>[];
+      when(
+        () => billScheduler.rescheduleAll(
+          any(),
+          globalDaysBefore: any(named: 'globalDaysBefore'),
+          globalHour: any(named: 'globalHour'),
+          masihSah: any(named: 'masihSah'),
+        ),
+      ).thenAnswer((i) async {
+        final masihSah = i.namedArguments[#masihSah] as bool Function();
+        sah.add(masihSah());
+        token = null;
+        sah.add(masihSah());
+      });
+      final c = build();
+      await c.ensure();
+      await c.settled;
+      expect(sah, [true, false], reason: 'penjadwal harus tahu sesinya habis');
+      verifyNever(() => streakRepo.pushPendingMarks());
+      verifyNever(() => challengeRepo.pushPendingChallenges());
+    });
+  });
+
+  group('retry()', () {
+    test(
+      'menarik ulang di sesi yang sama, onComplete dipanggil lagi',
+      () async {
+        final jawaban = <Either<Failure, BudgetSettingsEntity?>>[
+          const Left(ServerFailure()),
+          const Right(null),
+        ];
+        when(
+          () => budgetRepo.syncBudgetFromRemote(),
+        ).thenAnswer((_) async => jawaban.removeAt(0));
+        final c = build();
+        await c.ensure();
+        await c.settled;
+        expect(gate.budgetAnswered, isFalse);
+
+        await c.retry();
+        expect(gate.profileAnswered, isTrue);
+        expect(c.isDone, isTrue, reason: 'tidak pernah diturunkan');
+        await c.settled;
+        expect(onCompleteCalls, 2);
+        verify(() => dataOwner.bindCurrentUser()).called(1);
+        verify(() => goalRepo.syncGoalsFromRemote()).called(2);
+      },
+    );
+
+    test('sesudah ensure() selesai tetapi latar pertama belum → isDone '
+        'menjadi true; pengingat dan dorongan jalan tepat sekali', () async {
+      lokalLengkap();
+      final macet = Completer<Either<Failure, int>>();
+      var n = 0;
+      when(() => goalRepo.syncGoalsFromRemote()).thenAnswer(
+        (_) => n++ == 0 ? macet.future : Future.value(const Right(0)),
+      );
+      final c = build();
+      await c.ensure();
+      expect(c.isDone, isFalse);
+      await c.retry();
+      await pumpEventQueue();
+      expect(c.isDone, isTrue);
+      macet.complete(const Right(0));
+      await c.settled;
+      expect(onCompleteCalls, 1);
+      verifyPengingat(1);
+      verify(() => streakRepo.pushPendingMarks()).called(1);
+      verify(() => challengeRepo.pushPendingChallenges()).called(1);
+    });
+
+    test('selagi ensure() berjalan → ikut Future yang sama', () async {
+      final macet = Completer<Either<Failure, int>>();
+      when(
+        () => goalRepo.syncGoalsFromRemote(),
+      ).thenAnswer((_) => macet.future);
+      final c = build();
+      final e = c.ensure();
+      final r = c.retry();
+      expect(identical(e, r), isTrue);
+      macet.complete(const Right(0));
+      await r;
+      await c.settled;
+      verify(() => goalRepo.syncGoalsFromRemote()).called(1);
+    });
+
+    test('saat sesi tersegel → tak menarik, tak bind', () async {
+      final c = build();
+      await c.ensure();
+      await c.settled;
+      clearInteractions(goalRepo);
+      clearInteractions(dataOwner);
+      token = null;
+      await c.retry();
+      await c.settled;
+      c.reset(); // logout: memo hilang, segel masih tertutup
+      await c.retry();
+      verifyNever(() => goalRepo.syncGoalsFromRemote());
+      verifyNever(() => dataOwner.bindCurrentUser());
+      expect(c.isDone, isFalse);
+    });
+
+    test('bind sempat gagal → retry() mengikat ulang sebelum menarik apa '
+        'pun', () async {
+      when(
+        () => dataOwner.bindCurrentUser(),
+      ).thenAnswer((_) async => throw StateError('sapuan gagal'));
+      final c = build();
+      await expectLater(c.ensure(), throwsStateError);
+      await expectLater(c.retry(), throwsStateError);
+      verifyNever(() => goalRepo.syncGoalsFromRemote());
+
+      when(() => dataOwner.bindCurrentUser()).thenAnswer((_) async {});
+      await c.retry();
+      await c.settled;
+      expect(c.isDone, isTrue);
+    });
+  });
 }

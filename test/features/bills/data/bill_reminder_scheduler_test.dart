@@ -215,4 +215,43 @@ void main() {
       verify(() => mockNotif.cancelBillReminder(2000042)).called(1);
     },
   );
+
+  test('sesi berganti di tengah → tagihan berikutnya tak dijadwalkan, yang '
+      'baru dipasang dibatalkan', () async {
+    var sah = true;
+    final terpasang = <int>{2000099}; // pengingat lain tak boleh ikut hilang
+    when(() => mockNotif.cancelBillReminder(any())).thenAnswer((i) async {
+      terpasang.remove(i.positionalArguments.first);
+    });
+    when(
+      () => mockNotif.scheduleBillReminder(
+        id: any(named: 'id'),
+        scheduledDate: any(named: 'scheduledDate'),
+        title: any(named: 'title'),
+        body: any(named: 'body'),
+        payload: any(named: 'payload'),
+      ),
+    ).thenAnswer((i) async {
+      terpasang.add(i.namedArguments[#id] as int);
+      if (i.namedArguments[#id] == 2000002) sah = false; // logout di sini
+    });
+
+    await scheduler.rescheduleAll(
+      [_makeBill(id: 1), _makeBill(id: 2), _makeBill(id: 3)],
+      globalDaysBefore: 2,
+      globalHour: 9,
+      masihSah: () => sah,
+    );
+
+    expect(terpasang, {2000099});
+    verifyNever(
+      () => mockNotif.scheduleBillReminder(
+        id: 2000003,
+        scheduledDate: any(named: 'scheduledDate'),
+        title: any(named: 'title'),
+        body: any(named: 'body'),
+        payload: any(named: 'payload'),
+      ),
+    );
+  });
 }

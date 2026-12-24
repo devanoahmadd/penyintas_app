@@ -165,6 +165,7 @@ class _BlocTercatat extends ChallengeBloc {
     required super.setEnabled,
     required super.markResultSeen,
     required super.clock,
+    required super.isBootstrapDone,
   });
 
   final List<ChallengeEvent> tercatat = [];
@@ -262,9 +263,11 @@ void main() {
   late _MockSetEnabled setEnabled;
   late _MockMarkSeen markSeen;
   late int ensureCalls;
+  var bootstrapDone = true;
   _BlocTercatat? bloc;
 
   setUp(() async {
+    bootstrapDone = true;
     db = AppDatabase(NativeDatabase.memory());
     local = ChallengeLocalDatasourceImpl(db);
     sakelar = ChallengeSettingsDatasourceImpl(db);
@@ -351,6 +354,7 @@ void main() {
     setEnabled: setEnabled,
     markResultSeen: markSeen,
     clock: clock,
+    isBootstrapDone: () => bootstrapDone,
   );
 
   /// Mengalihkan `ensureMock` ke usecase SUNGGUHAN — tetap terhitung.
@@ -1164,5 +1168,48 @@ void main() {
     await _tunggu();
 
     expect(b.state.failure, isA<ValidationFailure>());
+  });
+
+  group('kesimpulan ditunda sampai bootstrap selesai', () {
+    test('bootstrap belum selesai → snapshot tampil, ensure tak dipanggil, '
+        'lastEnsuredWeekKey tetap null', () async {
+      bootstrapDone = false;
+      final b = buatBloc()..add(const ChallengeStarted());
+      await tungguSampai(() => b.state.snapshot != null);
+      await _tunggu();
+      expect(ensureCalls, 0);
+      expect(b.state.lastEnsuredWeekKey, isNull);
+    });
+
+    test('ChallengeBootstrapCompleted sesudah inputs ada → ensure '
+        'sekali', () async {
+      bootstrapDone = false;
+      final b = buatBloc()..add(const ChallengeStarted());
+      await tungguSampai(() => b.state.snapshot != null);
+      bootstrapDone = true;
+      b
+        ..add(const ChallengeBootstrapCompleted())
+        ..add(const ChallengeBootstrapCompleted());
+      await _tunggu();
+      expect(ensureCalls, 1);
+      expect(b.state.lastEnsuredWeekKey, _mingguIni);
+    });
+
+    test('ChallengeBootstrapCompleted tanpa inputs → ensure tak dipanggil, '
+        'minggu tak terkunci', () async {
+      final b = buatBloc()..add(const ChallengeBootstrapCompleted());
+      await _tunggu(50);
+      expect(ensureCalls, 0);
+      expect(b.state.lastEnsuredWeekKey, isNull);
+    });
+
+    test('resume sebelum bootstrap selesai → ensure tak dipanggil', () async {
+      bootstrapDone = false;
+      final b = buatBloc()..add(const ChallengeStarted());
+      await tungguSampai(() => b.state.snapshot != null);
+      b.add(const ChallengeAppResumed());
+      await _tunggu(50);
+      expect(ensureCalls, 0);
+    });
   });
 }

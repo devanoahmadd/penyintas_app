@@ -43,6 +43,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/routing/app_router.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/features/challenge/data/datasources/challenge_local_datasource.dart';
 import 'package:penyintas_app/features/challenge/data/datasources/challenge_remote_datasource.dart';
 import 'package:penyintas_app/features/challenge/data/datasources/challenge_settings_datasource.dart';
@@ -57,6 +58,7 @@ import 'package:penyintas_app/features/challenge/domain/usecases/set_challenge_e
 import 'package:penyintas_app/features/challenge/domain/usecases/skip_challenge_week.dart';
 import 'package:penyintas_app/features/challenge/domain/usecases/watch_challenge_snapshot.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
+import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/di/split_injection.dart';
 import 'package:penyintas_app/core/session/data_owner_guard.dart';
@@ -417,16 +419,23 @@ void _initOnboarding() {
   sl.registerLazySingleton<OnboardingGuard>(
     () => OnboardingGuard(onboardingDs: sl(), prefsRepo: sl()),
   );
+  sl.registerLazySingleton<OnboardingGate>(
+    () => OnboardingGate(
+      budgetRepository: sl(),
+      onboardingDs: sl(),
+      prefsRepo: sl(),
+      session: sl(),
+    ),
+  );
   // D2/Temuan 1: gerbang bootstrap ber-memo per-sesi, dipakai bersama splash
   // (cold-start) DAN _redirect (fresh-login/deep-link). onComplete me-reset cache
-  // guard SEKALI agar pembaca berikutnya melihat state ter-bootstrap.
+  // guard agar pembaca berikutnya melihat state ter-bootstrap, lalu melepas
+  // kesimpulan streak dan tantangan yang ditunda.
   sl.registerLazySingleton(
     () => BootstrapCoordinator(
       syncUserSettings: sl(),
-      budgetRepository: sl(),
+      gate: sl(),
       goalRepository: sl(),
-      onboardingDs: sl(),
-      prefsRepo: sl(),
       billRepository: sl(),
       billReminderScheduler: sl(),
       billReminderSettings: sl(),
@@ -434,11 +443,13 @@ void _initOnboarding() {
       challengeRepository: sl(),
       splitRepository: sl(),
       dataOwner: sl(),
+      session: sl(),
       onComplete: () {
         sl<OnboardingGuard>().resetCache();
         // Riwayat penanda baru saja tiba dari Firestore — lepaskan state
         // `restoring` StreakBloc dan hitung ulang dengan data lengkap.
         sl<StreakBloc>().add(StreakRefreshed());
+        sl<ChallengeBloc>().add(const ChallengeBootstrapCompleted());
       },
     ),
   );
@@ -872,6 +883,7 @@ void _initChallenge() {
       setEnabled: sl(),
       markResultSeen: sl(),
       clock: sl(),
+      isBootstrapDone: () => sl<BootstrapCoordinator>().isDone,
     ),
   );
 }
