@@ -415,11 +415,24 @@ void main() {
             'HARUS menyediakan Navigator-nya sendiri',
       );
 
-      await tester.tap(find.text(l10n.applockForgotConfirm));
-      await tester.pumpAndSettle();
+      // Logout berhasil sesudah diminta; kunci baru mati sesudahnya. Tanpa
+      // `pumpAndSettle` di antaranya: indikator logout beranimasi terus.
+      final authCtrl = StreamController<AuthState>.broadcast();
+      addTearDown(authCtrl.close);
+      whenListen(authBloc, authCtrl.stream, initialState: const AuthInitial());
 
-      verify(() => repo.disableLock()).called(1);
+      await tester.tap(find.text(l10n.applockForgotConfirm));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       verify(() => authBloc.add(const SignOutRequested())).called(1);
+      verifyNever(() => repo.disableLock());
+
+      authCtrl.add(const Unauthenticated());
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      verify(() => repo.disableLock()).called(1);
     },
   );
 

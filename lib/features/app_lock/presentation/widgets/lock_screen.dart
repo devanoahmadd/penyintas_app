@@ -15,9 +15,9 @@ import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 
 /// Layar yang dilihat user saat App Lock terkunci — PIN pad, retry
-/// biometrik, dan jalan keluar "Lupa PIN?" (yang menonaktifkan lock lalu
-/// sign-out, karena tanpa PIN yang diingat tak ada cara lain memverifikasi
-/// pemilik akun).
+/// biometrik, dan jalan keluar "Lupa PIN?" (sign-out, lalu menonaktifkan lock
+/// sesudah sign-out berhasil, karena tanpa PIN yang diingat tak ada cara lain
+/// memverifikasi pemilik akun).
 ///
 /// Dibaca gate (mis. `AppLockGate`, di luar scope task ini) saat
 /// `AppLockCubit` berada di state [AppLockLocked].
@@ -32,6 +32,10 @@ class _LockScreenState extends State<LockScreen> {
   String _pin = '';
   bool _autoBioTried = false;
   Timer? _tick;
+
+  /// Logout dari "Lupa PIN?" sedang berjalan: semua masukan dimatikan.
+  bool _keluar = false;
+  String? _galatKeluar;
 
   @override
   void initState() {
@@ -82,8 +86,11 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   void _onDigit(String d, int lockedSeconds) {
-    if (lockedSeconds > 0 || _pin.length >= 6) return;
-    setState(() => _pin += d);
+    if (_keluar || lockedSeconds > 0 || _pin.length >= 6) return;
+    setState(() {
+      _pin += d;
+      _galatKeluar = null;
+    });
     if (_pin.length == 6) {
       final pin = _pin;
       _pin = '';
@@ -116,16 +123,39 @@ class _LockScreenState extends State<LockScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    // P18 — WAJIB sebelum forgotPin(): forgotPin mematikan kunci. Bila dialog
-    // ini muncul sesudahnya dan pengguna memilih "Tunggu dulu", ia tetap login
-    // tanpa PIN (kunci terlewati). Semua jalan batal = PIN utuh, tetap terkunci.
+    // P18 — WAJIB sebelum logout diminta: bila dialog ini muncul sesudah kunci
+    // mati dan pengguna memilih "Tunggu dulu", ia tetap login tanpa PIN (kunci
+    // terlewati). Semua jalan batal = PIN utuh, tetap terkunci.
     if (!await confirmLogoutWithPendingSync(context, sync: sl<SyncService>()) ||
         !mounted) {
       return;
     }
-    await context.read<AppLockCubit>().forgotPin();
-    if (!mounted) return;
-    context.read<AuthBloc>().add(const SignOutRequested());
+    final kunci = context.read<AppLockCubit>();
+    final auth = context.read<AuthBloc>();
+    setState(() {
+      _keluar = true;
+      _galatKeluar = null;
+      _pin = '';
+    });
+    // Berlangganan SEBELUM add agar hasilnya tak terlewat.
+    final hasil = auth.stream.firstWhere(
+      (s) => s is Unauthenticated || s is AuthError,
+      orElse: () => const AuthInitial(),
+    );
+    auth.add(const SignOutRequested());
+    final akhir = await hasil;
+    // Kunci baru dimatikan sesudah logout BERHASIL: selama sapuan & sign-out
+    // berjalan, layar di bawahnya masih berisi data pemilik.
+    if (akhir is! Unauthenticated) {
+      if (!mounted) return;
+      setState(() {
+        _keluar = false;
+        _galatKeluar = akhir is AuthError ? akhir.message : null;
+      });
+      return;
+    }
+    // Sengaja tanpa cek `mounted`: gate melepas layar ini begitu uid hilang.
+    await kunci.forgotPin();
   }
 
   @override
@@ -160,10 +190,26 @@ class _LockScreenState extends State<LockScreen> {
                   const SizedBox(height: AppSpacing.xl),
                   PinDots(length: 6, filled: _pin.length),
                   const SizedBox(height: AppSpacing.md),
-                  SizedBox(
-                    height: AppSpacing.xl,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: AppSpacing.xl),
                     child: Center(
-                      child: seconds > 0
+                      child: _keluar
+                          ? SizedBox.square(
+                              dimension: AppSpacing.lg,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: accent,
+                              ),
+                            )
+                          : _galatKeluar != null
+                          ? Text(
+                              _galatKeluar!,
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.bodySmall.copyWith(
+                                color: AppColors.warn,
+                              ),
+                            )
+                          : seconds > 0
                           ? Text(
                               l.applockLockedWait(seconds),
                               style: AppTextStyles.bodySmall.copyWith(
@@ -182,7 +228,7 @@ class _LockScreenState extends State<LockScreen> {
                   ),
                   const SizedBox(height: AppSpacing.xl),
                   PinKeypad(
-                    enabled: seconds == 0,
+                    enabled: seconds == 0 && !_keluar,
                     onDigit: (d) => _onDigit(d, seconds),
                     onBackspace: _onBackspace,
                   ),
@@ -194,7 +240,7 @@ class _LockScreenState extends State<LockScreen> {
                             // Retry manual — auto-prompt hanya sekali per
                             // mount; user yang cancel prompt biometrik tak
                             // boleh dipaksa menunggu, harus bisa coba lagi.
-                            onPressed: seconds == 0
+                            onPressed: seconds == 0 && !_keluar
                                 ? () => context
                                       .read<AppLockCubit>()
                                       .tryBiometric(l.applockBiometricReason)
@@ -212,7 +258,7 @@ class _LockScreenState extends State<LockScreen> {
                     style: TextButton.styleFrom(
                       minimumSize: const Size(0, AppSpacing.xxxl),
                     ),
-                    onPressed: _onForgot,
+                    onPressed: _keluar ? null : _onForgot,
                     child: Text(
                       l.applockForgot,
                       style: AppTextStyles.label.copyWith(color: muted),

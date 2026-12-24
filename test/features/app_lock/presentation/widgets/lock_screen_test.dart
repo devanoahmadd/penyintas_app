@@ -39,6 +39,7 @@ void main() {
   late _MockRepo repo;
   late StreamController<String?> uidCtrl;
   late _MockAuthBloc authBloc;
+  late StreamController<AuthState> authCtrl;
   late _Sync sync;
 
   setUpAll(() async {
@@ -50,6 +51,8 @@ void main() {
     repo = _MockRepo();
     uidCtrl = StreamController<String?>.broadcast();
     authBloc = _MockAuthBloc();
+    authCtrl = StreamController<AuthState>.broadcast();
+    whenListen(authBloc, authCtrl.stream, initialState: const AuthInitial());
     sync = _Sync();
     when(() => sync.requestFlush()).thenAnswer((_) async {});
     when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
@@ -71,6 +74,7 @@ void main() {
 
   tearDown(() {
     uidCtrl.close();
+    authCtrl.close();
     GetIt.instance.unregister<SyncService>();
   });
 
@@ -98,6 +102,30 @@ void main() {
     return cubit;
   }
 
+  /// Beberapa frame tanpa `pumpAndSettle`: indikator logout beranimasi terus
+  /// sampai gate melepas layar ini.
+  Future<void> jeda(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// "Lupa PIN?" → konfirmasi (antrean kosong → langsung minta logout).
+  Future<void> lupaPin(WidgetTester tester) async {
+    await tester.tap(find.text(l10n.applockForgot));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.applockForgotConfirm));
+    await jeda(tester);
+  }
+
+  Future<void> selesaiLogout(
+    WidgetTester tester, [
+    AuthState hasil = const Unauthenticated(),
+  ]) async {
+    authCtrl.add(hasil);
+    await jeda(tester);
+  }
+
   testWidgets('menampilkan judul "Masukkan PIN" & tombol Lupa PIN', (
     tester,
   ) async {
@@ -121,10 +149,8 @@ void main() {
   ) async {
     when(() => repo.disableLock()).thenAnswer((_) async {});
     await pumpLock(tester);
-    await tester.tap(find.text(l10n.applockForgot));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n.applockForgotConfirm));
-    await tester.pumpAndSettle();
+    await lupaPin(tester);
+    await selesaiLogout(tester);
     verify(() => repo.disableLock()).called(1);
     verify(() => authBloc.add(const SignOutRequested())).called(1);
   });
@@ -192,10 +218,8 @@ void main() {
       ).thenAnswer((_) async => DateTime.now().millisecondsSinceEpoch + 30000);
       when(() => repo.disableLock()).thenAnswer((_) async {});
       await pumpLock(tester);
-      await tester.tap(find.text(l10n.applockForgot));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.applockForgotConfirm));
-      await tester.pumpAndSettle();
+      await lupaPin(tester);
+      await selesaiLogout(tester);
       verify(() => repo.disableLock()).called(1);
       verify(() => authBloc.add(const SignOutRequested())).called(1);
     },
@@ -222,7 +246,7 @@ void main() {
   );
 
   testWidgets(
-    'T25.7 · antrean berisi → "Keluar saja" → disableLock + SignOutRequested (urutan lama)',
+    'T25.7 · antrean berisi → "Keluar saja" → SignOutRequested DULU, disableLock sesudah berhasil',
     (tester) async {
       when(() => repo.disableLock()).thenAnswer((_) async {});
       when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
@@ -232,10 +256,11 @@ void main() {
       await tester.tap(find.text(l10n.applockForgotConfirm));
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.logoutPendingLeave));
-      await tester.pumpAndSettle();
+      await jeda(tester);
+      await selesaiLogout(tester);
       verifyInOrder([
-        () => repo.disableLock(),
         () => authBloc.add(const SignOutRequested()),
+        () => repo.disableLock(),
       ]);
     },
   );
@@ -260,4 +285,89 @@ void main() {
       expect(find.text(l10n.applockEnterTitle), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'K1 · selama logout berjalan kunci TETAP aktif, ada indikator, semua tombol mati',
+    (tester) async {
+      when(() => repo.disableLock()).thenAnswer((_) async {});
+      final cubit = await pumpLock(tester);
+      await lupaPin(tester);
+      await selesaiLogout(tester, const AuthLoading());
+
+      verify(() => authBloc.add(const SignOutRequested())).called(1);
+      verifyNever(() => repo.disableLock());
+      expect(cubit.state, isA<AppLockLocked>());
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(tester.widget<PinKeypad>(find.byType(PinKeypad)).enabled, isFalse);
+      expect(
+        tester.widget<TextButton>(find.byType(TextButton)).onPressed,
+        isNull,
+      );
+      for (final d in ['1', '2', '3', '4', '5', '6']) {
+        await tester.tap(find.text(d), warnIfMissed: false);
+        await tester.pump();
+      }
+      verifyNever(() => repo.verifyPin(any()));
+    },
+  );
+
+  testWidgets(
+    'K2 · logout gagal → kunci tak disentuh, pesan tampil, bisa dicoba lagi',
+    (tester) async {
+      when(() => repo.disableLock()).thenAnswer((_) async {});
+      final cubit = await pumpLock(tester);
+      await lupaPin(tester);
+      await selesaiLogout(tester, const AuthError('gagal hapus data'));
+
+      verifyNever(() => repo.disableLock());
+      expect(cubit.state, isA<AppLockLocked>());
+      expect(find.text('gagal hapus data'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(tester.widget<PinKeypad>(find.byType(PinKeypad)).enabled, isTrue);
+
+      await lupaPin(tester);
+      await selesaiLogout(tester);
+      verify(() => authBloc.add(const SignOutRequested())).called(2);
+      verify(() => repo.disableLock()).called(1);
+    },
+  );
+
+  testWidgets(
+    'K3 · layar kunci sudah dilepas saat logout selesai → PIN tetap dihapus',
+    (tester) async {
+      when(() => repo.disableLock()).thenAnswer((_) async {});
+      await pumpLock(tester);
+      await lupaPin(tester);
+      // Gate melepas LockScreen begitu uid hilang, bisa sebelum bloc selesai.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await selesaiLogout(tester);
+      verify(() => repo.disableLock()).called(1);
+    },
+  );
+
+  testWidgets('K4 · tombol biometrik ikut mati selama logout', (tester) async {
+    when(() => repo.readConfig()).thenAnswer(
+      (_) async => const AppLockConfig(
+        enabled: true,
+        hasPin: true,
+        biometricEnabled: true,
+        ownerUid: 'u1',
+      ),
+    );
+    when(() => repo.isBiometricAvailable()).thenAnswer((_) async => true);
+    when(
+      () => repo.authenticateBiometric(any()),
+    ).thenAnswer((_) async => false);
+    when(() => repo.disableLock()).thenAnswer((_) async {});
+    await pumpLock(tester);
+    await lupaPin(tester);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.widgetWithIcon(IconButton, Icons.fingerprint),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
 }
