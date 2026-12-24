@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
+import 'package:penyintas_app/features/transaction/domain/repositories/transaction_repository.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/delete_transaction_usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/get_transactions_usecase.dart';
 
@@ -12,6 +16,7 @@ class TransactionListBloc
   TransactionListBloc({
     required GetTransactionsUseCase getTransactions,
     required DeleteTransactionUseCase deleteTransaction,
+    required TransactionRepository transactionRepository,
   }) : _getTransactions = getTransactions,
        _deleteTransaction = deleteTransaction,
        super(const TransactionListLoading()) {
@@ -20,7 +25,16 @@ class TransactionListBloc
     on<FilterChanged>(_onFilterChanged);
     on<FilterSheetApplied>(_onFilterSheetApplied);
     on<DeleteTransactionRequested>(_onDelete);
+    // restartable: ledakan perubahan dikoalesi, kueri lama dibatalkan.
+    on<_TransactionsChanged>(_onTxChanged, transformer: restartable());
+    // Sinkron antrean berjalan di latar; tanpa langganan ini titik "belum
+    // tersinkron" menetap sampai halaman dibuka ulang.
+    _perubahan = transactionRepository.watchTransactionChanges().listen(
+      (_) => add(const _TransactionsChanged()),
+    );
   }
+
+  late final StreamSubscription<void> _perubahan;
 
   final GetTransactionsUseCase _getTransactions;
   final DeleteTransactionUseCase _deleteTransaction;
@@ -52,6 +66,49 @@ class TransactionListBloc
       categoryFilter: s.categoryFilter,
       minAmount: s.minAmount,
       maxAmount: s.maxAmount,
+    );
+  }
+
+  /// Muat ulang senyap: tanpa Loading, dan bila gagal daftar lama dibiarkan.
+  Future<void> _onTxChanged(
+    _TransactionsChanged event,
+    Emitter<TransactionListState> emit,
+  ) async {
+    final awal = state;
+    if (awal is! TransactionListLoaded) return;
+    final now = DateTime.now();
+    final bulanIni = awal.from.year == now.year && awal.from.month == now.month;
+    final to = bulanIni ? now : awal.to; // alasan: lihat _onRefresh
+    final hasil = await _getTransactions(
+      GetTransactionsParams(from: awal.from, to: to),
+    );
+    // Dibaca SETELAH await: bulan/filter bisa berganti selama kueri.
+    final kini = state;
+    if (kini is! TransactionListLoaded || kini.from != awal.from) return;
+    hasil.fold(
+      (_) {},
+      (transactions) => emit(
+        TransactionListLoaded(
+          transactions: transactions,
+          filtered: _applyFilters(
+            transactions,
+            typeFilter: kini.typeFilter,
+            categoryFilter: kini.categoryFilter,
+            minAmount: kini.minAmount,
+            maxAmount: kini.maxAmount,
+          ),
+          totalSpent: transactions
+              .where((t) => t.type == TransactionType.expense)
+              .fold(0, (sum, t) => sum + t.amount),
+          typeFilter: kini.typeFilter,
+          categoryFilter: kini.categoryFilter,
+          minAmount: kini.minAmount,
+          maxAmount: kini.maxAmount,
+          deleteError: kini.deleteError,
+          from: kini.from,
+          to: to,
+        ),
+      ),
     );
   }
 
@@ -179,6 +236,12 @@ class TransactionListBloc
         ),
       );
     });
+  }
+
+  @override
+  Future<void> close() async {
+    await _perubahan.cancel();
+    return super.close();
   }
 
   static List<TransactionEntity> _applyFilters(

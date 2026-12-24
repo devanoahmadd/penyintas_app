@@ -12,6 +12,13 @@ final class LoadTransactions extends TransactionListEvent {
   List<Object> get props => [from, to];
 }
 
+/// Internal: tabel transaksi berubah (mis. ditandai tersinkron di latar).
+final class _TransactionsChanged extends TransactionListEvent {
+  const _TransactionsChanged();
+  @override
+  List<Object> get props => [];
+}
+
 final class RefreshTransactions extends TransactionListEvent {
   const RefreshTransactions();
   @override

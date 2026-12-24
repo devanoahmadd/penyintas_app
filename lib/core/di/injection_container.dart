@@ -449,7 +449,11 @@ void _initTransaction() {
     () => AddTransactionBloc(addTransaction: sl(), getCategories: sl()),
   );
   sl.registerFactory(
-    () => TransactionListBloc(getTransactions: sl(), deleteTransaction: sl()),
+    () => TransactionListBloc(
+      getTransactions: sl(),
+      deleteTransaction: sl(),
+      transactionRepository: sl(),
+    ),
   );
 
   sl.registerLazySingleton(() => AddTransactionUseCase(sl(), sl()));
