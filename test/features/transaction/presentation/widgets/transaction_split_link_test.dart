@@ -371,6 +371,15 @@ void main() {
       await tenang(tester);
     }
 
+    Future<bool> nominalBisaDiubah(WidgetTester tester) async {
+      final b = tester
+          .element(find.byType(EditTransactionSheet))
+          .read<EditTransactionBloc>();
+      b.add(const EditAmountChanged(1));
+      await tester.pump();
+      return (b.state as EditTransactionInProgress).amount == 1;
+    }
+
     testWidgets(
       'transaksi split_* membuka detail TANPA Duplikat; biasa tetap ada; Edit split → keterangan terkunci',
       (tester) async {
@@ -392,6 +401,7 @@ void main() {
         expect(find.byType(EditTransactionSheet), findsOneWidget);
         expect(find.text(l10n.txSplitLockedNote('Warung')), findsOneWidget);
         expect(find.text(l10n.txDoneBtn), findsNothing);
+        expect(await nominalBisaDiubah(tester), isFalse); // #302
       },
     );
 
@@ -405,6 +415,7 @@ void main() {
       await tenang(tester);
       expect(find.byType(EditTransactionSheet), findsOneWidget);
       expect(find.text(l10n.txSplitLockedNote('Warung')), findsNothing);
+      expect(await nominalBisaDiubah(tester), isTrue); // #302
     });
   });
 

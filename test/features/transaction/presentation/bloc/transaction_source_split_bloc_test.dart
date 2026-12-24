@@ -133,4 +133,77 @@ void main() {
       expect(isSplitTxId(e.id), isFalse);
     },
   );
+
+  group('#302 — transaksi patungan di atas Rp 100 juta', () {
+    TransactionEntity tx(int nominal, {String? split = 's1'}) =>
+        TransactionEntity(
+          id: split == null ? 'biasa' : 'split_s1',
+          amount: nominal,
+          category: 'food',
+          type: TransactionType.expense,
+          date: _txSplit.date,
+          isFixed: false,
+          isSynced: false,
+          createdAt: _txSplit.createdAt,
+          updatedAt: _txSplit.updatedAt,
+          sourceSplitId: split,
+        );
+
+    EditTransactionBloc bloc(TransactionEntity t, {bool terkunci = false}) {
+      final b = EditTransactionBloc(
+        updateTransaction: _Update(),
+        initial: t,
+        nominalTerkunci: terkunci,
+      );
+      addTearDown(b.close);
+      return b;
+    }
+
+    EditTransactionInProgress kini(EditTransactionBloc b) =>
+        b.state as EditTransactionInProgress;
+
+    test('E1 · nominal patungan tak berubah → sah & tersimpan utuh', () async {
+      final update = _Update();
+      when(() => update(any())).thenAnswer((_) async => const Right(null));
+      final b = EditTransactionBloc(
+        updateTransaction: update,
+        initial: tx(250000000),
+        nominalTerkunci: true,
+      );
+      addTearDown(b.close);
+      b.add(const EditCategorySelected('transport'));
+      await pumpEventQueue();
+      expect(kini(b).isValid, isTrue);
+
+      b.add(const SubmitEdit());
+      await pumpEventQueue();
+      final e =
+          verify(() => update(captureAny())).captured.single
+              as TransactionEntity;
+      expect(e.amount, 250000000);
+      expect(e.category, 'transport');
+    });
+
+    test('E2 · transaksi BIASA tetap dibatasi 100 juta', () {
+      expect(kini(bloc(tx(250000000, split: null))).isValid, isFalse);
+    });
+
+    test('E3 · split asal tak bisa dibuka (tak terkunci): nominal boleh '
+        'diubah, maksimal 100 juta', () async {
+      final b = bloc(tx(250000000))..add(const EditAmountChanged(200000000));
+      await pumpEventQueue();
+      expect(kini(b).amount, 200000000);
+      expect(kini(b).isValid, isFalse);
+      b.add(const EditAmountChanged(50000000));
+      await pumpEventQueue();
+      expect(kini(b).isValid, isTrue);
+    });
+
+    test('E4 · terkunci → bloc menolak ubah nominal', () async {
+      final b = bloc(tx(34966), terkunci: true)
+        ..add(const EditAmountChanged(1));
+      await pumpEventQueue();
+      expect(kini(b).amount, 34966);
+    });
+  });
 }

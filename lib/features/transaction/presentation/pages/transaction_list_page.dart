@@ -326,6 +326,7 @@ class _TransactionListViewState extends State<_TransactionListView> {
         create: (_) => EditTransactionBloc(
           updateTransaction: sl<UpdateTransactionUseCase>(),
           initial: tx,
+          nominalTerkunci: link.lockTitle != null,
         ),
         child: Padding(
           padding: EdgeInsets.only(

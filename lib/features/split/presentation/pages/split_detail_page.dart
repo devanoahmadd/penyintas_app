@@ -378,6 +378,7 @@ class _Terbuka extends StatelessWidget {
       create: (_) => EditTransactionBloc(
         updateTransaction: sl<UpdateTransactionUseCase>(),
         initial: tx,
+        nominalTerkunci: true,
       ),
       child: Padding(
         padding: EdgeInsets.only(

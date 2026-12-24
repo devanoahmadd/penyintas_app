@@ -41,6 +41,7 @@ import 'package:penyintas_app/features/transaction/domain/entities/transaction_e
 import 'package:penyintas_app/features/transaction/domain/usecases/update_transaction_usecase.dart';
 import 'package:penyintas_app/features/transaction/presentation/bloc/transaction_list_bloc.dart';
 import 'package:penyintas_app/features/transaction/presentation/widgets/edit_transaction_sheet.dart';
+import 'package:penyintas_app/features/transaction/presentation/bloc/edit_transaction_bloc.dart';
 
 import '../split_test_fixtures.dart';
 import 'split_test_app.dart';
@@ -376,6 +377,13 @@ void main() {
       expect(find.byType(EditTransactionSheet), findsOneWidget);
       expect(find.text(l10n.txSplitLockedNote('Warung')), findsOneWidget);
       expect(find.text(l10n.txDoneBtn), findsNothing); // numpad tak terbuka
+      // #302 — nominal terkunci juga di bloc, bukan cuma di UI.
+      final b = tester
+          .element(find.byType(EditTransactionSheet))
+          .read<EditTransactionBloc>();
+      b.add(const EditAmountChanged(1));
+      await tester.pump();
+      expect((b.state as EditTransactionInProgress).amount, _tx.amount);
     },
   );
 

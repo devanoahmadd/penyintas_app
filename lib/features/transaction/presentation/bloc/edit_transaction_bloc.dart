@@ -12,12 +12,15 @@ class EditTransactionBloc
   EditTransactionBloc({
     required UpdateTransactionUseCase updateTransaction,
     required TransactionEntity initial,
+    bool nominalTerkunci = false,
   }) : _updateTransaction = updateTransaction,
+       _nominalTerkunci = nominalTerkunci,
        super(
          EditTransactionInProgress(
            originalId: initial.id,
            originalCreatedAt: initial.createdAt,
            amount: initial.amount,
+           originalAmount: initial.amount,
            category: initial.category,
            type: initial.type,
            note: initial.note ?? '',
@@ -39,10 +42,14 @@ class EditTransactionBloc
 
   final UpdateTransactionUseCase _updateTransaction;
 
+  /// #302 / E9 — nominal milik split: ditolak di sini juga, bukan cuma di UI.
+  final bool _nominalTerkunci;
+
   void _onAmountChanged(
     EditAmountChanged event,
     Emitter<EditTransactionState> emit,
   ) {
+    if (_nominalTerkunci) return;
     if (state is EditTransactionInProgress) {
       emit((state as EditTransactionInProgress).copyWith(amount: event.amount));
     }

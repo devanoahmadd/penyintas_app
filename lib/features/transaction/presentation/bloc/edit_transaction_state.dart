@@ -9,6 +9,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     required this.originalId,
     required this.originalCreatedAt,
     required this.amount,
+    required this.originalAmount,
     required this.category,
     required this.type,
     required this.note,
@@ -22,6 +23,9 @@ final class EditTransactionInProgress extends EditTransactionState {
   final String originalId;
   final DateTime originalCreatedAt;
   final int amount;
+
+  /// Nominal saat sheet dibuka.
+  final int originalAmount;
   final String category;
   final TransactionType type;
   final String note;
@@ -43,7 +47,12 @@ final class EditTransactionInProgress extends EditTransactionState {
   /// [sourceBillId], sengaja tak punya parameter di `copyWith`.
   final String? sourceSplitId;
 
-  bool get isValid => amount > 0 && amount <= 100000000;
+  /// #302 — total split sampai 1 miliar: transaksi patungan yang nominalnya
+  /// TAK berubah tetap sah walau di atas batas input 100 juta.
+  bool get isValid =>
+      amount > 0 &&
+      (amount <= 100000000 ||
+          (sourceSplitId != null && amount == originalAmount));
 
   /// `isFixed`, `sourceBillId`, dan `sourceSplitId` sengaja TIDAK punya
   /// parameter di sini — menyediakannya sama dengan membuka kembali pintu yang
@@ -59,6 +68,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     originalId: originalId,
     originalCreatedAt: originalCreatedAt,
     amount: amount ?? this.amount,
+    originalAmount: originalAmount,
     category: category ?? this.category,
     type: type ?? this.type,
     note: note ?? this.note,
@@ -76,6 +86,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     originalId,
     originalCreatedAt,
     amount,
+    originalAmount,
     category,
     type,
     note,
