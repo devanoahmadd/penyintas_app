@@ -92,25 +92,34 @@ class SplitRepositoryImpl implements SplitRepository {
       .transform(_keEither());
 
   @override
-  Stream<Either<Failure, SplitLoad>> watchSplit(String id) => _local
-      .watchById(id)
-      .map<SplitLoad>((pasangan) {
-        if (pasangan == null) return const SplitMissing();
-        final (m, tercatat) = pasangan;
-        final header = m.toHeader(isRecorded: tercatat);
-        if (m.payloadState != SplitPayloadState.ok) {
-          return SplitUnopenable(header);
-        }
-        final hasil = m.decodePayload();
-        return hasil is SplitDecodeOk
-            ? SplitLoaded(SplitRecord(header: header, payload: hasil.payload))
-            // I1 - kolom `ok` tapi decode kini gagal: header memakai status
-            // hasil decode (kontrak SplitUnopenable: corrupt | newerVersion).
-            : SplitUnopenable(
-                m.toHeader(isRecorded: tercatat, payloadState: hasil.state),
-              );
-      })
-      .transform(_keEither());
+  Stream<Either<Failure, SplitLoad>> watchSplit(String id) {
+    var pernahAda = false;
+    return _local
+        .watchById(id)
+        // #303 — sapuan logout juga "menghilangkan" baris, sesudah sesi
+        // disegel. Emisi pertama selalu diteruskan agar `.first` tak gantung.
+        .where((pasangan) {
+          if (pasangan != null) return pernahAda = true;
+          return !pernahAda || _session.capture() != null;
+        })
+        .map<SplitLoad>((pasangan) {
+          if (pasangan == null) return const SplitMissing();
+          final (m, tercatat) = pasangan;
+          final header = m.toHeader(isRecorded: tercatat);
+          if (m.payloadState != SplitPayloadState.ok) {
+            return SplitUnopenable(header);
+          }
+          final hasil = m.decodePayload();
+          return hasil is SplitDecodeOk
+              ? SplitLoaded(SplitRecord(header: header, payload: hasil.payload))
+              // I1 - kolom `ok` tapi decode kini gagal: header memakai status
+              // hasil decode (kontrak SplitUnopenable: corrupt | newerVersion).
+              : SplitUnopenable(
+                  m.toHeader(isRecorded: tercatat, payloadState: hasil.state),
+                );
+        })
+        .transform(_keEither());
+  }
 
   @override
   Future<Either<Failure, SplitSaveOutcome>> previewSave(

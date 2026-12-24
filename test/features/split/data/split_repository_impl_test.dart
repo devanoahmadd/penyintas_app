@@ -839,4 +839,51 @@ void main() {
       );
     },
   );
+
+  group('#303 — sapuan logout bukan "split sudah dihapus"', () {
+    Future<List<SplitLoad>> pantau(String id) async {
+      final hasil = <SplitLoad>[];
+      final sub = repo.watchSplit(id).listen((r) => r.fold((_) {}, hasil.add));
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      return hasil;
+    }
+
+    test(
+      'Q1 · split tampil lalu data disapu → TAK memancarkan SplitMissing',
+      () async {
+        await repo.commitSave(_req(90000));
+        final hasil = await pantau('s1');
+        expect(hasil.single, isA<SplitLoaded>());
+
+        await db.clearAllLocalData();
+        await pumpEventQueue();
+        expect(hasil.whereType<SplitMissing>(), isEmpty);
+      },
+    );
+
+    test(
+      'Q2 · hapus sungguhan selagi login → SplitMissing tetap terpancar',
+      () async {
+        await repo.commitSave(_req(90000));
+        final hasil = await pantau('s1');
+
+        await repo.deleteSplit(splitId: 's1', alsoDeleteTx: false);
+        await pumpEventQueue();
+        expect(hasil.last, const SplitMissing());
+      },
+    );
+
+    test(
+      'Q3 · emisi PERTAMA diteruskan walau sesi tersegel (`.first` tak menggantung)',
+      () async {
+        db.sessionSealed = true;
+        final r = await repo
+            .watchSplit('tak-ada')
+            .first
+            .timeout(const Duration(seconds: 2));
+        expect(r, const Right<Failure, SplitLoad>(SplitMissing()));
+      },
+    );
+  });
 }
