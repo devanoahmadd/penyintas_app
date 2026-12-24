@@ -12,6 +12,7 @@ import 'package:drift/native.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
@@ -99,14 +100,18 @@ void main() {
       expect(await ds.readMarkedDays(), isEmpty);
 
       // Login ulang: gerbang bootstrap menarik penanda kembali dari Firestore.
-      await ds.upsertMarksFromRemote([
-        for (var i = 1; i <= 10; i++)
-          StreakMarkModel(
-            dayKey: 20260900 + i,
-            markedAt: DateTime.utc(2026, 9, i),
-            timezone: 'WIB',
-          ),
-      ]);
+      await ds.applyRemoteMarks(
+        [
+          for (var i = 1; i <= 10; i++)
+            StreakMarkModel(
+              dayKey: 20260900 + i,
+              markedAt: DateTime.utc(2026, 9, i),
+              timezone: 'WIB',
+            ),
+        ],
+        sinceDayKey: 20260901,
+        ensureCurrent: () {},
+      );
 
       final ditandaiSesudah = await ds.readMarkedDays();
       final sesudah = computeStreak(
@@ -160,6 +165,7 @@ void main() {
         remote: remote,
         network: network,
         auth: auth,
+        session: SessionGuard(db: db, auth: auth),
         clock: clock,
         epochDay: 20260901,
       );
@@ -240,6 +246,7 @@ void main() {
       remote: remote,
       network: network,
       auth: auth,
+      session: SessionGuard(db: db, auth: auth),
       clock: clock,
       epochDay: 20260901,
     );

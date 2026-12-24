@@ -1,5 +1,4 @@
 import 'package:dartz/dartz.dart';
-import 'package:drift/drift.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
@@ -47,12 +46,13 @@ class UserSettingsRepositoryImpl implements UserSettingsRepository {
       final remoteModel = await _remote.fetchUserSettings().timeout(
         _syncTimeout,
       );
-      if (remoteModel != null) {
-        await _writeIdentity(remoteModel);
-      } else {
+      // Penanda dari cloud SENGAJA tidak ditulis ke lokal: penyimpanan budget
+      // sudah menulisnya bersama budgetnya. Penanda tanpa budget membuat app
+      // mengira onboarding selesai padahal budgetnya gagal ditarik.
+      if (remoteModel == null) {
         final local = await _readIdentity();
         if (local.onboardingCompleted) {
-          await _remote.saveUserSettings(local);
+          await _remote.saveUserSettings(local).timeout(_syncTimeout);
         }
       }
       return const Right(unit);
@@ -83,20 +83,5 @@ class UserSettingsRepositoryImpl implements UserSettingsRepository {
     return UserSettingsModel(
       onboardingCompleted: row?.onboardingCompleted ?? false,
     );
-  }
-
-  Future<void> _writeIdentity(UserSettingsModel s) async {
-    // One-way ratchet: hanya tulis true, jangan overwrite true→false.
-    // Race condition: budget sync bisa menulis onboardingCompleted=true bersamaan;
-    // jika _writeIdentity menulis false belakangan, state jadi corrupted.
-    if (!s.onboardingCompleted) return;
-    await _db
-        .into(_db.appSettings)
-        .insertOnConflictUpdate(
-          AppSettingsCompanion(
-            id: const Value(1),
-            onboardingCompleted: const Value(true),
-          ),
-        );
   }
 }

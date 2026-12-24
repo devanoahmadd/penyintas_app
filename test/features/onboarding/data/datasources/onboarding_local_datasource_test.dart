@@ -231,6 +231,32 @@ void main() {
     });
   });
 
+  // Celah 3b: draft menulis income ke baris yang sama. Penanda selesai yang
+  // berasal dari identitas cloud (income masih 0) akan berubah jadi "selesai"
+  // begitu pengguna baru mengetik income, padahal budgetnya belum disimpan.
+  group('draft tidak pernah terhitung selesai', () {
+    Future<void> draft(int income) => datasource.savePartialOnboarding(
+      step: 0,
+      income: income,
+      expenses: const {},
+      pct: 10,
+      payday: 25,
+    );
+
+    test('penanda selesai + income 0, lalu draft income 5 juta → belum '
+        'selesai', () async {
+      await seedCompletedBudget(db, income: 0);
+      await draft(5000000);
+      expect(await datasource.isOnboardingCompleted(), false);
+    });
+
+    test('budget tersimpan, lalu draft → tetap selesai', () async {
+      await seedCompletedBudget(db);
+      await draft(5000000);
+      expect(await datasource.isOnboardingCompleted(), true);
+    });
+  });
+
   group('loadPartialOnboarding — integrity guard (#235/#233)', () {
     const tExp = {
       'kos': 1000000,

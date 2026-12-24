@@ -6,6 +6,8 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_local_datasource.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_remote_datasource.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
@@ -21,6 +23,8 @@ class MockNetworkInfo extends Mock implements NetworkInfo {}
 class MockFirebaseAuth extends Mock implements FirebaseAuth {}
 
 class MockUser extends Mock implements User {}
+
+class MockSessionGuard extends Mock implements SessionGuard {}
 
 class FakeBillModel extends Fake implements BillModel {}
 
@@ -67,6 +71,7 @@ BillModel _billModel({
 
 void main() {
   setUpAll(() {
+    registerFallbackValue(() {});
     registerFallbackValue(FakeBillModel());
     registerFallbackValue(SyncOperation.create);
   });
@@ -90,11 +95,14 @@ void main() {
     user = MockUser();
     when(() => user.uid).thenReturn(tUid);
     when(() => auth.currentUser).thenReturn(user);
+    final session = MockSessionGuard();
+    when(() => session.capture()).thenReturn(const SessionToken(tUid, 0));
     repo = BillRepositoryImpl(
       local: local,
       remote: remote,
       networkInfo: network,
       auth: auth,
+      session: session,
     );
   });
 
@@ -341,12 +349,21 @@ void main() {
       when(() => local.hasAnyBills()).thenAnswer((_) async => false);
       when(() => network.isConnected).thenAnswer((_) async => true);
       when(() => remote.getBills()).thenAnswer((_) async => [tModel]);
-      when(() => local.upsertFromRemote(any())).thenAnswer((_) async {});
+      when(
+        () => local.upsertFromRemote(
+          any(),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
+      ).thenAnswer((_) async {});
 
       final result = await repo.syncBillsFromRemote();
 
       expect(result, const Right<Failure, int>(1));
-      verify(() => local.upsertFromRemote([tModel])).called(1);
+      verify(
+        () => local.upsertFromRemote([
+          tModel,
+        ], ensureCurrent: any(named: 'ensureCurrent')),
+      ).called(1);
     });
 
     test('remote kosong → Right(0) tanpa upsert', () async {
@@ -357,7 +374,12 @@ void main() {
       final result = await repo.syncBillsFromRemote();
 
       expect(result, const Right<Failure, int>(0));
-      verifyNever(() => local.upsertFromRemote(any()));
+      verifyNever(
+        () => local.upsertFromRemote(
+          any(),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
+      );
     });
 
     test('remote melempar ServerException → Left(ServerFailure)', () async {

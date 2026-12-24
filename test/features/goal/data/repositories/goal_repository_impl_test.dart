@@ -6,6 +6,8 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/features/goal/data/datasources/goal_local_datasource.dart';
 import 'package:penyintas_app/features/goal/data/datasources/goal_remote_datasource.dart';
 import 'package:penyintas_app/features/goal/data/models/goal_model.dart';
@@ -21,10 +23,13 @@ class MockFirebaseAuth extends Mock implements FirebaseAuth {}
 
 class MockUser extends Mock implements User {}
 
+class MockSessionGuard extends Mock implements SessionGuard {}
+
 class FakeGoalModel extends Fake implements GoalModel {}
 
 void main() {
   setUpAll(() {
+    registerFallbackValue(() {});
     registerFallbackValue(FakeGoalModel());
     registerFallbackValue(SyncOperation.create);
   });
@@ -56,11 +61,14 @@ void main() {
     user = MockUser();
     when(() => user.uid).thenReturn(tUid);
     when(() => auth.currentUser).thenReturn(user);
+    final session = MockSessionGuard();
+    when(() => session.capture()).thenReturn(const SessionToken(tUid, 0));
     repo = GoalRepositoryImpl(
       local: local,
       remote: remote,
       networkInfo: network,
       auth: auth,
+      session: session,
     );
   });
 
@@ -361,12 +369,21 @@ void main() {
       when(() => local.hasAnyGoals()).thenAnswer((_) async => false);
       when(() => network.isConnected).thenAnswer((_) async => true);
       when(() => remote.getGoals()).thenAnswer((_) async => [tModel]);
-      when(() => local.upsertFromRemote(any())).thenAnswer((_) async {});
+      when(
+        () => local.upsertFromRemote(
+          any(),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
+      ).thenAnswer((_) async {});
 
       final result = await repo.syncGoalsFromRemote();
 
       expect(result, const Right<Failure, int>(1));
-      verify(() => local.upsertFromRemote([tModel])).called(1);
+      verify(
+        () => local.upsertFromRemote([
+          tModel,
+        ], ensureCurrent: any(named: 'ensureCurrent')),
+      ).called(1);
     });
 
     test('remote kosong → Right(0) tanpa upsert', () async {
@@ -377,7 +394,12 @@ void main() {
       final result = await repo.syncGoalsFromRemote();
 
       expect(result, const Right<Failure, int>(0));
-      verifyNever(() => local.upsertFromRemote(any()));
+      verifyNever(
+        () => local.upsertFromRemote(
+          any(),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
+      );
     });
 
     test('remote melempar ServerException → Left(ServerFailure)', () async {

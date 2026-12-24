@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/sync/sync_dispatcher.dart'
@@ -91,6 +92,7 @@ void main() {
       remote: remote,
       network: network,
       auth: auth,
+      session: SessionGuard(db: db, auth: auth),
       clock: FixedClock(DateTime(2026, 9, 7, 9)),
       getLimitable: _MockGetLimitable(),
       settings: ChallengeSettingsDatasourceImpl(db),

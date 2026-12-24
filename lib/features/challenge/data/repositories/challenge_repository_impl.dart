@@ -8,6 +8,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/core/utils/audit_timezone.dart';
@@ -24,24 +25,6 @@ import 'package:penyintas_app/features/challenge/domain/entities/challenge_statu
 import 'package:penyintas_app/features/challenge/domain/repositories/challenge_repository.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/get_limitable_categories_usecase.dart';
 
-/// T17 aturan 2 — peringkat presedensi merge.
-/// Status terselesaikan SELALU menang atas `active`: minggu yang sudah tuntas
-/// tidak boleh dibangkitkan kembali oleh baris `active` basi dari device lain.
-int mergeRank(ChallengeStatus s) => s == ChallengeStatus.active ? 1 : 2;
-
-/// true bila baris remote harus menimpa baris lokal.
-bool remoteMenang({
-  required ChallengeStatus lokalStatus,
-  required DateTime lokalUpdatedAt,
-  required ChallengeStatus remoteStatus,
-  required DateTime remoteUpdatedAt,
-}) {
-  final rl = mergeRank(lokalStatus);
-  final rr = mergeRank(remoteStatus);
-  if (rr != rl) return rr > rl;
-  return remoteUpdatedAt.isAfter(lokalUpdatedAt);
-}
-
 class ChallengeRepositoryImpl implements ChallengeRepository {
   ChallengeRepositoryImpl({
     required ChallengeLocalDatasource local,
@@ -51,19 +34,22 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
     required AppClock clock,
     required GetLimitableCategoriesUseCase getLimitable,
     required ChallengeSettingsDatasource settings,
+    required SessionGuard session,
   }) : _local = local,
        _remote = remote,
        _network = network,
        _auth = auth,
        _clock = clock,
        _getLimitable = getLimitable,
-       _settings = settings;
+       _settings = settings,
+       _session = session;
 
   final ChallengeLocalDatasource _local;
   final ChallengeRemoteDatasource _remote;
   final NetworkInfo _network;
   final FirebaseAuth _auth;
   final AppClock _clock;
+  final SessionGuard _session;
 
   /// Dipakai HANYA oleh `watchInputs`: sakelar fitur adalah salah satu dari
   /// EMPAT stream yang digabung di sana. Ia ikut karena menyalakannya di
@@ -91,30 +77,18 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
   @override
   Future<Either<Failure, void>> syncChallengesFromRemote() async {
     try {
-      final uid = _auth.currentUser?.uid;
-      if (uid == null) return const Right(null);
+      final token = _session.capture();
+      if (token == null) return const Left(SessionChangedFailure());
 
       final sejak = _weekKeyMundur(kChallengeHistoryWeeks);
-      final remoteRows = await _remote.fetchChallenges(uid, sejak);
-
-      for (final m in remoteRows) {
-        final lokal = await _local.findWeek(m.weekKey);
-        if (lokal != null &&
-            !remoteMenang(
-              lokalStatus: lokal.status,
-              lokalUpdatedAt: lokal.updatedAt,
-              remoteStatus: m.status,
-              remoteUpdatedAt: m.updatedAt,
-            )) {
-          continue;
-        }
-        // resultSeenAt lokal DIPERTAHANKAN — tanpa ini, tiap sinkron
-        // memunculkan ulang kartu hasil yang sudah user tutup.
-        await _local.upsert(
-          m.toCompanion(keepResultSeenAt: lokal?.resultSeenAt, isSynced: true),
-        );
-      }
+      final remoteRows = await _remote.fetchChallenges(token.uid, sejak);
+      await _local.mergeFromRemote(
+        remoteRows,
+        ensureCurrent: () => _session.ensureCurrent(token),
+      );
       return const Right(null);
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
     } catch (e, s) {
       _log(e, s, 'syncChallengesFromRemote');
       return Left(ServerFailure('Gagal menarik riwayat tantangan.'));
@@ -125,13 +99,16 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
   @override
   Future<Either<Failure, void>> pushPendingChallenges() async {
     try {
-      final uid = _auth.currentUser?.uid;
-      if (uid == null) return const Right(null);
+      final token = _session.capture();
+      if (token == null) return const Right(null);
       if (!await _network.isConnected) return const Right(null);
 
       for (final row in await _local.pendingRows()) {
+        // Sesi berganti: berhenti, jangan kirim baris akun lama.
+        if (!_session.isCurrent(token)) return const Right(null);
         try {
-          await _remote.upsertChallenge(uid, ChallengeModel.fromRow(row));
+          await _remote.upsertChallenge(token.uid, ChallengeModel.fromRow(row));
+          if (!_session.isCurrent(token)) return const Right(null);
           await _local.markSynced(row.weekKey);
         } catch (e, s) {
           _log(e, s, 'pushPendingChallenges.${row.weekKey}');

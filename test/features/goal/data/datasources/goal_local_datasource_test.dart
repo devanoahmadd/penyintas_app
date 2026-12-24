@@ -106,7 +106,7 @@ void main() {
       await ds.upsertFromRemote([
         _remoteModel('fid-1', title: 'Goal 1'),
         _remoteModel('fid-2', title: 'Goal 2'),
-      ]);
+      ], ensureCurrent: () {});
       final rows = await db.select(db.goals).get();
       expect(rows, hasLength(2));
       expect(rows.map((r) => r.firestoreId), containsAll(['fid-1', 'fid-2']));
@@ -114,8 +114,8 @@ void main() {
     });
 
     test('idempoten: pull ganda tidak menduplikasi', () async {
-      await ds.upsertFromRemote([_remoteModel('fid-1')]);
-      await ds.upsertFromRemote([_remoteModel('fid-1')]);
+      await ds.upsertFromRemote([_remoteModel('fid-1')], ensureCurrent: () {});
+      await ds.upsertFromRemote([_remoteModel('fid-1')], ensureCurrent: () {});
       expect(await db.select(db.goals).get(), hasLength(1));
     });
   });

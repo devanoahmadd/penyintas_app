@@ -225,7 +225,7 @@ void main() {
       await ds.upsertFromRemote([
         _billModel(cloudId: 'cloud-1', name: 'Bill 1'),
         _billModel(cloudId: 'cloud-2', name: 'Bill 2'),
-      ]);
+      ], ensureCurrent: () {});
       final rows = await db.select(db.bills).get();
       expect(rows, hasLength(2));
       expect(rows.map((r) => r.cloudId), containsAll(['cloud-1', 'cloud-2']));
@@ -235,14 +235,20 @@ void main() {
     test(
       '(e) idempoten: panggil 2x dgn cloudId sama → tetap 1 baris',
       () async {
-        await ds.upsertFromRemote([_billModel(cloudId: 'cloud-dup')]);
-        await ds.upsertFromRemote([_billModel(cloudId: 'cloud-dup')]);
+        await ds.upsertFromRemote([
+          _billModel(cloudId: 'cloud-dup'),
+        ], ensureCurrent: () {});
+        await ds.upsertFromRemote([
+          _billModel(cloudId: 'cloud-dup'),
+        ], ensureCurrent: () {});
         expect(await db.select(db.bills).get(), hasLength(1));
       },
     );
 
     test('model tanpa cloudId di-skip (guard)', () async {
-      await ds.upsertFromRemote([_billModel(cloudId: null)]);
+      await ds.upsertFromRemote([
+        _billModel(cloudId: null),
+      ], ensureCurrent: () {});
       expect(await db.select(db.bills).get(), isEmpty);
     });
   });

@@ -41,7 +41,7 @@ class UserSettingsRemoteDatasourceImpl implements UserSettingsRemoteDatasource {
   @override
   Future<UserSettingsModel?> fetchUserSettings() async {
     try {
-      final snap = await _doc.get();
+      final snap = await _doc.get(const GetOptions(source: Source.server));
       final data = snap.data();
       if (!snap.exists || data == null) return null;
       return UserSettingsModel.fromFirestore(data);

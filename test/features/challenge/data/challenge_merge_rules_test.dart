@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penyintas_app/features/challenge/domain/entities/challenge_status.dart';
-import 'package:penyintas_app/features/challenge/data/repositories/challenge_repository_impl.dart';
+import 'package:penyintas_app/features/challenge/data/challenge_merge_rules.dart';
 import 'package:penyintas_app/features/challenge/data/models/challenge_model.dart';
 
 void main() {

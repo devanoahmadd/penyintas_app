@@ -49,7 +49,12 @@ abstract class BillLocalDatasource {
   });
 
   /// Hydrate dari remote — idempoten by cloudId (skip yang sudah ada).
-  Future<void> upsertFromRemote(List<BillModel> models);
+  /// [ensureCurrent] dipanggil terakhir di DALAM transaksi: sesi yang sudah
+  /// berganti membatalkan semuanya.
+  Future<void> upsertFromRemote(
+    List<BillModel> models, {
+    required void Function() ensureCurrent,
+  });
 
   Future<void> addToSyncQueue({
     required String itemId,
@@ -166,7 +171,10 @@ class BillLocalDatasourceImpl implements BillLocalDatasource {
   );
 
   @override
-  Future<void> upsertFromRemote(List<BillModel> models) async {
+  Future<void> upsertFromRemote(
+    List<BillModel> models, {
+    required void Function() ensureCurrent,
+  }) async {
     await _db.transaction(() async {
       for (final model in models) {
         if (model.cloudId == null) continue;
@@ -177,6 +185,7 @@ class BillLocalDatasourceImpl implements BillLocalDatasource {
           await _db.into(_db.bills).insert(model.toCompanion());
         }
       }
+      ensureCurrent();
     });
   }
 

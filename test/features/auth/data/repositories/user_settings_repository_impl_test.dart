@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -72,44 +74,35 @@ void main() {
   });
 
   group('syncFromRemote', () {
-    test('remote ada → tulis flag ke lokal, return Right(unit)', () async {
+    // Pengganti test yang mengunci `_writeIdentity`. Penanda dari cloud tidak
+    // lagi ditulis ke lokal: `saveBudgetSettings` sudah menulisnya bersama
+    // budgetnya. Menulis penanda tanpa budget membuat app mengira onboarding
+    // selesai padahal budgetnya gagal ditarik.
+    test('identitas cloud selesai → penanda lokal tidak berubah', () async {
+      await seedLocal(completed: false, income: 2000000);
       when(() => remote.fetchUserSettings()).thenAnswer(
         (_) async => const UserSettingsModel(onboardingCompleted: true),
       );
 
-      final result = await repo.syncFromRemote();
+      expect(await repo.syncFromRemote(), const Right(unit));
 
-      expect(result, const Right(unit));
-      final row = await (db.select(
-        db.appSettings,
-      )..where((t) => t.id.equals(1))).getSingleOrNull();
-      expect(row!.onboardingCompleted, true);
+      final row = await db.select(db.appSettings).getSingle();
+      expect(row.onboardingCompleted, false);
+      expect(row.monthlyIncome, 2000000);
       verifyNever(() => remote.saveUserSettings(any()));
     });
 
-    test('syncFromRemote tidak mereset kolom finansial lokal', () async {
-      await db
-          .into(db.appSettings)
-          .insertOnConflictUpdate(
-            AppSettingsCompanion(
-              id: const Value(1),
-              onboardingCompleted: const Value(false),
-              monthlyIncome: const Value(2000000),
-              rentExpense: const Value(450000),
-            ),
-          );
-      when(() => remote.fetchUserSettings()).thenAnswer(
-        (_) async => const UserSettingsModel(onboardingCompleted: true),
+    test('dorongan identitas yang macet dibatasi waktu', () async {
+      await seedLocal(completed: true);
+      when(() => remote.fetchUserSettings()).thenAnswer((_) async => null);
+      when(
+        () => remote.saveUserSettings(any()),
+      ).thenAnswer((_) => Completer<void>().future);
+
+      final hasil = await repo.syncFromRemote().timeout(
+        const Duration(seconds: 2),
       );
-
-      await repo.syncFromRemote();
-
-      final row = await (db.select(
-        db.appSettings,
-      )..where((t) => t.id.equals(1))).getSingleOrNull();
-      expect(row!.onboardingCompleted, true);
-      expect(row.monthlyIncome, 2000000); // tidak ter-reset
-      expect(row.rentExpense, 450000);
+      expect(hasil, const Right(unit));
     });
 
     test('remote null + lokal completed → push lokal (self-heal)', () async {

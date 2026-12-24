@@ -311,7 +311,7 @@ void main() {
     );
   });
 
-  group('T43 — deleteSyncedMarksAbsentFrom (D-14)', () {
+  group('T43 — applyRemoteMarks membuang yang absen (D-14)', () {
     test('baris tersinkron yang absen dari tarikan dihapus lokal', () async {
       await ds.insertMark(
         dayKey: 20260902,
@@ -321,7 +321,11 @@ void main() {
       );
       await ds.markSynced(20260902);
 
-      await ds.deleteSyncedMarksAbsentFrom(<int>{}, sinceDayKey: epoch);
+      await ds.applyRemoteMarks(
+        const [],
+        sinceDayKey: epoch,
+        ensureCurrent: () {},
+      );
 
       expect(await ds.hasMark(20260902), isFalse);
     });
@@ -335,7 +339,11 @@ void main() {
       );
       // isSynced tetap false — persis baris lokal yang belum sempat naik.
 
-      await ds.deleteSyncedMarksAbsentFrom(<int>{}, sinceDayKey: epoch);
+      await ds.applyRemoteMarks(
+        const [],
+        sinceDayKey: epoch,
+        ensureCurrent: () {},
+      );
 
       expect(
         await ds.hasMark(20260903),
@@ -355,7 +363,11 @@ void main() {
       await ds.markSynced(20260904); // seharusnya tak pernah terjadi, tapi
       // aturan ini tetap wajib tahan kasusnya.
 
-      await ds.deleteSyncedMarksAbsentFrom(<int>{}, sinceDayKey: epoch);
+      await ds.applyRemoteMarks(
+        const [],
+        sinceDayKey: epoch,
+        ensureCurrent: () {},
+      );
 
       expect(await ds.hasMark(20260904), isTrue);
     });
@@ -369,7 +381,17 @@ void main() {
       );
       await ds.markSynced(20260905);
 
-      await ds.deleteSyncedMarksAbsentFrom({20260905}, sinceDayKey: epoch);
+      await ds.applyRemoteMarks(
+        [
+          StreakMarkModel(
+            dayKey: 20260905,
+            markedAt: DateTime.utc(2026, 9, 5),
+            timezone: 'WIB',
+          ),
+        ],
+        sinceDayKey: epoch,
+        ensureCurrent: () {},
+      );
 
       expect(await ds.hasMark(20260905), isTrue);
     });
@@ -478,17 +500,21 @@ void main() {
     });
   });
 
-  group('upsertMarksFromRemote — insert-if-absent, tak pernah menimpa '
+  group('applyRemoteMarks — insert-if-absent, tak pernah menimpa '
       '(Task 7)', () {
     test('baris yang belum ada lokal ikut masuk & langsung berstatus '
         'tersinkron', () async {
-      await ds.upsertMarksFromRemote([
-        StreakMarkModel(
-          dayKey: 20260902,
-          markedAt: DateTime.utc(2026, 9, 2, 3),
-          timezone: 'Asia/Jakarta',
-        ),
-      ]);
+      await ds.applyRemoteMarks(
+        [
+          StreakMarkModel(
+            dayKey: 20260902,
+            markedAt: DateTime.utc(2026, 9, 2, 3),
+            timezone: 'Asia/Jakarta',
+          ),
+        ],
+        sinceDayKey: epoch,
+        ensureCurrent: () {},
+      );
 
       final row = await ds.findMark(20260902);
       expect(row, isNotNull);
@@ -511,13 +537,17 @@ void main() {
       );
 
       // Remote membawa versi berbeda untuk dayKey yang sama persis.
-      await ds.upsertMarksFromRemote([
-        StreakMarkModel(
-          dayKey: 20260902,
-          markedAt: DateTime.utc(2026, 9, 2, 3),
-          timezone: 'Asia/Jakarta',
-        ),
-      ]);
+      await ds.applyRemoteMarks(
+        [
+          StreakMarkModel(
+            dayKey: 20260902,
+            markedAt: DateTime.utc(2026, 9, 2, 3),
+            timezone: 'Asia/Jakarta',
+          ),
+        ],
+        sinceDayKey: epoch,
+        ensureCurrent: () {},
+      );
 
       final row = await ds.findMark(20260902);
       expect(

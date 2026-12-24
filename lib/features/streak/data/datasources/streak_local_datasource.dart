@@ -66,20 +66,21 @@ abstract class StreakLocalDatasource {
     required SyncOperation operation,
   });
 
-  /// Hapus baris lokal yang SUDAH tersinkron namun TIDAK ADA lagi di hasil
-  /// tarikan (D-14, dipakai `syncMarksFromRemote()` Task 8). Remote berwenang
-  /// untuk baris yang PERNAH naik; baris `isSynced == false` (belum sempat
-  /// naik) TIDAK PERNAH disentuh method ini.
-  Future<void> deleteSyncedMarksAbsentFrom(
-    Set<int> survivingDayKeys, {
+  /// Terapkan hasil tarikan dalam SATU transaksi:
+  ///
+  /// 1. Insert bila belum ada, JANGAN timpa baris lokal. Baris lokal bisa
+  ///    memegang `viaClockCorrection`; menimpanya akan mencuci tanda itu —
+  ///    persis kelas kesalahan yang aturan "tak pernah disinkronkan" dibuat
+  ///    untuk mencegah.
+  /// 2. Hapus baris lokal yang SUDAH tersinkron namun TIDAK ADA lagi di hasil
+  ///    tarikan (D-14). Remote berwenang untuk baris yang PERNAH naik; baris
+  ///    `isSynced == false` (belum sempat naik) TIDAK PERNAH disentuh.
+  /// 3. [ensureCurrent]: sesi yang sudah berganti membatalkan keduanya.
+  Future<void> applyRemoteMarks(
+    List<StreakMarkModel> models, {
     required int sinceDayKey,
+    required void Function() ensureCurrent,
   });
-
-  /// Tarik-dari-remote: insert bila belum ada, JANGAN timpa baris lokal.
-  /// Baris lokal bisa memegang `viaClockCorrection`; menimpanya akan mencuci
-  /// tanda itu — persis kelas kesalahan yang aturan "tak pernah disinkronkan"
-  /// dibuat untuk mencegah.
-  Future<void> upsertMarksFromRemote(List<StreakMarkModel> models);
 }
 
 class StreakLocalDatasourceImpl implements StreakLocalDatasource {
@@ -290,12 +291,25 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
         ),
       );
 
+  @override
+  Future<void> applyRemoteMarks(
+    List<StreakMarkModel> models, {
+    required int sinceDayKey,
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    await _insertMarks(models);
+    await _deleteSyncedMarksAbsentFrom(
+      models.map((m) => m.dayKey).toSet(),
+      sinceDayKey: sinceDayKey,
+    );
+    ensureCurrent();
+  });
+
   /// D-14. Kandidatnya disaring dua kali: `isSynced` (hanya baris yang
   /// PERNAH naik) dan `viaClockCorrection` (baris itu tak pernah punya
   /// dokumen remote sama sekali — absennya dari tarikan tidak berarti apa
   /// pun, jadi tak boleh jadi alasan penghapusan).
-  @override
-  Future<void> deleteSyncedMarksAbsentFrom(
+  Future<void> _deleteSyncedMarksAbsentFrom(
     Set<int> survivingDayKeys, {
     required int sinceDayKey,
   }) async {
@@ -321,24 +335,21 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
   /// lokal yang sudah ada — jujur maupun `viaClockCorrection` — tidak boleh
   /// tersentuh: dokumen remote tidak pernah membawa `viaClockCorrection`
   /// sama sekali, jadi menimpa akan mencuci tanda itu tanpa jejak.
-  @override
-  Future<void> upsertMarksFromRemote(List<StreakMarkModel> models) async {
-    await _db.transaction(() async {
-      for (final m in models) {
-        await _db
-            .into(_db.streakDayMarks)
-            .insert(
-              StreakDayMarksCompanion.insert(
-                // WAJIB Value(...): dayKey adalah alias rowid (PK tanpa
-                // default), generator membuatnya opsional di Companion.insert.
-                dayKey: Value(m.dayKey),
-                markedAt: m.markedAt,
-                timezone: m.timezone,
-                isSynced: const Value(true),
-              ),
-              mode: InsertMode.insertOrIgnore,
-            );
-      }
-    });
+  Future<void> _insertMarks(List<StreakMarkModel> models) async {
+    for (final m in models) {
+      await _db
+          .into(_db.streakDayMarks)
+          .insert(
+            StreakDayMarksCompanion.insert(
+              // WAJIB Value(...): dayKey adalah alias rowid (PK tanpa
+              // default), generator membuatnya opsional di Companion.insert.
+              dayKey: Value(m.dayKey),
+              markedAt: m.markedAt,
+              timezone: m.timezone,
+              isSynced: const Value(true),
+            ),
+            mode: InsertMode.insertOrIgnore,
+          );
+    }
   }
 }

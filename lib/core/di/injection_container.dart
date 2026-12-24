@@ -677,6 +677,7 @@ void _initGoal() {
       remote: sl(),
       networkInfo: sl(),
       auth: sl(),
+      session: sl(),
     ),
   );
 
@@ -721,6 +722,7 @@ void _initBills() {
       remote: sl(),
       networkInfo: sl(),
       auth: sl(),
+      session: sl(),
     ),
   );
 
@@ -756,6 +758,7 @@ void _initStreak() {
       network: sl(),
       auth: sl(),
       clock: sl(),
+      session: sl(),
     ),
   );
   sl.registerLazySingleton<StreakLocalDatasource>(
@@ -824,6 +827,7 @@ void _initChallenge() {
       clock: sl(),
       getLimitable: sl(),
       settings: sl(),
+      session: sl(),
     ),
   );
 

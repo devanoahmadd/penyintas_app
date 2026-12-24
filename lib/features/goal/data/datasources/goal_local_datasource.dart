@@ -31,7 +31,12 @@ abstract class GoalLocalDatasource {
   Future<bool> hasAnyGoals();
 
   /// Hydrate dari remote — idempoten by firestoreId (skip yang sudah ada).
-  Future<void> upsertFromRemote(List<GoalModel> models);
+  /// [ensureCurrent] dipanggil terakhir di DALAM transaksi: sesi yang sudah
+  /// berganti membatalkan semuanya.
+  Future<void> upsertFromRemote(
+    List<GoalModel> models, {
+    required void Function() ensureCurrent,
+  });
 
   Future<void> addToSyncQueue({
     required String itemId,
@@ -170,7 +175,10 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
   }
 
   @override
-  Future<void> upsertFromRemote(List<GoalModel> models) async {
+  Future<void> upsertFromRemote(
+    List<GoalModel> models, {
+    required void Function() ensureCurrent,
+  }) async {
     await _db.transaction(() async {
       for (final model in models) {
         final existing =
@@ -181,6 +189,7 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
           await _db.into(_db.goals).insert(model.toCompanion());
         }
       }
+      ensureCurrent();
     });
   }
 

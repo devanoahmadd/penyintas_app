@@ -5,6 +5,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/features/goal/data/datasources/goal_local_datasource.dart';
 import 'package:penyintas_app/features/goal/data/datasources/goal_remote_datasource.dart';
 import 'package:penyintas_app/features/goal/data/models/goal_model.dart';
@@ -22,15 +23,18 @@ class GoalRepositoryImpl implements GoalRepository {
     required GoalRemoteDatasource remote,
     required NetworkInfo networkInfo,
     required FirebaseAuth auth,
+    required SessionGuard session,
   }) : _local = local,
        _remote = remote,
        _network = networkInfo,
-       _auth = auth;
+       _auth = auth,
+       _session = session;
 
   final GoalLocalDatasource _local;
   final GoalRemoteDatasource _remote;
   final NetworkInfo _network;
   final FirebaseAuth _auth;
+  final SessionGuard _session;
 
   // Wrapper aman-test (pola TransactionRepositoryImpl._logError):
   // Crashlytics tanpa Firebase.initializeApp (unit test) tidak boleh crash.
@@ -153,14 +157,23 @@ class GoalRepositoryImpl implements GoalRepository {
   @override
   Future<Either<Failure, int>> syncGoalsFromRemote() async {
     try {
+      // Ditangkap SEBELUM tarikan: jawaban yang tiba sesudah logout ditolak di
+      // dalam transaksinya, bukan ditulis ke database yang baru disapu.
+      final token = _session.capture();
+      if (token == null) return const Left(SessionChangedFailure());
       if (await _local.hasAnyGoals()) return const Right(0);
       if (!await _network.isConnected) return const Right(0);
 
       final models = await _remote.getGoals();
       if (models.isEmpty) return const Right(0);
 
-      await _local.upsertFromRemote(models);
+      await _local.upsertFromRemote(
+        models,
+        ensureCurrent: () => _session.ensureCurrent(token),
+      );
       return Right(models.length);
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
     } on ServerException catch (e) {
       return Left(ServerFailure(e.message));
     } catch (e, s) {

@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
+import 'package:penyintas_app/features/challenge/data/challenge_merge_rules.dart';
+import 'package:penyintas_app/features/challenge/data/models/challenge_model.dart';
 import 'package:penyintas_app/features/challenge/domain/challenge_calculator.dart'
     show weekKeyOf;
 import 'package:penyintas_app/features/challenge/domain/entities/challenge_status.dart';
@@ -41,6 +43,14 @@ abstract class ChallengeLocalDatasource {
   });
   Future<void> upsert(WeeklyChallengesCompanion row);
   Future<int> updateWeek(int weekKey, WeeklyChallengesCompanion patch);
+
+  /// Gabungkan hasil tarikan: baca, banding, tulis tiap dokumen dalam SATU
+  /// transaksi, supaya perubahan pengguna tak bisa menyelip di antara baca dan
+  /// tulis. [ensureCurrent] dipanggil terakhir di dalamnya.
+  Future<void> mergeFromRemote(
+    List<ChallengeModel> models, {
+    required void Function() ensureCurrent,
+  });
   Future<void> markSynced(int weekKey);
   Future<void> markResultSeen({required int weekKey, required DateTime at});
   Future<int> markOlderResultsSeen({
@@ -207,6 +217,31 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
   @override
   Future<void> upsert(WeeklyChallengesCompanion row) =>
       _db.into(_db.weeklyChallenges).insertOnConflictUpdate(row);
+
+  @override
+  Future<void> mergeFromRemote(
+    List<ChallengeModel> models, {
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    for (final m in models) {
+      final lokal = await findWeek(m.weekKey);
+      if (lokal != null &&
+          !remoteMenang(
+            lokalStatus: lokal.status,
+            lokalUpdatedAt: lokal.updatedAt,
+            remoteStatus: m.status,
+            remoteUpdatedAt: m.updatedAt,
+          )) {
+        continue;
+      }
+      // resultSeenAt lokal DIPERTAHANKAN — tanpa ini, tiap sinkron
+      // memunculkan ulang kartu hasil yang sudah user tutup.
+      await upsert(
+        m.toCompanion(keepResultSeenAt: lokal?.resultSeenAt, isSynced: true),
+      );
+    }
+    ensureCurrent();
+  });
 
   // ─── Penanda lokal — TIDAK menggeser updatedAt maupun isSynced (D23) ───────
 

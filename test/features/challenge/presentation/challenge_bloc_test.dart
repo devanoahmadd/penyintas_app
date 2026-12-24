@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
@@ -285,6 +286,7 @@ void main() {
       remote: _MockRemote(),
       network: network,
       auth: auth,
+      session: SessionGuard(db: db, auth: auth),
       clock: clock,
       getLimitable: getLimitable,
       settings: sakelar,

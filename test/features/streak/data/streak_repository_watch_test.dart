@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
@@ -54,6 +55,7 @@ void main() {
       remote: remote,
       network: network,
       auth: auth,
+      session: SessionGuard(db: db, auth: auth),
       clock: clock,
       epochDay: 20260901,
     );
@@ -338,10 +340,16 @@ void main() {
   );
 
   group('Temuan 2 — cabang auth-null dan jalur galat syncMarksFromRemote', () {
-    test('_auth.currentUser == null → no-op, bukan galat', () async {
+    // Dulu Right(0). Tanpa sesi yang sah tarikan memang tidak pernah berjalan,
+    // dan pemanggil tidak boleh mengiranya sebagai "server menjawab kosong".
+    test('_auth.currentUser == null → SessionChangedFailure, remote tak '
+        'disentuh', () async {
       when(() => auth.currentUser).thenReturn(null);
       when(() => network.isConnected).thenAnswer((_) async => true);
-      expect(await repo.syncMarksFromRemote(), const Right<Failure, int>(0));
+      expect(
+        await repo.syncMarksFromRemote(),
+        const Left<Failure, int>(SessionChangedFailure()),
+      );
       verifyNever(
         () => remote.getMarks(sinceDayKey: any(named: 'sinceDayKey')),
       );

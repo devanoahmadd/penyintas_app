@@ -9,6 +9,7 @@ import 'package:penyintas_app/core/database/app_database.dart'
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
 import 'package:penyintas_app/core/utils/audit_timezone.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
@@ -33,12 +34,14 @@ class StreakRepositoryImpl implements StreakRepository {
     required NetworkInfo network,
     required FirebaseAuth auth,
     required AppClock clock,
+    required SessionGuard session,
     int epochDay = kStreakEpochDay,
   }) : _local = local,
        _remote = remote,
        _network = network,
        _auth = auth,
        _clock = clock,
+       _session = session,
        _epochDay = epochDay;
 
   final StreakLocalDatasource _local;
@@ -46,6 +49,7 @@ class StreakRepositoryImpl implements StreakRepository {
   final NetworkInfo _network;
   final FirebaseAuth _auth;
   final AppClock _clock;
+  final SessionGuard _session;
   final int _epochDay;
 
   /// Pemicu hitung-ulang dari luar (timer tengah malam, app resume).
@@ -386,14 +390,15 @@ class StreakRepositoryImpl implements StreakRepository {
   /// (pemulihan riwayat) hanya menarik ekor ruas, bukan seluruhnya.
   /// `_epochDay` tetap konstan sepanjang umur app (beku sejak merge, lihat
   /// `streak_constants.dart`), jadi jendela tarikan ini tidak pernah melebar
-  /// dari sesi ke sesi — `deleteSyncedMarksAbsentFrom` di bawah pun dibatasi
+  /// dari sesi ke sesi — `applyRemoteMarks` di bawah pun dibatasi
   /// jendela yang sama, sehingga diff select-lalu-hapusnya tidak pernah lebih
   /// lebar dari seluruh riwayat sejak epoch (bukan seluruh riwayat dokumen).
   @override
   Future<Either<Failure, int>> syncMarksFromRemote() async {
     try {
+      final token = _session.capture();
+      if (token == null) return const Left(SessionChangedFailure());
       if (!await _network.isConnected) return const Right(0);
-      if (_auth.currentUser == null) return const Right(0);
 
       // TARIK SAJA (D-9). Dorongan pindah ke `pushPendingMarks()` yang
       // dipanggil DI LUAR `Future.wait` — method ini dibungkus
@@ -414,22 +419,23 @@ class StreakRepositoryImpl implements StreakRepository {
       // gagal aman, bukan gagal diam-diam. Isolasi per-dokumen di luar
       // lingkup Task 8.
       final models = await _remote.getMarks(sinceDayKey: _epochDay);
-      await _local.upsertMarksFromRemote(models);
 
       // D-13: remote berwenang untuk baris yang PERNAH naik. Undo yang
       // dilakukan di device lain menghapus dokumennya; tanpa baris ini,
       // `pushPendingMarks()` akan membangkitkannya kembali dan membatalkan
       // keputusan user tanpa jejak. Baris `isSynced == false` adalah milik
       // lokal yang belum sempat naik — TIDAK PERNAH disentuh aturan ini.
-      // Kontrak method ini didefinisikan di Task 6 (D-14) — lihat di sana
-      // sebelum menulis ulang isinya di sini.
-      await _local.deleteSyncedMarksAbsentFrom(
-        models.map((m) => m.dayKey).toSet(),
+      // Tulis dan hapus berada di SATU transaksi, ditutup cek sesi.
+      await _local.applyRemoteMarks(
+        models,
         sinceDayKey: _epochDay,
+        ensureCurrent: () => _session.ensureCurrent(token),
       );
 
       requestRecompute();
       return Right(models.length);
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
     } on ServerException catch (e) {
       return Left(ServerFailure(e.message));
     } catch (e, s) {
@@ -445,9 +451,10 @@ class StreakRepositoryImpl implements StreakRepository {
   @override
   Future<int> pushPendingMarks() async {
     try {
+      final token = _session.capture();
+      if (token == null) return 0;
       if (!await _network.isConnected) return 0;
-      final uid = _auth.currentUser?.uid;
-      if (uid == null) return 0;
+      final uid = token.uid;
 
       // `SyncQueue` membuang itemnya sendiri sesudah 7 hari
       // (`sync_service.dart:61-77`) dan TIDAK ADA yang pernah mengantre
@@ -465,6 +472,7 @@ class StreakRepositoryImpl implements StreakRepository {
           // sejak `readUnsyncedMarks()` di atas dipanggil.
           final sebelum = await _local.findMark(row.dayKey);
           if (sebelum == null || sebelum.viaClockCorrection) continue;
+          if (!_session.isCurrent(token)) return naik;
 
           await _remote.saveMark(
             StreakMarkModel(
@@ -474,11 +482,16 @@ class StreakRepositoryImpl implements StreakRepository {
             ),
           );
 
+          // Sapuan logout juga melenyapkan baris. Tanpa cek ini ia terbaca
+          // sebagai undo, dan dokumen akun yang baru keluar ikut dihapus.
+          if (!_session.isCurrent(token)) return naik;
+
           // Baca ULANG lagi sesudah unggah berhasil: undo bisa menang tepat
           // di jendela network round-trip di atas. Tanpa ini, penanda yang
           // baru saja diurungkan user terunggah ulang tanpa jejak apa pun
           // yang memerintahkan penghapusannya — undo dibatalkan diam-diam.
           final sesudah = await _local.findMark(row.dayKey);
+          if (!_session.isCurrent(token)) return naik;
           if (sesudah == null) {
             await _remote.deleteMark(row.dayKey);
             continue;

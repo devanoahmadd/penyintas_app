@@ -80,7 +80,14 @@ class OnboardingLocalDataSourceImpl implements OnboardingLocalDataSource {
             // TAK ada yang membacanya lagi — language canonical hidup di `preferences`.
             locale: Value(existing?.locale ?? 'id'),
             themeMode: Value(existing?.themeMode ?? 'system'),
-            onboardingCompleted: Value(existing?.onboardingCompleted ?? false),
+            // Draft tidak pernah terhitung selesai: penanda hanya dipertahankan
+            // bila budgetnya memang sudah tersimpan (income > 0). Tanpa syarat
+            // ini, penanda ber-income 0 berubah jadi "selesai" begitu income
+            // pertama diketik.
+            onboardingCompleted: Value(
+              (existing?.onboardingCompleted ?? false) &&
+                  (existing?.monthlyIncome ?? 0) > 0,
+            ),
             monthlyIncome: Value(income),
             paymentDate: Value(payday),
             fixedExpenses: Value(expenses.values.fold(0, (s, v) => s + v)),
