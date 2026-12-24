@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
+import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/features/split/domain/entities/split_participant.dart';
@@ -24,6 +25,7 @@ class SplitParticipantChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final me = participants.firstWhere((p) => p.isMe);
     return Wrap(
       spacing: AppSpacing.sm,
@@ -50,7 +52,12 @@ class SplitParticipantChips extends StatelessWidget {
           ),
         if (participants.length < kSplitMaxPeople)
           ActionChip(
-            avatar: const Icon(Icons.add_rounded, size: 18),
+            avatar: Icon(
+              Icons.add_rounded,
+              size: 18,
+              // primary di chip gelap hanya 2,6:1; sama dengan "Tambah item".
+              color: isDark ? AppColors.shoot : null,
+            ),
             label: Text(l10n.splitAddPerson),
             materialTapTargetSize: MaterialTapTargetSize.padded,
             onPressed: onAdd,

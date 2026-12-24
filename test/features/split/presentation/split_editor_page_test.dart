@@ -896,6 +896,30 @@ void main() {
     );
   }
 
+  // #301 — ikon primary di atas chip gelap hanya ±2,6:1.
+  for (final dark in [false, true]) {
+    testWidgets(
+      'ikon "+" chip Tambah nama ≥ 3:1 (${dark ? 'gelap' : 'terang'})',
+      (tester) async {
+        when(() => bloc.state).thenReturn(st());
+        await buka(tester, dark: dark);
+        final ikon = find.descendant(
+          of: find.widgetWithText(ActionChip, l10n.splitAddPerson),
+          matching: find.byIcon(Icons.add_rounded),
+        );
+        final warna =
+            tester.widget<Icon>(ikon).color ??
+            IconTheme.of(tester.element(ikon)).color!;
+        final latar = dark
+            ? [AppColors.surfaceDark, AppColors.bgDark]
+            : [AppColors.surfaceLight, AppColors.bgLight];
+        for (final l in latar) {
+          expect(rasioKontras(warna, l), greaterThanOrEqualTo(3));
+        }
+      },
+    );
+  }
+
   /// Bloc sungguhan, mode Per item, [n] item ditanggung Aku + Raka.
   Future<SplitEditorBloc> blocNyata(WidgetTester tester, int n) async {
     final defaults = _Defaults();
