@@ -8,6 +8,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:penyintas_app/app.dart';
+import 'package:penyintas_app/core/config/firebase_lokal.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/di/injection_container.dart' as di;
 import 'package:penyintas_app/core/sync/sync_service.dart';
@@ -31,17 +32,26 @@ void main() async {
   // ── Firebase ─────────────────────────────────────────────────────────────
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
+  // Hanya build debug dengan --dart-define=FIREBASE_LOKAL=<host>.
+  final hostLokal = hostFirebaseLokal(
+    debug: kDebugMode,
+    nilai: const String.fromEnvironment('FIREBASE_LOKAL'),
+  );
+  if (hostLokal != null) await sambungkanFirebaseLokal(hostLokal);
+
   // FCM background handler — harus didaftarkan sebelum runApp
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
-  await FirebaseAppCheck.instance.activate(
-    providerAndroid: kReleaseMode
-        ? AndroidPlayIntegrityProvider()
-        : AndroidDebugProvider(),
-    providerApple: kReleaseMode
-        ? AppleDeviceCheckProvider()
-        : AppleDebugProvider(),
-  );
+  if (hostLokal == null) {
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: kReleaseMode
+          ? AndroidPlayIntegrityProvider()
+          : AndroidDebugProvider(),
+      providerApple: kReleaseMode
+          ? AppleDeviceCheckProvider()
+          : AppleDebugProvider(),
+    );
+  }
 
   FlutterError.onError = (details) {
     FirebaseCrashlytics.instance.recordFlutterFatalError(details);
