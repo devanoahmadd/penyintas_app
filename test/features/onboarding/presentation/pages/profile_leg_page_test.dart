@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/utils/timezone_resolver.dart';
 import 'package:penyintas_app/features/onboarding/data/datasources/onboarding_local_datasource.dart';
@@ -35,6 +36,14 @@ import 'package:penyintas_app/features/preferences/domain/repositories/preferenc
 class _MockPrefsRepo extends Mock implements PreferencesRepository {}
 
 class _MockOnboardingDs extends Mock implements OnboardingLocalDataSource {}
+
+/// Server sudah menjawab: akun ini memang belum punya apa-apa.
+class _GateDijawab extends Mock implements OnboardingGate {
+  @override
+  bool get profileAnswered => true;
+  @override
+  bool get budgetAnswered => true;
+}
 
 class _FakePrefs extends Fake implements PreferencesEntity {}
 
@@ -234,7 +243,11 @@ void main() {
       // Registrasi OnboardingGuard bersih per test
       if (!sl.isRegistered<OnboardingGuard>()) {
         sl.registerSingleton<OnboardingGuard>(
-          OnboardingGuard(onboardingDs: ds, prefsRepo: repo),
+          OnboardingGuard(
+            onboardingDs: ds,
+            prefsRepo: repo,
+            gate: _GateDijawab(),
+          ),
         );
       }
     });
@@ -305,7 +318,11 @@ void main() {
       when(() => ds.isOnboardingCompleted()).thenAnswer((_) async => false);
 
       // Daftarkan OnboardingGuard ke sl agar resetOnboardingCache() bekerja
-      final guard = OnboardingGuard(onboardingDs: ds, prefsRepo: repo);
+      final guard = OnboardingGuard(
+        onboardingDs: ds,
+        prefsRepo: repo,
+        gate: _GateDijawab(),
+      );
       sl.registerSingleton<OnboardingGuard>(guard);
 
       final cubit = _makeCubit(repo);

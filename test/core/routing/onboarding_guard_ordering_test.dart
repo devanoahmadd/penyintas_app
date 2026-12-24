@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
@@ -18,6 +19,8 @@ class _MockOnbDs extends Mock implements OnboardingLocalDataSource {}
 
 class _MockSession extends Mock implements SessionGuard {}
 
+class _MockGate extends Mock implements OnboardingGate {}
+
 class _MockRemote extends Mock implements PreferencesRemoteDatasource {}
 
 void main() {
@@ -27,6 +30,7 @@ void main() {
   late _MockRemote remote;
   late _MockOnbDs onbDs;
   late _MockSession session;
+  late _MockGate gate;
 
   setUpAll(() {
     registerFallbackValue(PreferencesEntity.defaults);
@@ -38,6 +42,9 @@ void main() {
     remote = _MockRemote();
     onbDs = _MockOnbDs();
     session = _MockSession();
+    gate = _MockGate();
+    when(() => gate.profileAnswered).thenReturn(false);
+    when(() => gate.budgetAnswered).thenReturn(false);
     when(() => session.capture()).thenReturn(const SessionToken('u1', 0));
     when(() => session.isCurrent(any())).thenReturn(true);
   });
@@ -62,7 +69,11 @@ void main() {
         remote: remote,
         session: session,
       );
-      final guard = OnboardingGuard(onboardingDs: onbDs, prefsRepo: repo);
+      final guard = OnboardingGuard(
+        onboardingDs: onbDs,
+        prefsRepo: repo,
+        gate: gate,
+      );
 
       // Urutan splash: bootstrap SELESAI dulu, baru guard memutuskan.
       await repo.syncOnLaunch(budgetOnboardingCompleted: false);
@@ -79,21 +90,28 @@ void main() {
     },
   );
 
-  test('A2: fetch gagal → lokal tetap default → guard needsProfile', () async {
-    // Batas tunggu kini milik gate; di sini cukup tarikan yang gagal.
-    when(() => remote.fetch()).thenThrow(Exception('unavailable'));
-    when(() => remote.mirror(any())).thenAnswer((_) async {});
-    when(() => onbDs.isOnboardingCompleted()).thenAnswer((_) async => true);
+  test(
+    'A2: fetch gagal → lokal tetap default → guard unknown, bukan form kosong',
+    () async {
+      // Batas tunggu kini milik gate; di sini cukup tarikan yang gagal.
+      when(() => remote.fetch()).thenThrow(Exception('unavailable'));
+      when(() => remote.mirror(any())).thenAnswer((_) async {});
+      when(() => onbDs.isOnboardingCompleted()).thenAnswer((_) async => true);
 
-    final repo = PreferencesRepositoryImpl(
-      local: local,
-      remote: remote,
-      session: session,
-    );
-    final guard = OnboardingGuard(onboardingDs: onbDs, prefsRepo: repo);
+      final repo = PreferencesRepositoryImpl(
+        local: local,
+        remote: remote,
+        session: session,
+      );
+      final guard = OnboardingGuard(
+        onboardingDs: onbDs,
+        prefsRepo: repo,
+        gate: gate,
+      );
 
-    await repo.syncOnLaunch(budgetOnboardingCompleted: false);
-    guard.resetCache();
-    expect(await guard.status(), OnboardingStatus.needsProfile);
-  });
+      await repo.syncOnLaunch(budgetOnboardingCompleted: false);
+      guard.resetCache();
+      expect(await guard.status(), OnboardingStatus.unknown);
+    },
+  );
 }

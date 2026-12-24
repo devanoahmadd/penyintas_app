@@ -6,9 +6,14 @@ import 'package:go_router/go_router.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
 import 'package:penyintas_app/core/routing/go_router_refresh_stream.dart';
+import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
+import 'package:penyintas_app/features/onboarding/presentation/pages/data_pending_page.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
 import 'package:penyintas_app/features/challenge/presentation/pages/challenge_page.dart';
@@ -59,9 +64,12 @@ import 'package:penyintas_app/features/preferences/presentation/cubit/timezone_r
 
 GoRouter createAppRouter() => GoRouter(
   initialLocation: '/splash',
-  refreshListenable: GoRouterRefreshStream(
-    FirebaseAuth.instance.authStateChanges(),
-  ),
+  // Gate ikut didengar supaya layar "belum termuat" berpindah sendiri begitu
+  // jawaban server tiba, juga yang terlambat.
+  refreshListenable: Listenable.merge([
+    GoRouterRefreshStream(FirebaseAuth.instance.authStateChanges()),
+    sl<OnboardingGate>(),
+  ]),
   redirect: _redirect,
   routes: [
     GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
@@ -69,6 +77,13 @@ GoRouter createAppRouter() => GoRouter(
     GoRoute(
       path: '/register',
       builder: (context, state) => const RegisterPage(),
+    ),
+    GoRoute(
+      path: dataPendingRoute,
+      builder: (context, state) => DataPendingPage(
+        onRetry: sl<BootstrapCoordinator>().retry,
+        onSignOut: _keluarDariLayarTunggu,
+      ),
     ),
     GoRoute(
       path: '/onboarding',
@@ -269,6 +284,20 @@ GoRouter createAppRouter() => GoRouter(
 /// Masih dipakai onboarding_page.dart & profile_leg_page.dart.
 void resetOnboardingCache() => sl<OnboardingGuard>().resetCache();
 
+/// Layar untuk [OnboardingStatus.unknown].
+const dataPendingRoute = '/data-belum-termuat';
+
+/// Alur sama dengan "Keluar" di halaman Saya: antrean yang belum terkirim
+/// tidak disapu diam-diam.
+Future<void> _keluarDariLayarTunggu(BuildContext context) async {
+  final lanjut = await confirmLogoutWithPendingSync(
+    context,
+    sync: sl<SyncService>(),
+  );
+  if (!lanjut || !context.mounted) return;
+  context.read<AuthBloc>().add(const SignOutRequested());
+}
+
 /// Rute publik (tanpa auth). Top-level (T-3) agar dipakai bersama `_redirect`
 /// dan `redirectForAuthedUser`.
 const publicRoutes = ['/splash', '/login', '/register'];
@@ -336,10 +365,13 @@ Future<String?> redirectForAuthedUser(
     case OnboardingStatus.done:
       if (publicRoutes.contains(location) ||
           location == '/onboarding' ||
-          location == '/profile-setup') {
+          location == '/profile-setup' ||
+          location == dataPendingRoute) {
         return '/dashboard';
       }
       return null;
+    case OnboardingStatus.unknown:
+      return location == dataPendingRoute ? null : dataPendingRoute;
   }
 }
 

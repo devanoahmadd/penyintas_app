@@ -417,7 +417,7 @@ void _initOnboarding() {
     () => OnboardingLocalDataSourceImpl(sl()),
   );
   sl.registerLazySingleton<OnboardingGuard>(
-    () => OnboardingGuard(onboardingDs: sl(), prefsRepo: sl()),
+    () => OnboardingGuard(onboardingDs: sl(), prefsRepo: sl(), gate: sl()),
   );
   sl.registerLazySingleton<OnboardingGate>(
     () => OnboardingGate(

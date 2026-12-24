@@ -98,4 +98,38 @@ void main() {
       expect(dicatat.single.toString(), contains('_GalatBocor'));
     },
   );
+
+  group('status → rute', () {
+    void status(OnboardingStatus s) =>
+        when(() => guard.status()).thenAnswer((_) async => s);
+
+    test('unknown → /data-belum-termuat; sudah di sana → null', () async {
+      status(OnboardingStatus.unknown);
+      for (final dari in [
+        '/dashboard',
+        '/login',
+        '/onboarding',
+        '/profile-setup',
+      ]) {
+        expect(await redirectForAuthedUser(dari), '/data-belum-termuat');
+      }
+      expect(await redirectForAuthedUser('/data-belum-termuat'), isNull);
+    });
+
+    test('done dari /data-belum-termuat → /dashboard', () async {
+      status(OnboardingStatus.done);
+      expect(await redirectForAuthedUser('/data-belum-termuat'), '/dashboard');
+    });
+
+    test('needsProfile dan needsBudget dari /data-belum-termuat → '
+        'formnya', () async {
+      status(OnboardingStatus.needsProfile);
+      expect(
+        await redirectForAuthedUser('/data-belum-termuat'),
+        '/profile-setup',
+      );
+      status(OnboardingStatus.needsBudget);
+      expect(await redirectForAuthedUser('/data-belum-termuat'), '/onboarding');
+    });
+  });
 }

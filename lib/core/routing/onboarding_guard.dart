@@ -1,3 +1,4 @@
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
 import 'package:penyintas_app/features/onboarding/data/datasources/onboarding_local_datasource.dart';
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
@@ -6,34 +7,45 @@ class OnboardingGuard {
   OnboardingGuard({
     required OnboardingLocalDataSource onboardingDs,
     required PreferencesRepository prefsRepo,
+    required OnboardingGate gate,
   }) : _onboardingDs = onboardingDs,
-       _prefsRepo = prefsRepo;
+       _prefsRepo = prefsRepo,
+       _gate = gate;
 
   final OnboardingLocalDataSource _onboardingDs;
   final PreferencesRepository _prefsRepo;
+  final OnboardingGate _gate;
   OnboardingStatus? _cache;
 
   Future<OnboardingStatus> status() async {
-    if (_cache != null) return _cache!;
-    OnboardingStatus computed;
+    final cache = _cache;
+    if (cache != null) return cache;
+    final hasil = await _hitung();
+    // Hanya `done` yang tidak bisa berubah sendiri dalam satu sesi. Yang lain
+    // berubah begitu jawaban server tiba.
+    if (hasil == OnboardingStatus.done) _cache = hasil;
+    return hasil;
+  }
+
+  Future<OnboardingStatus> _hitung() async {
     try {
       final prefs = await _prefsRepo.read();
       if (!prefs.profileCompleted) {
-        // Pure mapping. CATATAN (A2/§9): akun lama (budget done, profil belum)
-        // di-smart-default oleh Phase D syncOnLaunch SEBELUM guard dipanggil,
-        // jadi kombinasi itu tak pernah sampai sini sebagai !profileCompleted.
-        computed = OnboardingStatus.needsProfile;
-      } else {
-        final budgetDone = await _onboardingDs.isOnboardingCompleted();
-        computed = budgetDone
-            ? OnboardingStatus.done
-            : OnboardingStatus.needsBudget;
+        // Budget ikut disyaratkan: tanpa jawabannya, akun lama yang sudah
+        // punya budget tidak bisa dibedakan dari akun baru (§9).
+        return _gate.profileAnswered && _gate.budgetAnswered
+            ? OnboardingStatus.needsProfile
+            : OnboardingStatus.unknown;
       }
+      if (await _onboardingDs.isOnboardingCompleted()) {
+        return OnboardingStatus.done;
+      }
+      return _gate.budgetAnswered
+          ? OnboardingStatus.needsBudget
+          : OnboardingStatus.unknown;
     } catch (_) {
-      computed = OnboardingStatus.needsProfile; // fail-safe (A8)
+      return OnboardingStatus.unknown;
     }
-    _cache = computed;
-    return computed;
   }
 
   void resetCache() => _cache = null;
