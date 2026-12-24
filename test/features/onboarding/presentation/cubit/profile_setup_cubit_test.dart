@@ -1,4 +1,6 @@
 // test/features/onboarding/presentation/cubit/profile_setup_cubit_test.dart
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,5 +153,61 @@ void main() {
     final f2 = c.save(); // state.saving==true → no-op
     await Future.wait([f1, f2]);
     verify(() => repo.save(any())).called(1);
+  });
+
+  group('prefill dari profil parsial', () {
+    final parsial = PreferencesEntity.defaults.copyWith(
+      language: 'en',
+      displayName: 'Rani',
+      status: 'worker',
+      currentCountry: 'RU',
+      currentCity: 'Moscow',
+      timezone: 'Europe/Moscow',
+      isPerantau: true,
+      homeCountry: 'ID',
+      homeCity: 'Bandung',
+    );
+
+    test('mengisi semua isian', () async {
+      when(() => repo.read()).thenAnswer((_) async => parsial);
+      final c = build(autoPrefill: false);
+      await c.prefill();
+      expect(c.state.language, 'en');
+      expect(c.state.displayName, 'Rani');
+      expect(c.state.status, 'worker');
+      expect(c.state.currentCountry, 'RU');
+      expect(c.state.currentCity, 'Moscow');
+      expect(c.state.timezone, 'Europe/Moscow');
+      expect(c.state.isPerantau, isTrue);
+      expect(c.state.homeCountry, 'ID');
+      expect(c.state.homeCity, 'Bandung');
+    });
+
+    test('isian yang sudah disentuh pengguna tidak ditimpa', () async {
+      final baca = Completer<PreferencesEntity>();
+      when(() => repo.read()).thenAnswer((_) => baca.future);
+      final c = build(); // prefill sedang membaca
+      c
+        ..setName('Budi')
+        ..setCurrentCity('Jakarta');
+      baca.complete(parsial);
+      await pumpEventQueue();
+      expect(c.state.displayName, 'Budi');
+      expect(c.state.currentCity, 'Jakarta');
+      expect(c.state.timezone, 'Asia/Jakarta');
+      expect(c.state.currentCountry, 'ID', reason: 'lokasi satu kesatuan');
+      expect(c.state.status, 'worker', reason: 'yang belum disentuh terisi');
+    });
+
+    test('nama dari akun login dipakai bila profil belum punya nama', () async {
+      final c = ProfileSetupCubit(
+        repo: repo,
+        tz: tz,
+        initialName: 'Dari Akun',
+        autoPrefill: false,
+      );
+      await c.prefill();
+      expect(c.state.displayName, 'Dari Akun');
+    });
   });
 }

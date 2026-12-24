@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -121,6 +123,97 @@ void main() {
       final result = await repo.cancelAllScheduled();
 
       expect(result.isLeft(), isTrue);
+    });
+  });
+
+  group('pelepasan token', () {
+    late List<String> urutan;
+
+    setUp(() {
+      urutan = [];
+      when(() => remote.getFcmToken()).thenAnswer((_) async {
+        urutan.add('ambil');
+        return tToken;
+      });
+      when(() => remote.deleteToken()).thenAnswer((_) async {
+        urutan.add('hapus-token');
+      });
+      when(() => remote.unregisterToken(any(), any())).thenAnswer((_) async {
+        urutan.add('hapus-dokumen');
+      });
+      when(() => remote.registerToken(any(), any())).thenAnswer((_) async {
+        urutan.add('daftar');
+      });
+    });
+
+    // Token perangkat yang mati sudah cukup untuk menghentikan notifikasi akun
+    // lama. Dokumennya bergantung pada Firestore, yang bisa macet.
+    test('token perangkat dihapus sebelum dokumennya', () async {
+      expect((await repo.unregisterToken(tUid)).isRight(), isTrue);
+      expect(urutan, ['ambil', 'hapus-token', 'hapus-dokumen']);
+    });
+
+    test('hapus token perangkat gagal → dokumen tetap dihapus, Left', () async {
+      when(() => remote.deleteToken()).thenThrow(Exception('offline'));
+      expect((await repo.unregisterToken(tUid)).isLeft(), isTrue);
+      expect(urutan, ['ambil', 'hapus-dokumen']);
+    });
+
+    test(
+      'mengambil nilai token gagal → token perangkat tetap dihapus',
+      () async {
+        when(() => remote.getFcmToken()).thenThrow(Exception('x'));
+        expect((await repo.unregisterToken(tUid)).isLeft(), isTrue);
+        expect(urutan, ['hapus-token']);
+      },
+    );
+
+    test('register selagi hapus token perangkat berjalan → menunggu, lalu '
+        'mendaftarkan token baru', () async {
+      final hapus = Completer<void>();
+      var token = 'lama';
+      when(() => remote.getFcmToken()).thenAnswer((_) async => token);
+      when(() => remote.deleteToken()).thenAnswer((_) async {
+        await hapus.future;
+        token = 'baru';
+      });
+      final lepas = repo.unregisterToken('lama-uid');
+      await pumpEventQueue();
+      final daftar = repo.registerToken('baru-uid');
+      await pumpEventQueue();
+      verifyNever(() => remote.registerToken(any(), any()));
+
+      hapus.complete();
+      await Future.wait([lepas, daftar]);
+      verify(() => remote.registerToken('baru-uid', 'baru')).called(1);
+    });
+
+    test('register selagi unregister masih mengambil nilai token → tetap '
+        'menunggu', () async {
+      final ambil = Completer<String?>();
+      var n = 0;
+      when(() => remote.getFcmToken()).thenAnswer((_) {
+        urutan.add('ambil');
+        return n++ == 0 ? ambil.future : Future.value('baru');
+      });
+      final lepas = repo.unregisterToken('lama-uid');
+      final daftar = repo.registerToken('baru-uid');
+      await pumpEventQueue();
+      expect(urutan, ['ambil'], reason: 'register belum boleh mengambil token');
+
+      ambil.complete('lama');
+      await Future.wait([lepas, daftar]);
+      expect(urutan.indexOf('hapus-token'), lessThan(urutan.indexOf('daftar')));
+      verify(() => remote.registerToken('baru-uid', 'baru')).called(1);
+    });
+
+    test('register tidak menunggu penghapusan dokumen yang macet', () async {
+      when(
+        () => remote.unregisterToken(any(), any()),
+      ).thenAnswer((_) => Completer<void>().future);
+      unawaited(repo.unregisterToken('lama-uid'));
+      await repo.registerToken('baru-uid').timeout(const Duration(seconds: 2));
+      verify(() => remote.registerToken('baru-uid', tToken)).called(1);
     });
   });
 }

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -6,6 +9,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:penyintas_app/features/auth/data/services/google_sign_in_service.dart';
+
+import '../../../../helpers/firestore_doc_mock.dart';
 
 class MockFirebaseAuth extends Mock implements FirebaseAuth {}
 
@@ -382,6 +387,63 @@ void main() {
             contains('Gagal menghubungi Google'),
           ),
         ),
+      );
+    });
+  });
+
+  group('signIn — Firestore tidak boleh menahan login', () {
+    AuthRemoteDataSourceImpl dengan(FirebaseFirestore fs) =>
+        AuthRemoteDataSourceImpl(
+          auth: auth,
+          firestore: fs,
+          functions: functions,
+          googleSignInService: googleService,
+          profileTimeout: const Duration(milliseconds: 20),
+        );
+
+    void authMenjawab(Future<UserCredential> Function() jawab) => when(
+      () => auth.signInWithEmailAndPassword(
+        email: any(named: 'email'),
+        password: any(named: 'password'),
+      ),
+    ).thenAnswer((_) => jawab());
+
+    for (final (nama, baca) in [
+      (
+        'macet',
+        () => Completer<DocumentSnapshot<Map<String, dynamic>>>().future,
+      ),
+      (
+        'galat',
+        () async => throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+        ),
+      ),
+    ]) {
+      test('$nama, Auth sukses → user dari data Auth', () async {
+        authMenjawab(() async => credential);
+        final m = dokumenTunggal(cuplikan(null));
+        when(() => m.doc.get(any())).thenAnswer((_) => baca());
+        when(() => m.doc.get()).thenAnswer((_) => baca());
+
+        final model = await dengan(m.firestore)
+            .signIn(email: 'a@b.com', password: 'rahasia123')
+            .timeout(const Duration(seconds: 2));
+
+        expect(model.uid, 'uid-1');
+        expect(model.email, 'a@b.com');
+        expect(model.displayName, 'Andi');
+      });
+    }
+
+    test('kata sandi salah → tetap AuthException', () async {
+      authMenjawab(
+        () async => throw FirebaseAuthException(code: 'wrong-password'),
+      );
+      await expectLater(
+        dengan(firestore).signIn(email: 'a@b.com', password: 'x'),
+        throwsA(isA<AuthException>()),
       );
     });
   });

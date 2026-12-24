@@ -82,7 +82,9 @@ void main() {
   });
 
   group('unregisterToken', () {
-    test('hapus dok token + bersihkan legacy bila == token', () async {
+    // Field lama di `users/{uid}` tidak lagi dibaca di sini: pembacaannya
+    // menahan logout saat Firestore macet, dan tokennya sendiri sudah mati.
+    test('menghapus dokumen token saja', () async {
       await tokenRef().set({'token': tToken, 'platform': 'android'});
       await firestore.collection('users').doc(tUid).set({'fcmToken': tToken});
 
@@ -90,16 +92,7 @@ void main() {
 
       expect((await tokenRef().get()).exists, isFalse);
       final userSnap = await firestore.collection('users').doc(tUid).get();
-      expect(userSnap.data()?['fcmToken'], isNull);
-    });
-
-    test('legacy beda token TIDAK dihapus', () async {
-      await firestore.collection('users').doc(tUid).set({
-        'fcmToken': 'token-lain',
-      });
-      await ds.unregisterToken(tUid, tToken);
-      final userSnap = await firestore.collection('users').doc(tUid).get();
-      expect(userSnap.data()?['fcmToken'], 'token-lain');
+      expect(userSnap.data()?['fcmToken'], tToken);
     });
   });
 

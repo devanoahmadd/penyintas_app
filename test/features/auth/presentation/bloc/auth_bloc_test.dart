@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -748,6 +750,58 @@ void main() {
       seed: () => Authenticated(tUser),
       act: (bloc) => bloc.add(const AuthUserReloadRequested()),
       expect: () => const <AuthState>[],
+    );
+  });
+
+  group('Keluar berbatas waktu', () {
+    late MockWipeLocalDataUseCase wipe;
+    late MockSignOutUseCase keluar;
+    late MockUnregisterFcmTokenUseCase lepas;
+
+    AuthBloc buat() => AuthBloc(
+      signIn: mockSignIn,
+      signUp: mockSignUp,
+      signOut: keluar,
+      getCurrentUser: mockGetCurrentUser,
+      watchAuthState: mockWatchAuthState,
+      wipeLocalData: wipe,
+      deleteAccount: mockDeleteAccount,
+      googleSignIn: mockGoogleSignIn,
+      sendPasswordReset: mockSendPasswordReset,
+      registerFcmToken: mockRegisterFcm,
+      unregisterFcmToken: lepas,
+      reloadUser: mockReloadUser,
+      unregisterTimeout: const Duration(milliseconds: 10),
+    );
+
+    setUp(() {
+      wipe = MockWipeLocalDataUseCase();
+      keluar = MockSignOutUseCase();
+      lepas = MockUnregisterFcmTokenUseCase();
+      when(() => wipe(any())).thenAnswer((_) async => const Right(unit));
+      when(() => keluar(any())).thenAnswer((_) async => const Right(null));
+    });
+
+    blocTest<AuthBloc, AuthState>(
+      'unregister macet → tetap Unauthenticated sesudah batas waktu',
+      setUp: () => when(
+        () => lepas(any()),
+      ).thenAnswer((_) => Completer<Either<Failure, void>>().future),
+      build: buat,
+      seed: () => Authenticated(tUser),
+      act: (b) => b.add(const SignOutRequested()),
+      wait: const Duration(milliseconds: 60),
+      expect: () => [const AuthLoading(), const Unauthenticated()],
+      verify: (_) => verify(() => keluar(any())).called(1),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'unregister melempar → tetap Unauthenticated',
+      setUp: () => when(() => lepas(any())).thenThrow(StateError('plugin')),
+      build: buat,
+      seed: () => Authenticated(tUser),
+      act: (b) => b.add(const SignOutRequested()),
+      expect: () => [const AuthLoading(), const Unauthenticated()],
     );
   });
 }

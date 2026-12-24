@@ -12,13 +12,18 @@ class UserSettingsRepositoryImpl implements UserSettingsRepository {
     required AppDatabase db,
     required UserSettingsRemoteDatasource remote,
     Duration syncTimeout = const Duration(seconds: 3),
+    Duration pushTimeout = const Duration(seconds: 5),
   }) : _db = db,
        _remote = remote,
-       _syncTimeout = syncTimeout;
+       _syncTimeout = syncTimeout,
+       _pushTimeout = pushTimeout;
 
   final AppDatabase _db;
   final UserSettingsRemoteDatasource _remote;
   final Duration _syncTimeout;
+
+  /// Form onboarding menunggu dorongan ini; `set()` sendiri tidak berbatas.
+  final Duration _pushTimeout;
 
   static void _logError(Object e, StackTrace stack) {
     try {
@@ -66,7 +71,7 @@ class UserSettingsRepositoryImpl implements UserSettingsRepository {
   Future<Either<Failure, Unit>> pushToRemote() async {
     try {
       final local = await _readIdentity();
-      await _remote.saveUserSettings(local);
+      await _remote.saveUserSettings(local).timeout(_pushTimeout);
       return const Right(unit);
     } on ServerException catch (e) {
       return Left(ServerFailure(e.message));

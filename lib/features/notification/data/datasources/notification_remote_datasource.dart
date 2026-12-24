@@ -56,23 +56,12 @@ class NotificationRemoteDatasourceImpl implements NotificationRemoteDatasource {
   }
 
   @override
-  Future<void> unregisterToken(String uid, String token) async {
-    await _firestore
-        .collection('users')
-        .doc(uid)
-        .collection('fcmTokens')
-        .doc(token)
-        .delete();
-    // Bersihkan legacy HANYA bila masih menunjuk token device ini.
-    final userRef = _firestore.collection('users').doc(uid);
-    final userSnap = await userRef.get();
-    if (userSnap.exists && userSnap.data()?['fcmToken'] == token) {
-      await userRef.update({
-        'fcmToken': FieldValue.delete(),
-        'fcmUpdatedAt': FieldValue.delete(),
-      });
-    }
-  }
+  Future<void> unregisterToken(String uid, String token) => _firestore
+      .collection('users')
+      .doc(uid)
+      .collection('fcmTokens')
+      .doc(token)
+      .delete();
 
   @override
   Future<void> deleteToken() => _messaging.deleteToken();

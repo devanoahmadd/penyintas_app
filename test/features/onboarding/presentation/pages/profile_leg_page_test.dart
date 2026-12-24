@@ -378,4 +378,23 @@ void main() {
       expect(find.byKey(const Key('profile_finish_cta')), findsNothing);
     });
   });
+
+  testWidgets('nama hasil prefill tampil di kolom nama; ketikan tidak '
+      'terganggu', (t) async {
+    final repo = _MockPrefsRepo();
+    when(() => repo.read()).thenAnswer(
+      (_) async => PreferencesEntity.defaults.copyWith(displayName: 'Rani'),
+    );
+    final cubit = _makeCubit(repo);
+    await t.pumpWidget(_harness(cubit));
+    await t.pump();
+    // Controller sudah dibuat dengan nama kosong sebelum prefill selesai.
+    await cubit.prefill();
+    await t.pump();
+    expect(find.widgetWithText(TextField, 'Rani'), findsOneWidget);
+
+    await t.enterText(find.byType(TextField), 'Rani S');
+    await t.pump();
+    expect(find.widgetWithText(TextField, 'Rani S'), findsOneWidget);
+  });
 }

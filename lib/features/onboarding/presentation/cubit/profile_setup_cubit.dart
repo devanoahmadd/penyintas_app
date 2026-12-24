@@ -24,23 +24,51 @@ class ProfileSetupCubit extends Cubit<ProfileSetupState> {
   final PreferencesRepository _repo;
   final TimezoneResolver _tz;
 
-  // B-5: prefill bahasa dari preferences yang sudah di-seed Phase A
-  // (app_settings.locale → preferences.language). User EN tak lagi melihat toggle
-  // default 'id'. Ada 1-frame flash ('id' → nilai tersimpan) — wajar untuk layar
-  // onboarding. Dibungkus try/catch: read gagal → tetap default 'id'.
-  //
-  // Temuan 5: dijadikan PUBLIC + di-gate `autoPrefill` agar blocTest yang meng-assert
-  // daftar emisi eksak TAK bergantung pada "kebetulan dedup" (emit language=='id' ==
-  // state default → no-op). Unit test sensitif pakai `autoPrefill:false`; page/produksi
-  // tetap auto. Bila perlu, test bisa `await c.prefill()` eksplisit.
+  /// Isi form dari preferences lokal: bahasa yang dipilih sebelum login (B-5),
+  /// dan profil cloud yang belum lengkap (#319). Form yang kosong akan menimpa
+  /// isian cloud saat disimpan. Yang sudah disentuh pengguna tidak ditimpa.
+  /// Gagal baca → tetap default.
+  ///
+  /// Publik dan bisa dimatikan lewat `autoPrefill` supaya test yang memeriksa
+  /// urutan emisi tetap deterministik (Temuan 5).
   Future<void> prefill() async {
+    // Dipotret sebelum await: pembanding "sudah disentuh pengguna atau belum".
+    final awal = state;
     try {
       final p = await _repo.read();
-      if (!isClosed) emit(state.copyWith(language: p.language));
+      if (isClosed) return;
+      final s = state;
+      final lokasiUtuh = _lokasi(s) == _lokasi(awal);
+      emit(
+        s.copyWith(
+          language: s.language == awal.language ? p.language : null,
+          displayName: s.displayName == awal.displayName ? p.displayName : null,
+          status: s.status == awal.status ? p.status : null,
+          // Satu kesatuan: zona dari cloud dengan kota pilihan pengguna adalah
+          // pasangan yang salah.
+          currentCountry: lokasiUtuh ? p.currentCountry : null,
+          currentCity: lokasiUtuh ? p.currentCity : null,
+          timezone: lokasiUtuh ? p.timezone : null,
+          isPerantau: lokasiUtuh ? p.isPerantau : null,
+          homeCountry: lokasiUtuh ? p.homeCountry : null,
+          homeCity: lokasiUtuh ? p.homeCity : null,
+        ),
+      );
     } catch (_) {
-      /* biarkan default 'id' */
+      /* biarkan default */
     }
   }
+
+  static (String, String?, String, bool, String, String?) _lokasi(
+    ProfileSetupState s,
+  ) => (
+    s.currentCountry,
+    s.currentCity,
+    s.timezone,
+    s.isPerantau,
+    s.homeCountry,
+    s.homeCity,
+  );
 
   void setLanguage(String v) => emit(state.copyWith(language: v));
   // B-4 trust-boundary: clamp ≤ [kDisplayNameMax] menyamai rules (A7 M2). Tanpa ini,

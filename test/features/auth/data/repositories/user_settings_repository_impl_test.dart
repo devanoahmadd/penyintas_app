@@ -30,6 +30,7 @@ void main() {
       db: db,
       remote: remote,
       syncTimeout: const Duration(milliseconds: 200),
+      pushTimeout: const Duration(milliseconds: 20),
     );
   });
 
@@ -182,5 +183,14 @@ void main() {
               as UserSettingsModel;
       expect(captured.onboardingCompleted, true);
     });
+  });
+
+  test('pushToRemote macet → Left sesudah batas waktu', () async {
+    await seedLocal(completed: true);
+    when(
+      () => remote.saveUserSettings(any()),
+    ).thenAnswer((_) => Completer<void>().future);
+    final hasil = await repo.pushToRemote().timeout(const Duration(seconds: 2));
+    expect(hasil.isLeft(), isTrue);
   });
 }

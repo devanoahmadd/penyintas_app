@@ -37,12 +37,16 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     required this.firestore,
     required this.functions,
     required this.googleSignInService,
+    this.profileTimeout = const Duration(seconds: 3),
   });
 
   final FirebaseAuth auth;
   final FirebaseFirestore firestore;
   final FirebaseFunctions functions;
   final GoogleSignInService googleSignInService;
+
+  /// Batas menunggu dokumen `users/{uid}` sesudah Auth berhasil.
+  final Duration profileTimeout;
 
   @override
   Future<UserModel> signIn({
@@ -56,15 +60,27 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       );
       final uid = credential.user!.uid;
       final fbUser = credential.user!;
-      final doc = await firestore.collection('users').doc(uid).get();
-      if (doc.exists) {
-        return UserModel.fromFirestore(
-          doc,
-          emailVerified: fbUser.emailVerified,
-          hasPasswordProvider: _hasPasswordProvider(fbUser),
-        );
+      // Auth sudah berhasil: Firestore yang macet atau galat tidak boleh
+      // mengubah login sukses menjadi pesan gagal.
+      try {
+        final doc = await firestore
+            .collection('users')
+            .doc(uid)
+            .get()
+            .timeout(profileTimeout);
+        if (doc.exists) {
+          return UserModel.fromFirestore(
+            doc,
+            emailVerified: fbUser.emailVerified,
+            hasPasswordProvider: _hasPasswordProvider(fbUser),
+          );
+        }
+      } catch (e, s) {
+        try {
+          FirebaseCrashlytics.instance.recordError(e, s, fatal: false);
+        } catch (_) {}
       }
-      // Fallback jika dokumen Firestore belum ada
+      // Dokumen belum ada atau belum bisa dibaca → data dari Auth.
       return UserModel(
         uid: uid,
         email: fbUser.email ?? email,

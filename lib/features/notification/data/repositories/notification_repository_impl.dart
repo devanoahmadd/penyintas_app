@@ -6,7 +6,7 @@ import 'package:penyintas_app/features/notification/data/datasources/notificatio
 import 'package:penyintas_app/features/notification/domain/repositories/notification_repository.dart';
 
 class NotificationRepositoryImpl implements NotificationRepository {
-  const NotificationRepositoryImpl({
+  NotificationRepositoryImpl({
     required NotificationLocalDatasource local,
     required NotificationRemoteDatasource remote,
   }) : _local = local,
@@ -69,9 +69,15 @@ class NotificationRepositoryImpl implements NotificationRepository {
     }
   }
 
+  /// Pelepasan token perangkat yang sedang berjalan; tidak pernah melempar.
+  Future<void>? _pelepasan;
+
   @override
   Future<Either<Failure, void>> registerToken(String uid) async {
     try {
+      // Login cepat sesudah logout: tanpa menunggu, token yang baru didaftarkan
+      // ikut terhapus oleh pelepasan milik akun sebelumnya.
+      await _pelepasan;
       final token = await _remote.getFcmToken();
       if (token == null) return const Right(null);
       await _remote.registerToken(uid, token);
@@ -82,17 +88,45 @@ class NotificationRepositoryImpl implements NotificationRepository {
     }
   }
 
+  /// Token perangkat dihapus lebih dulu: itu saja sudah menghentikan
+  /// notifikasi akun lama. Dokumennya bergantung pada Firestore dan boleh
+  /// tertinggal.
   @override
   Future<Either<Failure, void>> unregisterToken(String uid) async {
-    try {
-      final token = await _remote.getFcmToken();
-      if (token != null) await _remote.unregisterToken(uid, token);
-      await _remote.deleteToken();
-      return const Right(null);
-    } catch (e, s) {
+    Failure? galat;
+    void catat(Object e, StackTrace s) {
       _logError(e, s);
-      return Left(ServerFailure(e.toString()));
+      galat ??= ServerFailure(e.toString());
     }
+
+    String? token;
+    Future<void> lepasDariPerangkat() async {
+      try {
+        token = await _remote.getFcmToken();
+      } catch (e, s) {
+        catat(e, s);
+      }
+      try {
+        await _remote.deleteToken();
+      } catch (e, s) {
+        catat(e, s);
+      }
+    }
+
+    // Dicatat SEBELUM await pertama, supaya pengambilan nilai token ikut
+    // ditunggu [registerToken].
+    await (_pelepasan = lepasDariPerangkat());
+
+    final nilai = token;
+    if (nilai != null) {
+      try {
+        await _remote.unregisterToken(uid, nilai);
+      } catch (e, s) {
+        catat(e, s);
+      }
+    }
+    final g = galat;
+    return g == null ? const Right(null) : Left(g);
   }
 
   @override

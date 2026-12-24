@@ -37,6 +37,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     required this.reloadUser,
     this.onAccountDeleted,
     this.onSessionEnded,
+    this.unregisterTimeout = const Duration(seconds: 5),
   }) : super(const AuthInitial()) {
     on<AuthCheckRequested>(_onAuthCheckRequested);
     on<SignInRequested>(_onSignInRequested);
@@ -74,6 +75,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   /// penjadwal sistem, bukan di Drift. Tanpa pembatalan ini akun berikutnya
   /// di device yang sama menerima pengingat tagihan milik akun sebelumnya.
   final Future<void> Function()? onSessionEnded;
+
+  /// Pelepasan token perlu jaringan. Tanpa batas, "Keluar" saat offline
+  /// menggantung sesudah data lokal terlanjur disapu.
+  final Duration unregisterTimeout;
 
   StreamSubscription<UserEntity?>? _authSubscription;
 
@@ -184,7 +189,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     ) async {
       // G2: putus pemetaan device→akun SEBELUM signOut. Best-effort.
       if (uid != null) {
-        await unregisterFcmToken(uid);
+        try {
+          await unregisterFcmToken(uid).timeout(unregisterTimeout);
+        } catch (e, s) {
+          _log(e, s);
+        }
       }
       await _endSession();
       final signOutResult = await signOut(const NoParams());

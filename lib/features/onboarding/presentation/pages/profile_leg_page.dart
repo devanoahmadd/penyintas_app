@@ -588,6 +588,20 @@ class _NameFieldState extends State<_NameField> {
     _ctrl = TextEditingController(text: widget.initialValue ?? '');
   }
 
+  /// Prefill selesai SESUDAH controller dibuat. Saat pengguna mengetik,
+  /// nilainya sudah sama dengan isi kolom, jadi kursor tidak terganggu.
+  @override
+  void didUpdateWidget(_NameField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final baru = widget.initialValue ?? '';
+    if (widget.initialValue != oldWidget.initialValue && baru != _ctrl.text) {
+      _ctrl.value = TextEditingValue(
+        text: baru,
+        selection: TextSelection.collapsed(offset: baru.length),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _ctrl.dispose();
