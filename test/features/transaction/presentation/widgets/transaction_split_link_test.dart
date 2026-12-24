@@ -407,4 +407,38 @@ void main() {
       expect(find.text(l10n.txSplitLockedNote('Warung')), findsNothing);
     });
   });
+
+  testWidgets('U7 · chip PATUNGAN yang turun baris sejajar label kategori', (
+    tester,
+  ) async {
+    layarSempit(tester, lebar: 230, tinggi: 568);
+    await pasangItem(tester, txSplit);
+    final label = find.text(l10n.categoryFood.toUpperCase());
+    final chip = find
+        .ancestor(
+          of: find.text(l10n.txSplitChip),
+          matching: find.byType(Container),
+        )
+        .first;
+    expect(
+      tester.getTopLeft(chip).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(label).dy),
+      reason: 'prasyarat: chip memang turun baris',
+    );
+    expect(tester.getTopLeft(chip).dx, tester.getTopLeft(label).dx);
+  });
+
+  testWidgets('X1 · grid kategori sheet edit memakai label bahasa aplikasi', (
+    tester,
+  ) async {
+    await pasangEdit(tester, tx: txSplit, splitLockTitle: 'Warung');
+    for (final label in [
+      l10n.categoryFood,
+      l10n.categoryTransport,
+      l10n.categoryShopping,
+    ]) {
+      expect(find.text(label.toUpperCase()), findsOneWidget, reason: label);
+    }
+    expect(find.text('SHOPPING'), findsNothing);
+  });
 }

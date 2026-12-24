@@ -713,7 +713,10 @@ class _EditCategoryCell extends StatelessWidget {
             Icon(icon, size: 22, color: isSelected ? Colors.white : textColor),
             const SizedBox(height: 4),
             Text(
-              category.toUpperCase(),
+              CategoryMetadata.resolveLabelFromSlug(
+                category,
+                context.l10n,
+              ).toUpperCase(),
               style: AppTextStyles.caption.copyWith(
                 fontSize: 10,
                 color: isSelected ? Colors.white : textColor,

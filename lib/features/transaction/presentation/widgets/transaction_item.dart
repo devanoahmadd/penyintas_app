@@ -76,6 +76,9 @@ class TransactionItem extends StatelessWidget {
                 // keluar. Bila muat satu baris, tampilannya sama dengan Row.
                 Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
+                  // Jarak lewat spacing (bukan padding anak) supaya chip yang
+                  // turun baris sejajar label.
+                  spacing: AppSpacing.xs,
                   children: [
                     Text(
                       categoryLabel.toUpperCase(),
@@ -86,15 +89,10 @@ class TransactionItem extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs,
-                      ),
-                      child: Text(
-                        '·',
-                        // ignore: deprecated_member_use
-                        style: TextStyle(color: mutedColor.withOpacity(0.5)),
-                      ),
+                    Text(
+                      '·',
+                      // ignore: deprecated_member_use
+                      style: TextStyle(color: mutedColor.withOpacity(0.5)),
                     ),
                     Text(
                       DateFormat('HH:mm').format(transaction.date),
@@ -105,28 +103,25 @@ class TransactionItem extends StatelessWidget {
                     ),
                     if (isSplitTxId(transaction.id))
                       // Bentuk = badge status Riwayat (padding & radius), tanpa titik.
-                      Padding(
-                        padding: const EdgeInsets.only(left: AppSpacing.xs),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                            vertical: AppSpacing.xs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: surfaceColor,
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                          ),
-                          child: Text(
-                            context.l10n.txSplitChip,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            // V8 — Caption apa adanya (12, type scale); teks
-                            // textSoft (muted di surface = 3,85:1 — gagal AA).
-                            style: AppTextStyles.caption.copyWith(
-                              color: isDark
-                                  ? AppColors.textSoftDark
-                                  : AppColors.textSoftLight,
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: AppSpacing.xs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: surfaceColor,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          context.l10n.txSplitChip,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          // V8 — Caption apa adanya (12, type scale); teks
+                          // textSoft (muted di surface = 3,85:1 — gagal AA).
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark
+                                ? AppColors.textSoftDark
+                                : AppColors.textSoftLight,
                           ),
                         ),
                       ),
