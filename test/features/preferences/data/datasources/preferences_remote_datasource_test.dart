@@ -1,9 +1,12 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/features/preferences/data/datasources/preferences_remote_datasource.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
+
+import '../../../../helpers/firestore_doc_mock.dart';
 
 class _MockAuth extends Mock implements FirebaseAuth {}
 
@@ -25,6 +28,17 @@ void main() {
 
   test('fetch() saat dokumen belum ada → null', () async {
     expect(await ds.fetch(), isNull);
+  });
+
+  test('fetch() memakai Source.server', () async {
+    final m = dokumenTunggal(cuplikan(null));
+    await PreferencesRemoteDatasourceImpl(
+      auth: auth,
+      firestore: m.firestore,
+    ).fetch();
+    final opsi =
+        verify(() => m.doc.get(captureAny())).captured.single as GetOptions?;
+    expect(opsi?.source, Source.server);
   });
 
   test('mirror() menulis full-doc lalu fetch() membacanya', () async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dartz/dartz.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/features/preferences/data/datasources/preferences_local_datasource.dart';
 import 'package:penyintas_app/features/preferences/data/datasources/preferences_remote_datasource.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
@@ -12,14 +13,20 @@ class PreferencesRepositoryImpl implements PreferencesRepository {
   PreferencesRepositoryImpl({
     required PreferencesLocalDatasource local,
     required PreferencesRemoteDatasource remote,
-    Duration syncTimeout = const Duration(seconds: 3),
+    required SessionGuard session,
+    Duration mirrorTimeout = const Duration(seconds: 5),
   }) : _local = local,
        _remote = remote,
-       _syncTimeout = syncTimeout;
+       _session = session,
+       _mirrorTimeout = mirrorTimeout;
 
   final PreferencesLocalDatasource _local;
   final PreferencesRemoteDatasource _remote;
-  final Duration _syncTimeout;
+  final SessionGuard _session;
+
+  /// `set()` menunggu jawaban server: tanpa batas, simpan form menggantung
+  /// selama koneksi putus.
+  final Duration _mirrorTimeout;
 
   // Menyerap kegagalan Crashlytics saat unit test (tak ada Firebase app di
   // environment test). Pola konsisten dengan auth_remote_datasource.dart.
@@ -44,7 +51,7 @@ class PreferencesRepositoryImpl implements PreferencesRepository {
       return const Left(CacheFailure('Gagal menyimpan preferensi.'));
     }
     try {
-      await _remote.mirror(prefs); // best-effort
+      await _remote.mirror(prefs).timeout(_mirrorTimeout); // best-effort
       // T-1: mirror sukses → tandai clean. Gagal → biarkan dirty (retry di launch
       // jalur A) agar perubahan offline tetap tersinkron, tanpa re-mirror tiap launch.
       await _local.markMirrored(DateTime.now().millisecondsSinceEpoch);
@@ -77,63 +84,63 @@ class PreferencesRepositoryImpl implements PreferencesRepository {
         return const Right(unit);
       }
 
-      // Bootstrap: local belum selesai → coba pulihkan dari remote (reinstall/swap).
-      // KRUSIAL (F-D1): fetch punya 3 keadaan — present / absen-terkonfirmasi / GAGAL.
-      // A5 sudah membedakan (return null = doc absen; throw = error). JANGAN runtuhkan
-      // keduanya jadi null — itu yang membuat timeout menimpa profil cloud asli.
-      PreferencesEntity? remote;
-      var fetchFailed = false;
-      try {
-        remote = await _remote.fetch().timeout(_syncTimeout);
-      } catch (e, s) {
-        _logError(e, s);
-        fetchFailed =
-            true; // timeout/offline/belum-auth → status cloud TAK DIKETAHUI
-      }
+      // Bootstrap: local belum selesai → pulihkan dari remote (reinstall/swap).
+      // Token ditangkap SEBELUM tarikan; jawaban sesi lama ditolak di dalam
+      // transaksi `seed`.
+      final token = _session.capture();
+      if (token == null) return const Left(SessionChangedFailure());
+      void ensureCurrent() => _session.ensureCurrent(token);
 
-      // (B) Remote selesai & VALID → ratchet UP: seed local. Tak perlu mirror (local
-      //     kini == remote). F-D4: validasi data di sisi konsumsi (defense-in-depth atas
-      //     clamp M1) — jangan seed "completed" yang field-nya rusak/kosong.
-      if (remote != null &&
-          remote.profileCompleted &&
-          _isProfileValid(remote)) {
-        await _local.write(remote);
-        // T-1: local kini == remote (salinan setia) → tandai clean, jangan mirror balik.
-        await _local.markMirrored(DateTime.now().millisecondsSinceEpoch);
-        return const Right(unit);
-      }
+      // KRUSIAL (F-D1): ada TIGA jawaban — ada / terbukti tidak ada (`null`) /
+      // GAGAL (melempar → (D)). Jangan runtuhkan jadi dua: itulah yang membuat
+      // form kosong terbuka dan menimpa profil cloud.
+      final remote = await _remote.fetch();
 
-      // (C) Remote ADA tapi (belum selesai / selesai-tapi-invalid) → JANGAN seed,
-      //     JANGAN mirror (F-D2/F-D4). Cloud punya data ≥ local; full-doc set akan
-      //     MENIMPA progres parsial device lain. Local tetap default → needsProfile.
       if (remote != null) {
+        // (B) Remote selesai & VALID → ratchet UP. Local kini salinan setia,
+        //     jadi langsung bertanda terkirim (T-1).
+        // (C) Remote ADA tapi belum selesai / zonanya bukan IANA → isian yang
+        //     ada masuk ke lokal supaya form terbuka TERISI. JANGAN mirror
+        //     (F-D2): full-doc set akan menimpa progres device lain.
+        final valid = _isProfileValid(remote);
+        await _local.seed(
+          valid
+              ? remote
+              : remote.copyWith(
+                  profileCompleted: false,
+                  timezone: PreferencesEntity.defaults.timezone,
+                ),
+          ensureCurrent: ensureCurrent,
+          mirroredAtMs: DateTime.now().millisecondsSinceEpoch,
+        );
         return const Right(unit);
       }
 
-      // (D) Fetch GAGAL → status cloud tak diketahui → JANGAN menulis apa pun ke
-      //     cloud (F-D1: anti-clobber). Local tetap → needsProfile (fail-safe); pulih
-      //     sendiri saat launch online berikutnya tanpa kehilangan data cloud.
-      if (fetchFailed) {
-        return const Right(unit);
-      }
-
-      // (E) Cloud TERBUKTI kosong (fetch sukses, doc absen).
+      // (E) Cloud TERBUKTI kosong + budget selesai → smart-default akun lama
+      //     (§9): user selesai budget sebelum fitur profil ada, JANGAN paksa
+      //     ulang. Mirror hanya bila barisnya benar-benar ditulis (kalau tidak,
+      //     pengguna baru saja menyimpan formnya sendiri) dan sesinya masih
+      //     sama. Unawaited: tunggu tak bergantung padanya.
       if (budgetOnboardingCompleted) {
-        // Smart-default akun lama (§9): user selesai budget onboarding sebelum fitur
-        // profil ada & cloud terbukti belum punya preferences/current → JANGAN paksa
-        // ulang profil. Aman menulis+mirror: tak ada yang ditimpa. Mirror unawaited.
         final defaulted = local.copyWith(profileCompleted: true);
-        await _local.write(defaulted);
-        unawaited(_mirrorBestEffort(defaulted));
-        return const Right(unit);
+        final ditulis = await _local.seed(
+          defaulted,
+          ensureCurrent: ensureCurrent,
+        );
+        if (ditulis && _session.isCurrent(token)) {
+          unawaited(_mirrorBestEffort(defaulted));
+        }
       }
 
-      // (F) User baru, cloud kosong, budget belum → biarkan needsProfile. TANPA mirror
-      //     (local=defaults kosong; tak ada yang berguna dikirim, hindari clobber).
+      // (F) User baru, cloud kosong, budget belum → biarkan needsProfile.
       return const Right(unit);
+    } on SessionChangedException {
+      return const Left(SessionChangedFailure());
     } catch (e, s) {
+      // (D) Status cloud BELUM DIKETAHUI. Tidak menulis apa pun, dan pemanggil
+      //     tidak boleh membuka form kosong (#319).
       _logError(e, s);
-      return const Right(unit); // non-fatal — guard fail-safe needsProfile
+      return const Left(ServerFailure('Profil belum bisa dimuat.'));
     }
   }
 
@@ -148,7 +155,7 @@ class PreferencesRepositoryImpl implements PreferencesRepository {
   /// launch — JANGAN pernah menggantung splash (A2/F-D3) atau menggagalkan launch.
   Future<void> _mirrorBestEffort(PreferencesEntity prefs) async {
     try {
-      await _remote.mirror(prefs).timeout(_syncTimeout);
+      await _remote.mirror(prefs).timeout(_mirrorTimeout);
       // T-1: mirror sukses → tandai clean agar launch berikutnya tak mirror ulang.
       await _local.markMirrored(DateTime.now().millisecondsSinceEpoch);
     } catch (e, s) {

@@ -1,6 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/features/preferences/data/datasources/preferences_local_datasource.dart';
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 
@@ -86,4 +87,45 @@ void main() {
       ); // write berikutnya WAJIB me-dirty ulang
     },
   );
+
+  group('seed', () {
+    final cloud = PreferencesEntity.defaults.copyWith(
+      currentCity: 'Bandung',
+      profileCompleted: true,
+    );
+
+    test('tidak menimpa profil yang sudah selesai', () async {
+      await ds.write(
+        PreferencesEntity.defaults.copyWith(
+          currentCity: 'Moscow',
+          profileCompleted: true,
+        ),
+      );
+      expect(await ds.seed(cloud, ensureCurrent: () {}), isFalse);
+      expect((await ds.read())!.currentCity, 'Moscow');
+    });
+
+    test('mirroredAtMs menentukan bertanda terkirim atau belum', () async {
+      expect(
+        await ds.seed(cloud, ensureCurrent: () {}, mirroredAtMs: 1),
+        isTrue,
+      );
+      expect(await ds.hasPendingMirror(), isFalse);
+
+      await db.clearAllLocalData();
+      expect(await ds.seed(cloud, ensureCurrent: () {}), isTrue);
+      expect(await ds.hasPendingMirror(), isTrue);
+    });
+
+    test('sesi berganti → rollback', () async {
+      await expectLater(
+        ds.seed(
+          cloud,
+          ensureCurrent: () => throw const SessionChangedException(),
+        ),
+        throwsA(isA<SessionChangedException>()),
+      );
+      expect((await ds.read())!.currentCity, isNull);
+    });
+  });
 }

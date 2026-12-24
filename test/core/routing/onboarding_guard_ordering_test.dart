@@ -5,6 +5,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/features/onboarding/data/datasources/onboarding_local_datasource.dart';
 import 'package:penyintas_app/features/preferences/data/datasources/preferences_local_datasource.dart';
 import 'package:penyintas_app/features/preferences/data/datasources/preferences_remote_datasource.dart';
@@ -14,6 +16,8 @@ import 'package:penyintas_app/features/preferences/domain/entities/preferences_e
 
 class _MockOnbDs extends Mock implements OnboardingLocalDataSource {}
 
+class _MockSession extends Mock implements SessionGuard {}
+
 class _MockRemote extends Mock implements PreferencesRemoteDatasource {}
 
 void main() {
@@ -22,15 +26,20 @@ void main() {
   late PreferencesLocalDatasourceImpl local;
   late _MockRemote remote;
   late _MockOnbDs onbDs;
+  late _MockSession session;
 
   setUpAll(() {
     registerFallbackValue(PreferencesEntity.defaults);
+    registerFallbackValue(const SessionToken('u1', 0));
   });
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     local = PreferencesLocalDatasourceImpl(db);
     remote = _MockRemote();
     onbDs = _MockOnbDs();
+    session = _MockSession();
+    when(() => session.capture()).thenReturn(const SessionToken('u1', 0));
+    when(() => session.isCurrent(any())).thenReturn(true);
   });
   tearDown(() => db.close());
 
@@ -48,7 +57,11 @@ void main() {
       when(() => remote.mirror(any())).thenAnswer((_) async {});
       when(() => onbDs.isOnboardingCompleted()).thenAnswer((_) async => true);
 
-      final repo = PreferencesRepositoryImpl(local: local, remote: remote);
+      final repo = PreferencesRepositoryImpl(
+        local: local,
+        remote: remote,
+        session: session,
+      );
       final guard = OnboardingGuard(onboardingDs: onbDs, prefsRepo: repo);
 
       // Urutan splash: bootstrap SELESAI dulu, baru guard memutuskan.
@@ -66,26 +79,21 @@ void main() {
     },
   );
 
-  test(
-    'A2: bootstrap timeout → local tetap default → guard fail-safe needsProfile',
-    () async {
-      when(() => remote.fetch()).thenAnswer((_) async {
-        await Future<void>.delayed(const Duration(seconds: 1));
-        return null;
-      });
-      when(() => remote.mirror(any())).thenAnswer((_) async {});
-      when(() => onbDs.isOnboardingCompleted()).thenAnswer((_) async => true);
+  test('A2: fetch gagal → lokal tetap default → guard needsProfile', () async {
+    // Batas tunggu kini milik gate; di sini cukup tarikan yang gagal.
+    when(() => remote.fetch()).thenThrow(Exception('unavailable'));
+    when(() => remote.mirror(any())).thenAnswer((_) async {});
+    when(() => onbDs.isOnboardingCompleted()).thenAnswer((_) async => true);
 
-      final repo = PreferencesRepositoryImpl(
-        local: local,
-        remote: remote,
-        syncTimeout: const Duration(milliseconds: 10),
-      );
-      final guard = OnboardingGuard(onboardingDs: onbDs, prefsRepo: repo);
+    final repo = PreferencesRepositoryImpl(
+      local: local,
+      remote: remote,
+      session: session,
+    );
+    final guard = OnboardingGuard(onboardingDs: onbDs, prefsRepo: repo);
 
-      await repo.syncOnLaunch(budgetOnboardingCompleted: false);
-      guard.resetCache();
-      expect(await guard.status(), OnboardingStatus.needsProfile);
-    },
-  );
+    await repo.syncOnLaunch(budgetOnboardingCompleted: false);
+    guard.resetCache();
+    expect(await guard.status(), OnboardingStatus.needsProfile);
+  });
 }

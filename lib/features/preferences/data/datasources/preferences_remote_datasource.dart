@@ -6,6 +6,7 @@ import 'package:penyintas_app/features/preferences/data/models/preferences_model
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 
 abstract class PreferencesRemoteDatasource {
+  /// Dijawab SERVER, bukan cache: `null` berarti dokumennya memang tidak ada.
   Future<PreferencesModel?> fetch();
   Future<void> mirror(PreferencesEntity prefs);
 }
@@ -43,7 +44,7 @@ class PreferencesRemoteDatasourceImpl implements PreferencesRemoteDatasource {
   @override
   Future<PreferencesModel?> fetch() async {
     try {
-      final snap = await _doc.get();
+      final snap = await _doc.get(const GetOptions(source: Source.server));
       final data = snap.data();
       if (!snap.exists || data == null) return null;
       return PreferencesModel.fromFirestore(data);

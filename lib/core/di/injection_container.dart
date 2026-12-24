@@ -351,7 +351,7 @@ void _initAuth() {
     () => PreferencesLocalDatasourceImpl(sl<AppDatabase>()),
   );
   sl.registerLazySingleton<PreferencesRepository>(
-    () => PreferencesRepositoryImpl(local: sl(), remote: sl()),
+    () => PreferencesRepositoryImpl(local: sl(), remote: sl(), session: sl()),
   );
 
   sl.registerLazySingleton<AuthRepository>(

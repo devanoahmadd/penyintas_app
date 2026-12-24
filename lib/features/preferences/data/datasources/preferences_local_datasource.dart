@@ -6,6 +6,16 @@ abstract class PreferencesLocalDatasource {
   Future<PreferencesEntity?> read();
   Future<void> write(PreferencesEntity prefs);
 
+  /// Tulis profil hasil tarikan, HANYA bila lokal belum selesai. `false` =
+  /// tidak menulis karena pengguna sudah menyimpan formnya lebih dulu.
+  /// [mirroredAtMs] diisi bila isinya salinan cloud (tak perlu dikirim balik).
+  /// Cek, tulis, dan [ensureCurrent] (terakhir) berada di satu transaksi.
+  Future<bool> seed(
+    PreferencesEntity prefs, {
+    required void Function() ensureCurrent,
+    int? mirroredAtMs,
+  });
+
   /// T-1: penanda sinkronisasi (pakai kolom `lastSyncedAtMs`).
   /// `true` = ada perubahan lokal yg mirror-nya belum terkonfirmasi sukses (dirty).
   Future<bool> hasPendingMirror();
@@ -66,6 +76,19 @@ class PreferencesLocalDatasourceImpl implements PreferencesLocalDatasource {
           ),
         );
   }
+
+  @override
+  Future<bool> seed(
+    PreferencesEntity prefs, {
+    required void Function() ensureCurrent,
+    int? mirroredAtMs,
+  }) => _db.transaction(() async {
+    if ((await read())?.profileCompleted ?? false) return false;
+    await write(prefs);
+    if (mirroredAtMs != null) await markMirrored(mirroredAtMs);
+    ensureCurrent();
+    return true;
+  });
 
   @override
   Future<bool> hasPendingMirror() async {

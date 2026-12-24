@@ -11,8 +11,12 @@ abstract class PreferencesRepository {
 
   /// Bootstrap saat launch/login (A2/§5): pulihkan profil dari remote saat local
   /// belum selesai (reinstall/ganti-device), smart-default akun lama (§9), lalu
-  /// mirror best-effort. **Non-fatal** (selalu `Right`); kegagalan → guard fail-safe
-  /// `needsProfile`. Dipanggil splash SEBELUM redirect.
+  /// mirror best-effort.
+  /// - `Right`: lokal sudah selesai, ATAU server sudah menjawab.
+  /// - `Left`: belum diketahui (gagal, offline, sesi berganti). Jangan membuka
+  ///   form kosong berdasarkan ini.
+  ///
+  /// Tanpa batas waktu sendiri; pemanggil yang membatasi tunggu.
   /// [budgetOnboardingCompleted] = `onboardingCompleted` (budget) — sinyal akun lama.
   Future<Either<Failure, Unit>> syncOnLaunch({
     required bool budgetOnboardingCompleted,
