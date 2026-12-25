@@ -24,6 +24,7 @@ import 'package:penyintas_app/features/notification/data/datasources/token_owner
 import 'package:penyintas_app/features/notification/domain/repositories/token_owner_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:penyintas_app/features/notification/data/services/daily_reminder_scheduler.dart';
+import 'package:penyintas_app/features/notification/data/services/pending_token_release.dart';
 import 'package:penyintas_app/features/report/data/datasources/report_local_datasource.dart';
 import 'package:penyintas_app/features/report/data/datasources/report_remote_datasource.dart';
 import 'package:penyintas_app/features/report/data/repositories/report_repository_impl.dart';
@@ -658,6 +659,15 @@ void _initNotification() {
       local: sl(),
       remote: sl(),
       owner: sl(),
+      currentUid: () => sl<FirebaseAuth>().currentUser?.uid,
+    ),
+  );
+  sl.registerLazySingleton(
+    () => PendingTokenRelease(
+      repository: sl(),
+      owner: sl(),
+      connectivityChanges: sl<Connectivity>().onConnectivityChanged,
+      uidChanges: sl<FirebaseAuth>().authStateChanges().map((u) => u?.uid),
       currentUid: () => sl<FirebaseAuth>().currentUser?.uid,
     ),
   );

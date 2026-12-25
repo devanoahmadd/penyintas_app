@@ -13,6 +13,7 @@ import 'package:penyintas_app/features/app_lock/presentation/widgets/app_lock_ga
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
+import 'package:penyintas_app/features/notification/data/services/pending_token_release.dart';
 import 'package:penyintas_app/features/notification/presentation/bloc/notification_bloc.dart';
 import 'package:penyintas_app/features/notification/presentation/bloc/notification_event.dart';
 import 'package:penyintas_app/features/notification/presentation/bloc/notification_state.dart';
@@ -58,6 +59,7 @@ class _PenyintasAppState extends State<PenyintasApp>
       // transaksi. Penjaga `lastEnsuredWeekKey` di BLoC membuat resume di
       // minggu yang sama tidak berbiaya apa-apa.
       sl<ChallengeBloc>().add(const ChallengeAppResumed());
+      sl<PendingTokenRelease>().onResumed();
     }
   }
 
@@ -65,6 +67,7 @@ class _PenyintasAppState extends State<PenyintasApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     sl<SyncService>().dispose();
+    sl<PendingTokenRelease>().dispose();
     super.dispose();
   }
 

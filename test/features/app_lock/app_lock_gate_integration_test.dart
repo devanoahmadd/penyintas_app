@@ -37,10 +37,17 @@ import 'package:penyintas_app/features/app_lock/presentation/widgets/app_lock_ga
 import 'package:penyintas_app/features/app_lock/presentation/widgets/lock_screen.dart';
 import 'package:penyintas_app/features/app_lock/presentation/widgets/privacy_shade.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
+import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
+import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_state.dart';
+import 'package:penyintas_app/features/notification/data/services/pending_token_release.dart';
 import 'package:penyintas_app/features/notification/presentation/bloc/notification_bloc.dart';
 import 'package:penyintas_app/features/notification/presentation/bloc/notification_event.dart';
 import 'package:penyintas_app/features/notification/presentation/bloc/notification_state.dart';
 import 'package:penyintas_app/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:penyintas_app/features/streak/presentation/bloc/streak_bloc.dart';
+import 'package:penyintas_app/features/streak/presentation/bloc/streak_event.dart';
+import 'package:penyintas_app/features/streak/presentation/bloc/streak_state.dart';
 
 class _MockRepo extends Mock implements AppLockRepository {}
 
@@ -55,6 +62,14 @@ class _FakeNotificationBloc
     implements NotificationBloc {}
 
 class _FakeSyncService extends Mock implements SyncService {}
+
+class _FakeStreakBloc extends MockBloc<StreakEvent, StreakState>
+    implements StreakBloc {}
+
+class _FakeChallengeBloc extends MockBloc<ChallengeEvent, ChallengeState>
+    implements ChallengeBloc {}
+
+class _FakePendingTokenRelease extends Mock implements PendingTokenRelease {}
 
 void main() {
   final sl = GetIt.instance; // sama dgn `sl` di injection_container.dart
@@ -113,6 +128,10 @@ void main() {
     sl.registerLazySingleton<GoRouter>(() => router);
     sl.registerLazySingleton<AppLockCubit>(() => cubit);
     sl.registerLazySingleton<SyncService>(() => _FakeSyncService());
+    sl.registerLazySingleton<StreakBloc>(() => _FakeStreakBloc());
+    sl.registerLazySingleton<ChallengeBloc>(() => _FakeChallengeBloc());
+    final pelepasToken = _FakePendingTokenRelease();
+    sl.registerLazySingleton<PendingTokenRelease>(() => pelepasToken);
     addTearDown(sl.reset);
 
     await tester.pumpWidget(const PenyintasApp());
@@ -150,6 +169,14 @@ void main() {
     // Fase 2 (yang men-trigger onSettingsChanged(), pemanggil readConfig()
     // kedua yang sah) supaya tak salah tangkap.
     verify(() => repo.readConfig()).called(1);
+
+    // App kembali ke depan → token yatim dicoba dilepas lagi.
+    verifyNever(() => pelepasToken.onResumed());
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    verify(() => pelepasToken.onResumed()).called(1);
+    clearInteractions(repo);
 
     // --- Fase 2: dorong cubit yang PERSIS sama (via sl singleton, tanpa
     // pernah memanggil init() lagi) melalui siklus "lock baru dinyalakan →
