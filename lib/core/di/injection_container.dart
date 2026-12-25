@@ -71,6 +71,7 @@ import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_eve
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/di/split_injection.dart';
 import 'package:penyintas_app/core/session/data_owner_guard.dart';
+import 'package:penyintas_app/core/session/pending_exit.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
@@ -301,6 +302,17 @@ void _registerCore() {
       db: sl(),
       auth: sl(),
       onForeignDataCleared: _akhiriSesiLokal,
+    ),
+  );
+
+  sl.registerLazySingleton(
+    () => PendingExit(
+      deletionMarker: sl(),
+      db: sl(),
+      currentUid: _uidSekarang,
+      signOut: () async => (await sl<AuthRepository>().signOut()).isRight(),
+      disableLock: () => sl<AppLockRepository>().disableLock(),
+      endLocalSession: _akhiriSesiLokal,
     ),
   );
 }

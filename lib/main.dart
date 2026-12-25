@@ -11,8 +11,12 @@ import 'package:penyintas_app/app.dart';
 import 'package:penyintas_app/core/config/firebase_lokal.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/di/injection_container.dart' as di;
+import 'package:penyintas_app/core/session/pending_exit.dart';
+import 'package:penyintas_app/core/session/start_session.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/theme/font_licenses.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
+import 'package:penyintas_app/features/notification/data/services/pending_token_release.dart';
 import 'package:penyintas_app/features/split/presentation/utils/split_share_cache.dart';
 import 'package:penyintas_app/firebase_options.dart';
 
@@ -68,8 +72,13 @@ void main() async {
     // ── Dependency Injection ──────────────────────────────────────────────
     await di.init(db: db);
 
-    // ── Sync Service ──────────────────────────────────────────────────────
-    di.sl<SyncService>().start();
+    // ── Sesi: tuntaskan keluar yang terputus, baru sinkronisasi ───────────
+    await startSession(
+      finishPendingExit: di.sl<PendingExit>().run,
+      startSync: di.sl<SyncService>().start,
+      startTokenRelease: di.sl<PendingTokenRelease>().start,
+      startDeletionCheck: di.sl<AccountDeletionResolver>().start,
+    );
 
     registerFontLicenses();
     runApp(const PenyintasApp());

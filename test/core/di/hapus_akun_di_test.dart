@@ -11,6 +11,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/di/injection_container.dart' as di;
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/pending_exit.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/domain/repositories/account_deletion_marker.dart';
@@ -109,6 +110,22 @@ void main() {
     await kirimSemua();
     verify(() => remote.registerToken('u1', 'tok')).called(1);
     expect(await db.select(db.syncQueue).get(), isEmpty);
+  });
+
+  test('app dibuka lagi dengan penanda pasti: PendingExit memuatnya, '
+      'mengeluarkan pengguna, dan mengosongkan antrean', () async {
+    await SharedPreferencesAsyncPlatform.instance!.setString(
+      'account_deletion_pending',
+      '{"uid":"u1","stage":"confirmed","requestedAt":0}',
+      const SharedPreferencesOptions(),
+    );
+    when(() => auth.signOut()).thenAnswer((_) async {
+      when(() => auth.currentUser).thenReturn(null);
+    });
+    await sl<PendingExit>().run();
+    verify(() => auth.signOut()).called(1);
+    expect(await db.select(db.syncQueue).get(), isEmpty);
+    expect(sl<AccountDeletionMarker>().current, isNull);
   });
 
   test('"Kembali ke app" → catatan streak ditandai, antrean dan token yang '
