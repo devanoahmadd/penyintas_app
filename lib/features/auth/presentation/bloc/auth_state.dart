@@ -35,6 +35,12 @@ final class AuthError extends AuthState {
   List<Object> get props => [message];
 }
 
+/// Logout sedang berjalan. Terpisah dari [AuthLoading] supaya lapisan pemblokir
+/// tidak muncul saat login.
+final class SignOutInProgress extends AuthState {
+  const SignOutInProgress();
+}
+
 final class DeleteAccountInProgress extends AuthState {
   const DeleteAccountInProgress();
 }
@@ -45,6 +51,11 @@ final class DeleteAccountFailure extends AuthState {
 
   @override
   List<Object> get props => [message];
+}
+
+/// Server belum memastikan akunnya terhapus; router menampilkan layar penahan.
+final class DeleteAccountPending extends AuthState {
+  const DeleteAccountPending();
 }
 
 final class PasswordResetEmailSent extends AuthState {

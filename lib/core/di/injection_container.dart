@@ -326,6 +326,10 @@ void _initAuth() {
       registerFcmToken: sl(),
       unregisterFcmToken: sl(),
       reloadUser: sl(),
+      deletionMarker: sl(),
+      enterDeletionWait: () => sl<AccountDeletionResolver>().enterWaiting(),
+      deletionConfirmed: sl<AccountDeletionResolver>().confirmed,
+      currentUid: _uidSekarang,
       onAccountDeleted: () => sl<AppLockRepository>().disableLock(),
       // Di luar Drift — wipe database tak menjangkaunya. Tanpa ini, pengingat
       // tagihan akun lama tetap berbunyi untuk akun berikutnya di device yang sama.

@@ -4,7 +4,10 @@ import 'package:equatable/equatable.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/features/auth/domain/entities/account_status.dart';
 import 'package:penyintas_app/features/auth/domain/entities/user_entity.dart';
+import 'package:penyintas_app/features/auth/domain/repositories/account_deletion_marker.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/get_current_user_usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/google_sign_in_usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sign_in_usecase.dart';
@@ -35,6 +38,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     required this.registerFcmToken,
     required this.unregisterFcmToken,
     required this.reloadUser,
+    required this.deletionMarker,
+    required this.enterDeletionWait,
+    required this.currentUid,
+    required Stream<String> deletionConfirmed,
     this.onAccountDeleted,
     this.onSessionEnded,
     this.unregisterTimeout = const Duration(seconds: 5),
@@ -48,6 +55,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<ForgotPasswordRequested>(_onForgotPasswordRequested);
     on<AuthUserReloadRequested>(_onAuthUserReloadRequested);
     on<_AuthStateChanged>(_onAuthStateChanged);
+    on<_DeletionConfirmed>(_onDeletionConfirmed);
+    _kepastianSub = deletionConfirmed.listen(
+      (uid) => add(_DeletionConfirmed(uid)),
+    );
   }
 
   final SignInUseCase signIn;
@@ -62,6 +73,13 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final RegisterFcmTokenUseCase registerFcmToken;
   final UnregisterFcmTokenUseCase unregisterFcmToken;
   final ReloadUserUseCase reloadUser;
+  final AccountDeletionMarker deletionMarker;
+
+  /// Menahan app dan memeriksa nasib akun sekali (`AccountDeletionResolver`).
+  final Future<AccountStatus> Function() enterDeletionWait;
+
+  /// Uid menurut Firebase Auth, bukan menurut state bloc.
+  final String? Function() currentUid;
 
   /// Hygiene C2 App Lock (spec §6): dipanggil best-effort setelah akun
   /// terhapus remote — PIN device-local milik akun mati ikut dibersihkan.
@@ -81,6 +99,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final Duration unregisterTimeout;
 
   StreamSubscription<UserEntity?>? _authSubscription;
+  late final StreamSubscription<String> _kepastianSub;
+
+  /// Terisi selama logout atau hapus akun berjalan; selesai saat ia berakhir.
+  Completer<void>? _keluar;
+
+  /// Uid yang alur keluarnya sudah dijalankan untuk permintaan hapus terakhir,
+  /// supaya `signOut` yang terus gagal tidak berputar.
+  final _sudahDikeluarkan = <String>{};
 
   // Crashlytics best-effort — wrap agar TAK pernah throw (mis. Firebase belum
   // init di unit test, atau plugin gagal). Pola sama dgn `settings_bloc.dart`
@@ -113,14 +139,24 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   }
 
   void _onAuthStateChanged(_AuthStateChanged event, Emitter<AuthState> emit) {
-    if (event.user != null) {
-      // G1/K1 self-heal: daftar token tiap transisi ke Authenticated
-      // (cold-launch restore, login, signup). Best-effort — jangan blok.
-      unawaited(registerFcmToken(event.user!.uid));
-      emit(Authenticated(event.user!));
-    } else {
+    // State akhir ditentukan alur keluar sendiri; Login tidak boleh tampil
+    // selagi sapuan masih berjalan. Sesudahnya AuthCheckRequested menyamakan.
+    if (_keluar != null) return;
+    final user = event.user;
+    if (user == null) {
       emit(const Unauthenticated());
+      return;
     }
+    // Pembacaan profil bisa selesai sesudah pengguna itu keluar.
+    if (user.uid != currentUid()) return;
+    final penanda = deletionMarker.current;
+    if (penanda?.uid == user.uid && penanda?.stage == DeletionStage.confirmed) {
+      return;
+    }
+    // G1/K1 self-heal: daftar token tiap transisi ke Authenticated
+    // (cold-launch restore, login, signup). Best-effort — jangan blok.
+    unawaited(registerFcmToken(user.uid));
+    emit(Authenticated(user));
   }
 
   Future<void> _onSignInRequested(
@@ -177,79 +213,139 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Future<void> _onSignOutRequested(
     SignOutRequested event,
     Emitter<AuthState> emit,
-  ) async {
-    // G2: capture uid SAAT MASIH valid (sebelum emit AuthLoading & signOut).
-    final current = state;
-    final uid = current is Authenticated ? current.user.uid : null;
-
-    emit(const AuthLoading());
-    final wipeResult = await wipeLocalData(const WipeLocalDataParams());
-    await wipeResult.fold((failure) async => emit(AuthError(failure.message)), (
-      _,
-    ) async {
-      // G2: putus pemetaan device→akun SEBELUM signOut. Best-effort.
-      if (uid != null) {
-        try {
-          await unregisterFcmToken(uid).timeout(unregisterTimeout);
-        } catch (e, s) {
-          _log(e, s);
-        }
-      }
-      await _endSession();
-      final signOutResult = await signOut(const NoParams());
-      signOutResult.fold(
-        (failure) => emit(AuthError(failure.message)),
-        (_) => emit(const Unauthenticated()),
-      );
-    });
-  }
+  ) => _denganPenjaga(() async {
+    emit(const SignOutInProgress());
+    final akhir = await _keluarkan(currentUid());
+    if (akhir != null) emit(akhir);
+  });
 
   Future<void> _onDeleteAccountRequested(
     DeleteAccountRequested event,
     Emitter<AuthState> emit,
-  ) async {
-    await _authSubscription?.cancel(); // prevent auth stream race
-    _authSubscription = null;
-    // #254d: subscription di-cancel di atas — hidupkan lagi APA PUN hasilnya
-    // lewat `finally`, sehingga jaminannya struktural: exception tak terduga
-    // dari mana pun di badan handler tidak bisa lagi meninggalkan bloc buta
-    // terhadap perubahan auth-state seumur sesi. Sengaja TANPA `catch` —
-    // exception tetap merambat seperti semula.
-    // Cabang gagal: stream emit user saat ini → state pulih Authenticated
-    // (gating DeleteAccountSheet benar saat dibuka ulang).
-    // Cabang sukses: stream emit null → Unauthenticated duplikat (disuppress
-    // Equatable) — tanpa efek samping.
-    try {
-      emit(const DeleteAccountInProgress());
-      final result = await deleteAccount(
-        DeleteAccountParams(password: event.password),
-      );
-      await result.fold(
-        (failure) async => emit(DeleteAccountFailure(failure.message)),
-        (_) async {
-          // Hygiene C2 App Lock: akun sudah terhapus remote → PIN device-local
-          // ikut dibersihkan (best-effort; JANGAN blokir alur bila gagal).
-          try {
-            await onAccountDeleted?.call();
-          } catch (e, s) {
-            _log(e, s);
-          }
-          // Hapus data lokal Drift
-          final wipeResult = await wipeLocalData(const WipeLocalDataParams());
-          await wipeResult.fold(
-            (failure) async => emit(DeleteAccountFailure(failure.message)),
-            (_) async {
-              await _endSession();
-              // Account already deleted — even if signOut fails, treat as logged out
-              await signOut(const NoParams());
-              emit(const Unauthenticated());
-            },
-          );
-        },
-      );
-    } finally {
-      add(const AuthCheckRequested());
+  ) => _denganPenjaga(() async {
+    final uid = currentUid();
+    _sudahDikeluarkan.clear();
+    emit(const DeleteAccountInProgress());
+    final hasil = await deleteAccount(
+      DeleteAccountParams(password: event.password),
+    );
+    final galat = hasil.fold((f) => f, (_) => null);
+    if (galat is AccountDeletionUncertainFailure) {
+      if (await enterDeletionWait() != AccountStatus.deleted) {
+        emit(const DeleteAccountPending());
+        return;
+      }
+    } else if (galat != null) {
+      emit(DeleteAccountFailure(galat.message));
+      return;
     }
+    // Uid dari awal proses: SDK bisa sudah mengeluarkan pengguna.
+    await _keluarkanAkunTerhapus(uid, emit);
+  });
+
+  /// Kepastian yang datang belakangan, juga saat pengguna sudah dikeluarkan
+  /// SDK. Uid-nya dari penanda, bukan dari pengguna yang login.
+  Future<void> _onDeletionConfirmed(
+    _DeletionConfirmed event,
+    Emitter<AuthState> emit,
+  ) async {
+    while (_keluar != null) {
+      await _keluar!.future;
+    }
+    final uid = event.uid;
+    if (!deletionMarker.isHeld(uid) || _sudahDikeluarkan.contains(uid)) return;
+    final kini = currentUid();
+    if (kini != null && kini != uid) {
+      // Data di HP milik akun yang baru; DataOwnerGuard menyapu sisa akun lama
+      // saat mengikatnya.
+      await deletionMarker.clear();
+      return;
+    }
+    await _denganPenjaga(() async {
+      emit(const DeleteAccountInProgress());
+      await _keluarkanAkunTerhapus(uid, emit);
+    });
+  }
+
+  /// Satu proses keluar pada satu waktu; permintaan lain diabaikan. State
+  /// disamakan dengan Firebase Auth sesudahnya, apa pun hasilnya.
+  Future<void> _denganPenjaga(Future<void> Function() kerja) async {
+    if (_keluar != null) return;
+    final selesai = _keluar = Completer<void>();
+    try {
+      await kerja();
+    } finally {
+      _keluar = null;
+      selesai.complete();
+      if (!isClosed) add(const AuthCheckRequested());
+    }
+  }
+
+  Future<void> _keluarkanAkunTerhapus(
+    String? uid,
+    Emitter<AuthState> emit,
+  ) async {
+    if (uid != null) _sudahDikeluarkan.add(uid);
+    // Hygiene C2 App Lock: akun sudah terhapus remote → PIN device-local ikut
+    // dibersihkan (best-effort; JANGAN blokir alur bila gagal).
+    try {
+      await onAccountDeleted?.call();
+    } catch (e, s) {
+      _log(e, s);
+    }
+    final akhir = await _keluarkan(uid, akunTerhapus: true);
+    if (akhir != null) emit(akhir);
+  }
+
+  /// Satu-satunya urutan keluar: sapu → lepas token → akhiri sesi → `signOut`.
+  /// Mengembalikan state akhir; `null` = akun lain sudah login, jadi state
+  /// mengikuti Firebase Auth.
+  ///
+  /// [akunTerhapus]: kegagalan hanya dicatat karena tidak ada akun untuk
+  /// kembali, dan penandanya dihapus hanya bila semuanya tuntas. Sisanya
+  /// diselesaikan `PendingExit`.
+  Future<AuthState?> _keluarkan(
+    String? uid, {
+    bool akunTerhapus = false,
+  }) async {
+    var tersapu = true;
+    if (uid != null) {
+      final sapuan = await wipeLocalData(
+        WipeLocalDataParams(
+          signingOutUid: uid,
+          keepSealedOnFailure: akunTerhapus,
+        ),
+      );
+      final galat = sapuan.fold((f) => f, (_) => null);
+      if (galat != null) {
+        if (!akunTerhapus) return AuthError(galat.message);
+        tersapu = false;
+      }
+      // G2: putus pemetaan device→akun SEBELUM signOut. Best-effort.
+      try {
+        await unregisterFcmToken(uid).timeout(unregisterTimeout);
+      } catch (e, s) {
+        _log(e, s);
+      }
+    }
+    await _endSession();
+
+    // Uid dibaca lagi: proses ini tidak boleh mengeluarkan sesi yang baru.
+    final kini = currentUid();
+    if (kini != null && kini != uid) return null;
+    if (kini != null) {
+      final hasil = await signOut(const NoParams());
+      final galat = hasil.fold((f) => f, (_) => null);
+      if (galat != null && !akunTerhapus) return AuthError(galat.message);
+    }
+    if (akunTerhapus &&
+        tersapu &&
+        uid != null &&
+        deletionMarker.isHeld(uid) &&
+        currentUid() != uid) {
+      await deletionMarker.clear();
+    }
+    return const Unauthenticated();
   }
 
   Future<void> _onGoogleSignInRequested(
@@ -282,6 +378,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
   @override
   Future<void> close() {
+    _kepastianSub.cancel();
     _authSubscription?.cancel();
     return super.close();
   }

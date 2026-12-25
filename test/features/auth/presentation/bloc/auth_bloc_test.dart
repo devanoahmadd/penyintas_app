@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/features/auth/domain/entities/account_status.dart';
 import 'package:penyintas_app/features/auth/domain/entities/user_entity.dart';
+import 'package:penyintas_app/features/auth/domain/repositories/account_deletion_marker.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/get_current_user_usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/google_sign_in_usecase.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sign_in_usecase.dart';
@@ -20,6 +22,8 @@ import 'package:penyintas_app/features/auth/domain/usecases/wipe_local_data_usec
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/notification/domain/usecases/register_fcm_token_usecase.dart';
 import 'package:penyintas_app/features/notification/domain/usecases/unregister_fcm_token_usecase.dart';
+
+import '../../../../helpers/penanda_hapus_akun_tiruan.dart';
 
 // Mocks
 class MockSignInUseCase extends Mock implements SignInUseCase {}
@@ -74,6 +78,11 @@ void main() {
   late MockRegisterFcmTokenUseCase mockRegisterFcm;
   late MockUnregisterFcmTokenUseCase mockUnregisterFcm;
   late MockReloadUserUseCase mockReloadUser;
+  late PenandaHapusAkunTiruan penanda;
+  late StreamController<String> kepastian;
+  late Future<AccountStatus> Function() tungguHapus;
+  late List<String> urutan;
+  String? uidAktif;
 
   final tUser = UserEntity(
     uid: 'uid-123',
@@ -95,6 +104,11 @@ void main() {
   });
 
   setUp(() {
+    urutan = [];
+    penanda = PenandaHapusAkunTiruan(urutan);
+    kepastian = StreamController.broadcast();
+    tungguHapus = () async => AccountStatus.unknown;
+    uidAktif = 'uid-123';
     mockSignIn = MockSignInUseCase();
     mockSignUp = MockSignUpUseCase();
     mockSignOut = MockSignOutUseCase();
@@ -134,6 +148,10 @@ void main() {
     registerFcmToken: mockRegisterFcm,
     unregisterFcmToken: mockUnregisterFcm,
     reloadUser: mockReloadUser,
+    deletionMarker: penanda,
+    enterDeletionWait: () => tungguHapus(),
+    deletionConfirmed: kepastian.stream,
+    currentUid: () => uidAktif,
   );
 
   AuthBloc buildBlocWithSessionEnded({
@@ -151,6 +169,10 @@ void main() {
     registerFcmToken: mockRegisterFcm,
     unregisterFcmToken: mockUnregisterFcm,
     reloadUser: mockReloadUser,
+    deletionMarker: penanda,
+    enterDeletionWait: () => tungguHapus(),
+    deletionConfirmed: kepastian.stream,
+    currentUid: () => uidAktif,
     onSessionEnded: onSessionEnded ?? () async => sessionEndedCalls++,
   );
 
@@ -272,7 +294,7 @@ void main() {
 
   group('SignOutRequested', () {
     blocTest<AuthBloc, AuthState>(
-      'wipe sukses → signOut → [AuthLoading, Unauthenticated]',
+      'wipe sukses → signOut → [SignOutInProgress, Unauthenticated]',
       build: buildBloc,
       act: (bloc) => bloc.add(const SignOutRequested()),
       setUp: () {
@@ -281,7 +303,7 @@ void main() {
           () => mockSignOut(any()),
         ).thenAnswer((_) async => const Right(null));
       },
-      expect: () => [const AuthLoading(), const Unauthenticated()],
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
       verify: (_) {
         verify(() => mockWipe(any())).called(1);
         verify(() => mockSignOut(any())).called(1);
@@ -298,7 +320,7 @@ void main() {
         );
       },
       expect: () => [
-        const AuthLoading(),
+        const SignOutInProgress(),
         const AuthError('Gagal membersihkan data.'),
       ],
       verify: (_) {
@@ -317,7 +339,7 @@ void main() {
         );
       },
       expect: () => [
-        const AuthLoading(),
+        const SignOutInProgress(),
         const AuthError('Gagal keluar. Coba lagi.'),
       ],
     );
@@ -338,6 +360,10 @@ void main() {
         registerFcmToken: mockRegisterFcm,
         unregisterFcmToken: mockUnregisterFcm,
         reloadUser: mockReloadUser,
+        deletionMarker: penanda,
+        enterDeletionWait: () => tungguHapus(),
+        deletionConfirmed: kepastian.stream,
+        currentUid: () => uidAktif,
         onAccountDeleted: () async => hygieneCalls++,
       ),
       act: (bloc) => bloc.add(const SignOutRequested()),
@@ -348,7 +374,7 @@ void main() {
           () => mockSignOut(any()),
         ).thenAnswer((_) async => const Right(null));
       },
-      expect: () => [const AuthLoading(), const Unauthenticated()],
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
       verify: (_) => expect(hygieneCalls, 0),
     );
 
@@ -366,7 +392,7 @@ void main() {
           () => mockSignOut(any()),
         ).thenAnswer((_) async => const Right(null));
       },
-      expect: () => [const AuthLoading(), const Unauthenticated()],
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
       verify: (_) => expect(sessionEndedCalls, 1),
     );
 
@@ -387,7 +413,7 @@ void main() {
           () => mockSignOut(any()),
         ).thenAnswer((_) async => const Right(null));
       },
-      expect: () => [const AuthLoading(), const Unauthenticated()],
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
       verify: (_) => expect(sessionEndedCalls, 1),
     );
 
@@ -402,7 +428,7 @@ void main() {
         );
       },
       expect: () => [
-        const AuthLoading(),
+        const SignOutInProgress(),
         const AuthError('Gagal membersihkan data.'),
       ],
       verify: (_) => expect(sessionEndedCalls, 0),
@@ -518,8 +544,9 @@ void main() {
       },
     );
 
+    // Akunnya sudah tidak ada, jadi pengguna tetap harus keluar.
     blocTest<AuthBloc, AuthState>(
-      'deleteAccount sukses tapi wipe gagal → [DeleteAccountInProgress, DeleteAccountFailure]',
+      'deleteAccount sukses tapi wipe gagal → [DeleteAccountInProgress, Unauthenticated]',
       build: buildBloc,
       act: (bloc) => bloc.add(const DeleteAccountRequested(password: 'pw123')),
       setUp: () {
@@ -529,14 +556,12 @@ void main() {
         when(() => mockWipe(any())).thenAnswer(
           (_) async => const Left(CacheFailure('Gagal membersihkan data.')),
         );
+        when(
+          () => mockSignOut(any()),
+        ).thenAnswer((_) async => const Right(null));
       },
-      expect: () => [
-        const DeleteAccountInProgress(),
-        const DeleteAccountFailure('Gagal membersihkan data.'),
-      ],
-      verify: (_) {
-        verifyNever(() => mockSignOut(any()));
-      },
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) => verify(() => mockSignOut(any())).called(1),
     );
 
     blocTest<AuthBloc, AuthState>(
@@ -575,6 +600,10 @@ void main() {
         registerFcmToken: mockRegisterFcm,
         unregisterFcmToken: mockUnregisterFcm,
         reloadUser: mockReloadUser,
+        deletionMarker: penanda,
+        enterDeletionWait: () => tungguHapus(),
+        deletionConfirmed: kepastian.stream,
+        currentUid: () => uidAktif,
         onAccountDeleted: () async => hygieneCalls++,
       ),
       act: (bloc) => bloc.add(const DeleteAccountRequested(password: 'pw123')),
@@ -607,6 +636,10 @@ void main() {
         registerFcmToken: mockRegisterFcm,
         unregisterFcmToken: mockUnregisterFcm,
         reloadUser: mockReloadUser,
+        deletionMarker: penanda,
+        enterDeletionWait: () => tungguHapus(),
+        deletionConfirmed: kepastian.stream,
+        currentUid: () => uidAktif,
         onAccountDeleted: () async => throw Exception('secure storage error'),
       ),
       act: (bloc) => bloc.add(const DeleteAccountRequested(password: 'pw123')),
@@ -684,7 +717,7 @@ void main() {
           () => mockSignOut(any()),
         ).thenAnswer((_) async => const Right(null));
       },
-      expect: () => [const AuthLoading(), const Unauthenticated()],
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
       verify: (_) {
         // verifyInOrder membuktikan: unregister dipanggil SEBELUM signOut
         verifyInOrder([
@@ -772,6 +805,10 @@ void main() {
       registerFcmToken: mockRegisterFcm,
       unregisterFcmToken: lepas,
       reloadUser: mockReloadUser,
+      deletionMarker: penanda,
+      enterDeletionWait: () => tungguHapus(),
+      deletionConfirmed: kepastian.stream,
+      currentUid: () => uidAktif,
       unregisterTimeout: const Duration(milliseconds: 10),
     );
 
@@ -792,7 +829,7 @@ void main() {
       seed: () => Authenticated(tUser),
       act: (b) => b.add(const SignOutRequested()),
       wait: const Duration(milliseconds: 60),
-      expect: () => [const AuthLoading(), const Unauthenticated()],
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
       verify: (_) => verify(() => keluar(any())).called(1),
     );
 
@@ -802,7 +839,525 @@ void main() {
       build: buat,
       seed: () => Authenticated(tUser),
       act: (b) => b.add(const SignOutRequested()),
-      expect: () => [const AuthLoading(), const Unauthenticated()],
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
+    );
+  });
+
+  group('satu urutan keluar', () {
+    final tLain = UserEntity(
+      uid: 'uid-lain',
+      email: 'lain@email.com',
+      displayName: 'Lain',
+      createdAt: DateTime(2025),
+    );
+    const params = WipeLocalDataParams(signingOutUid: 'uid-123');
+    late StreamController<UserEntity?> auth;
+    late Either<Failure, void> hasilHapus;
+
+    AuthBloc buat() => buildBlocWithSessionEnded(
+      onSessionEnded: () async {
+        urutan.add('akhiri');
+      },
+    );
+
+    setUp(() {
+      auth = StreamController.broadcast();
+      hasilHapus = const Right(null);
+      when(() => mockWatchAuthState()).thenAnswer((_) => auth.stream);
+      when(() => mockWipe(any())).thenAnswer((_) async {
+        urutan.add('sapu');
+        return const Right(unit);
+      });
+      when(() => mockUnregisterFcm(any())).thenAnswer((_) async {
+        urutan.add('lepas');
+        return const Right(null);
+      });
+      when(() => mockSignOut(any())).thenAnswer((_) async {
+        urutan.add('signOut');
+        uidAktif = null;
+        return const Right(null);
+      });
+      // Meniru repository: penanda mengikuti jawaban server.
+      when(() => mockDeleteAccount(any())).thenAnswer((_) async {
+        urutan.add('hapus-server');
+        await hasilHapus.fold((f) async {
+          if (f is AccountDeletionUncertainFailure) {
+            await penanda.mark('uid-123', DeletionStage.requested);
+          }
+        }, (_) => penanda.mark('uid-123', DeletionStage.confirmed));
+        return hasilHapus;
+      });
+    });
+
+    void signOutGagal() => when(() => mockSignOut(any())).thenAnswer((_) async {
+      urutan.add('signOut');
+      return const Left(AuthFailure('Gagal keluar.'));
+    });
+
+    void sapuanGagal() => when(() => mockWipe(any())).thenAnswer((_) async {
+      urutan.add('sapu');
+      return const Left(CacheFailure('Gagal menyapu.'));
+    });
+
+    /// Firebase Auth memancarkan pengguna saat ini ke pendengar baru.
+    void pancarkanSaatIni() => when(() => mockWatchAuthState()).thenAnswer(
+      (_) => Stream.value(switch (uidAktif) {
+        'uid-123' => tUser,
+        'uid-lain' => tLain,
+        _ => null,
+      }),
+    );
+
+    const hapus = DeleteAccountRequested(password: 'pw');
+    const sebentar = Duration(milliseconds: 20);
+
+    blocTest<AuthBloc, AuthState>(
+      'urutan: sapu → lepas token → akhiri sesi → signOut',
+      build: buat,
+      act: (b) => b.add(const SignOutRequested()),
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
+      verify: (_) {
+        expect(urutan, ['sapu', 'lepas', 'akhiri', 'signOut']);
+        verify(() => mockWipe(params)).called(1);
+        verify(() => mockUnregisterFcm('uid-123')).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'hapus akun: penanda dihapus paling akhir',
+      build: buat,
+      act: (b) => b.add(hapus),
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) {
+        expect(urutan, [
+          'hapus-server',
+          'sapu',
+          'lepas',
+          'akhiri',
+          'signOut',
+          'penanda-hapus',
+        ]);
+        // Segel tetap tertutup bila sapuannya gagal.
+        verify(
+          () => mockWipe(
+            const WipeLocalDataParams(
+              signingOutUid: 'uid-123',
+              keepSealedOnFailure: true,
+            ),
+          ),
+        ).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'hapus akun, signOut gagal → penanda tetap, Unauthenticated',
+      setUp: signOutGagal,
+      build: buat,
+      act: (b) => b.add(hapus),
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) => expect(penanda.isHeld('uid-123'), isTrue),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'hapus akun, sapuan gagal → penanda tetap, Unauthenticated',
+      setUp: sapuanGagal,
+      build: buat,
+      act: (b) => b.add(hapus),
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) {
+        expect(urutan, ['hapus-server', 'sapu', 'lepas', 'akhiri', 'signOut']);
+        expect(penanda.isHeld('uid-123'), isTrue);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'hapus akun belum diketahui, lalu terbukti terhapus → alur keluar penuh',
+      setUp: () {
+        hasilHapus = const Left(AccountDeletionUncertainFailure());
+        tungguHapus = () async => AccountStatus.deleted;
+      },
+      build: buat,
+      act: (b) => b.add(hapus),
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) => expect(urutan, [
+        'hapus-server',
+        'sapu',
+        'lepas',
+        'akhiri',
+        'signOut',
+        'penanda-hapus',
+      ]),
+    );
+
+    for (final status in [AccountStatus.unknown, AccountStatus.exists]) {
+      blocTest<AuthBloc, AuthState>(
+        'hapus akun belum diketahui, tetap tidak jelas (${status.name}) → '
+        'DeleteAccountPending, data utuh',
+        setUp: () {
+          hasilHapus = const Left(AccountDeletionUncertainFailure());
+          tungguHapus = () async => status;
+        },
+        build: buat,
+        act: (b) => b.add(hapus),
+        expect: () => [
+          const DeleteAccountInProgress(),
+          const DeleteAccountPending(),
+        ],
+        verify: (_) => expect(urutan, ['hapus-server']),
+      );
+    }
+
+    blocTest<AuthBloc, AuthState>(
+      'terbukti terhapus dan SDK sudah mengeluarkan pengguna → sapuan tetap '
+      'jalan, signOut tidak dipanggil',
+      setUp: () {
+        hasilHapus = const Left(AccountDeletionUncertainFailure());
+        tungguHapus = () async {
+          uidAktif = null;
+          return AccountStatus.deleted;
+        };
+      },
+      build: buat,
+      act: (b) => b.add(hapus),
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) {
+        expect(urutan, [
+          'hapus-server',
+          'sapu',
+          'lepas',
+          'akhiri',
+          'penanda-hapus',
+        ]);
+        verify(() => mockUnregisterFcm('uid-123')).called(1);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'kepastian datang saat uid null → sapuan jalan, penanda hilang',
+      setUp: () {
+        uidAktif = null;
+        penanda.mark('uid-123', DeletionStage.confirmed);
+      },
+      build: buat,
+      act: (_) => kepastian.add('uid-123'),
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) {
+        expect(urutan, ['sapu', 'lepas', 'akhiri', 'penanda-hapus']);
+        expect(penanda.current, isNull);
+      },
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'kepastian untuk A datang saat B sudah login → data B tidak disapu, '
+      'penanda hilang',
+      setUp: () {
+        uidAktif = 'uid-lain';
+        penanda.mark('uid-123', DeletionStage.confirmed);
+      },
+      build: buat,
+      seed: () => Authenticated(tLain),
+      act: (_) => kepastian.add('uid-123'),
+      expect: () => const <AuthState>[],
+      verify: (_) => expect(urutan, ['penanda-hapus']),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'kepastian tanpa penanda, atau milik uid lain → diabaikan',
+      setUp: () => penanda.mark('uid-lain', DeletionStage.confirmed),
+      build: buat,
+      act: (_) => kepastian.add('uid-123'),
+      expect: () => const <AuthState>[],
+      verify: (_) => expect(urutan, isEmpty),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'kepastian datang selagi proses keluar berjalan → sapuan tetap sekali',
+      setUp: () => when(() => mockWipe(any())).thenAnswer((_) async {
+        urutan.add('sapu');
+        kepastian.add('uid-123');
+        await pumpEventQueue();
+        return const Right(unit);
+      }),
+      build: buat,
+      act: (b) => b.add(hapus),
+      wait: sebentar,
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) => expect(urutan.where((u) => u == 'sapu'), hasLength(1)),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'hapus akun ditolak → DeleteAccountFailure, data utuh',
+      setUp: () => hasilHapus = const Left(AuthFailure('Login dulu.')),
+      build: buat,
+      act: (b) => b.add(hapus),
+      expect: () => [
+        const DeleteAccountInProgress(),
+        const DeleteAccountFailure('Login dulu.'),
+      ],
+      verify: (_) => expect(urutan, ['hapus-server']),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'kepastian datang belakangan → alur keluar sekali saja walau signOut '
+      'gagal',
+      setUp: () {
+        signOutGagal();
+        penanda.mark('uid-123', DeletionStage.confirmed);
+      },
+      build: buat,
+      act: (_) async {
+        kepastian.add('uid-123');
+        await pumpEventQueue();
+        kepastian.add('uid-123');
+      },
+      wait: sebentar,
+      verify: (_) => expect(urutan, ['sapu', 'lepas', 'akhiri', 'signOut']),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'diminta lagi sesudah signOut gagal → kepastian berikutnya diproses '
+      'lagi',
+      setUp: () {
+        signOutGagal();
+        hasilHapus = const Left(AccountDeletionUncertainFailure());
+        penanda.mark('uid-123', DeletionStage.confirmed);
+      },
+      build: buat,
+      act: (b) async {
+        kepastian.add('uid-123');
+        await pumpEventQueue();
+        b.add(hapus);
+        await pumpEventQueue();
+        urutan.clear();
+        kepastian.add('uid-123');
+      },
+      wait: sebentar,
+      verify: (_) => expect(urutan, ['sapu', 'lepas', 'akhiri', 'signOut']),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'kepastian datang selagi hapus akun masih menunggu jawaban yang tidak '
+      'jelas → diproses sesudahnya, tidak hilang',
+      setUp: () {
+        hasilHapus = const Left(AccountDeletionUncertainFailure());
+        tungguHapus = () async {
+          kepastian.add('uid-123');
+          await pumpEventQueue();
+          return AccountStatus.unknown;
+        };
+      },
+      build: buat,
+      act: (b) => b.add(hapus),
+      wait: sebentar,
+      expect: () => [
+        const DeleteAccountInProgress(),
+        const DeleteAccountPending(),
+        const DeleteAccountInProgress(),
+        const Unauthenticated(),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'dua SignOutRequested beruntun → sapuan dan signOut sekali',
+      build: buat,
+      act: (b) => b
+        ..add(const SignOutRequested())
+        ..add(const SignOutRequested()),
+      wait: sebentar,
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
+      verify: (_) => expect(urutan, ['sapu', 'lepas', 'akhiri', 'signOut']),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'SignOutRequested selagi hapus akun berjalan → diabaikan',
+      build: buat,
+      act: (b) => b
+        ..add(hapus)
+        ..add(const SignOutRequested()),
+      wait: sebentar,
+      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      verify: (_) => expect(urutan.where((u) => u == 'signOut'), hasLength(1)),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'logout gagal, lalu diulang → permintaan kedua berjalan penuh',
+      setUp: signOutGagal,
+      build: buat,
+      act: (b) async {
+        b.add(const SignOutRequested());
+        await pumpEventQueue();
+        b.add(const SignOutRequested());
+      },
+      wait: sebentar,
+      expect: () => [
+        const SignOutInProgress(),
+        const AuthError('Gagal keluar.'),
+        const SignOutInProgress(),
+        const AuthError('Gagal keluar.'),
+      ],
+      verify: (_) => expect(urutan.where((u) => u == 'signOut'), hasLength(2)),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'sapuan gagal → [SignOutInProgress, AuthError, Authenticated], signOut '
+      'tidak dipanggil',
+      setUp: () {
+        sapuanGagal();
+        pancarkanSaatIni();
+      },
+      build: buat,
+      seed: () => Authenticated(tUser),
+      act: (b) => b.add(const SignOutRequested()),
+      wait: sebentar,
+      expect: () => [
+        const SignOutInProgress(),
+        const AuthError('Gagal menyapu.'),
+        Authenticated(tUser),
+      ],
+      verify: (_) => expect(urutan, ['sapu']),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'Keluar sebelum profil terbaca, lalu gagal → state tetap pulih ke '
+      'Authenticated',
+      setUp: () {
+        sapuanGagal();
+        pancarkanSaatIni();
+      },
+      build: buat,
+      act: (b) => b.add(const SignOutRequested()),
+      wait: sebentar,
+      expect: () => [
+        const SignOutInProgress(),
+        const AuthError('Gagal menyapu.'),
+        Authenticated(tUser),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'state AuthError, uid dari Auth ada → token tetap dilepas',
+      build: buat,
+      seed: () => const AuthError('x'),
+      act: (b) => b.add(const SignOutRequested()),
+      verify: (_) => verify(() => mockUnregisterFcm('uid-123')).called(1),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'uid berganti selama proses → signOut tidak dipanggil, state mengikuti '
+      'akun baru',
+      setUp: () {
+        pancarkanSaatIni();
+        when(() => mockUnregisterFcm(any())).thenAnswer((_) async {
+          uidAktif = 'uid-lain';
+          return const Right(null);
+        });
+      },
+      build: buat,
+      act: (b) => b.add(const SignOutRequested()),
+      wait: sebentar,
+      expect: () => [const SignOutInProgress(), Authenticated(tLain)],
+      verify: (_) => verifyNever(() => mockSignOut(any())),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'uid hilang selama proses → Unauthenticated tanpa signOut',
+      setUp: () => when(() => mockUnregisterFcm(any())).thenAnswer((_) async {
+        uidAktif = null;
+        return const Right(null);
+      }),
+      build: buat,
+      act: (b) => b.add(const SignOutRequested()),
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
+      verify: (_) => verifyNever(() => mockSignOut(any())),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'uid null sejak awal → Unauthenticated, tanpa sapuan',
+      setUp: () => uidAktif = null,
+      build: buat,
+      act: (b) => b.add(const SignOutRequested()),
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
+      verify: (_) => expect(urutan, ['akhiri']),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'event user lama datang selagi keluar → state tetap, token tidak '
+      'didaftarkan',
+      setUp: () => when(() => mockWipe(any())).thenAnswer((_) async {
+        auth.add(tUser);
+        await pumpEventQueue();
+        return const Right(unit);
+      }),
+      build: buat,
+      act: (b) async {
+        b.add(const AuthCheckRequested());
+        await pumpEventQueue();
+        b.add(const SignOutRequested());
+      },
+      wait: sebentar,
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
+      verify: (_) => verifyNever(() => mockRegisterFcm(any())),
+    );
+
+    late bool sapuanSelesai;
+    blocTest<AuthBloc, AuthState>(
+      'event "tidak ada user" datang selagi sapuan berjalan → '
+      'Unauthenticated baru dikirim sesudah selesai',
+      setUp: () {
+        sapuanSelesai = false;
+        when(() => mockWipe(any())).thenAnswer((_) async {
+          uidAktif = null;
+          auth.add(null);
+          await pumpEventQueue();
+          sapuanSelesai = true;
+          return const Right(unit);
+        });
+      },
+      build: buat,
+      act: (b) async {
+        b.add(const AuthCheckRequested());
+        await pumpEventQueue();
+        final pertama = b.stream.firstWhere((s) => s is Unauthenticated);
+        b.add(const SignOutRequested());
+        await pertama;
+        expect(sapuanSelesai, isTrue);
+      },
+      expect: () => [const SignOutInProgress(), const Unauthenticated()],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'event user yang bukan currentUid → diabaikan',
+      setUp: () {
+        uidAktif = null;
+        when(() => mockWatchAuthState()).thenAnswer((_) => Stream.value(tUser));
+      },
+      build: buat,
+      act: (b) => b.add(const AuthCheckRequested()),
+      expect: () => const <AuthState>[],
+      verify: (_) => verifyNever(() => mockRegisterFcm(any())),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'event user yang akunnya pasti terhapus → diabaikan',
+      setUp: () {
+        penanda.mark('uid-123', DeletionStage.confirmed);
+        when(() => mockWatchAuthState()).thenAnswer((_) => Stream.value(tUser));
+      },
+      build: buat,
+      act: (b) => b.add(const AuthCheckRequested()),
+      expect: () => const <AuthState>[],
+      verify: (_) => verifyNever(() => mockRegisterFcm(any())),
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'event user yang hapus akunnya belum pasti → tetap diteruskan',
+      setUp: () {
+        penanda.mark('uid-123', DeletionStage.requested);
+        when(() => mockWatchAuthState()).thenAnswer((_) => Stream.value(tUser));
+      },
+      build: buat,
+      act: (b) => b.add(const AuthCheckRequested()),
+      expect: () => [Authenticated(tUser)],
     );
   });
 }

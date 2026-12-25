@@ -79,3 +79,12 @@ final class _AuthStateChanged extends AuthEvent {
   @override
   List<Object?> get props => [user];
 }
+
+/// Akun [uid] pasti sudah terhapus, dan data lokalnya belum disapu.
+final class _DeletionConfirmed extends AuthEvent {
+  final String uid;
+  const _DeletionConfirmed(this.uid);
+
+  @override
+  List<Object> get props => [uid];
+}
