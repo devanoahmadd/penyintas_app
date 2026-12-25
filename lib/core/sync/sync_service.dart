@@ -22,13 +22,16 @@ class SyncService {
     void Function(Object error, StackTrace stack)? recordError,
     // V16 — batas waktu per dispatch; test memendekkannya.
     Duration dispatchTimeout = const Duration(seconds: 30),
+    // Akun yang menunggu kepastian hapus akun: antreannya tidak dikirim.
+    bool Function(String uid)? isHeld,
   }) : _db = db,
        _networkInfo = networkInfo,
        _auth = auth,
        _firestore = firestore,
        _dispatchFn = dispatchFn ?? SyncDispatcher.dispatch,
        _recordError = recordError ?? _keCrashlytics,
-       _dispatchTimeout = dispatchTimeout;
+       _dispatchTimeout = dispatchTimeout,
+       _isHeld = isHeld ?? ((_) => false);
 
   final AppDatabase _db;
   final NetworkInfo _networkInfo;
@@ -37,6 +40,7 @@ class SyncService {
   final Future<void> Function(SyncQueueData, FirebaseFirestore) _dispatchFn;
   final void Function(Object, StackTrace) _recordError;
   final Duration _dispatchTimeout;
+  final bool Function(String uid) _isHeld;
 
   StreamSubscription<bool>? _connectivitySub;
   StreamSubscription<User?>? _authSub;
@@ -124,7 +128,7 @@ class SyncService {
 
   Future<void> _prosesSekali() async {
     final uid = _auth.currentUser?.uid;
-    if (uid == null) return;
+    if (uid == null || !_bolehKirim(uid)) return;
 
     // #28 + K2c: buang item > 7 hari — KECUALI path split. Pengguna offline
     // lebih dari seminggu tak boleh kehilangan delete split (hidup lagi
@@ -153,6 +157,8 @@ class SyncService {
     // tetap jalan. Tak ada item yang terkirim lebih awal dari sebelumnya.
     final tertahan = <String>{};
     for (final item in items) {
+      // Sesi bisa berakhir di tengah putaran.
+      if (!_bolehKirim(uid)) return;
       if (tertahan.contains(item.collectionPath)) continue;
       try {
         // V16 — Firestore (persistensi aktif) menahan set() sampai server
@@ -193,6 +199,9 @@ class SyncService {
       }
     }
   }
+
+  bool _bolehKirim(String uid) =>
+      !_db.sessionSealed && _auth.currentUser?.uid == uid && !_isHeld(uid);
 
   /// P1 — hapus item + tandai transaksi tersinkron dalam SATU transaksi
   /// Drift. Hanya bila tak ada lagi item ber-path sama (perubahan susulan

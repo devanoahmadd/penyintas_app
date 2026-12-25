@@ -242,4 +242,30 @@ void main() {
       },
     );
   });
+
+  // Tanpa ini, pengguna yang login ulang dikeluarkan lagi saat app dibuka
+  // berikutnya.
+  test('ikat pemilik baru → baris keluar terhapus', () async {
+    await db.clearAllLocalData(signingOutUid: 'uA');
+    login('uA');
+    await guard().bindCurrentUser();
+    expect((await db.select(db.localMeta).get()).map((m) => m.key), [
+      kLocalMetaOwnerUid,
+    ]);
+  });
+
+  test(
+    'baris keluar gagal dihapus → pemilik baru juga tidak tertulis',
+    () async {
+      await db.clearAllLocalData(signingOutUid: 'uA');
+      await db.customStatement(
+        'CREATE TRIGGER gagal BEFORE DELETE ON local_meta '
+        "BEGIN SELECT RAISE(ABORT, 'gagal'); END",
+      );
+      login('uA');
+      await expectLater(guard().bindCurrentUser(), throwsA(anything));
+      expect(await pemilik(), isNull);
+      expect(db.sessionSealed, isTrue);
+    },
+  );
 }

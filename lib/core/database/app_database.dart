@@ -1,5 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:penyintas_app/core/database/local_meta_keys.dart';
 import 'package:penyintas_app/features/budget/domain/entities/budget_cycle.dart';
 import 'package:penyintas_app/features/challenge/domain/entities/challenge_status.dart';
 
@@ -869,7 +871,11 @@ class AppDatabase extends _$AppDatabase {
   /// schemaVersion 14, dan tagihan pun bocor lintas akun. Dengan menyapu
   /// [allTables], tabel baru ikut terhapus secara bawaan; yang ingin
   /// dipertahankan harus dikecualikan secara sadar di bawah ini.
-  Future<void> clearAllLocalData() async {
+  ///
+  /// [signingOutUid] meninggalkan penanda "keluar belum tuntas" di transaksi
+  /// yang sama: sapuan gagal = penandanya juga tidak ada, jadi data yang utuh
+  /// tidak pernah disapu belakangan.
+  Future<void> clearAllLocalData({String? signingOutUid}) async {
     // K4 — SINKRON, sebelum await apa pun: unit kerja yang token-nya
     // ditangkap sebelum titik ini PASTI ditolak cek di dalam transaksinya,
     // termasuk di jeda sapuan→signOut saat uid masih akun lama.
@@ -899,8 +905,24 @@ class AppDatabase extends _$AppDatabase {
       await into(preferences).insert(
         PreferencesCompanion(id: const Value(1), language: Value(keepLang)),
       );
+
+      if (signingOutUid != null) {
+        await into(localMeta).insert(
+          LocalMetaCompanion.insert(
+            key: kLocalMetaSignOutPendingUid,
+            value: signingOutUid,
+          ),
+        );
+      }
     });
-    await customStatement('VACUUM');
+    // Datanya sudah terhapus saat ini; VACUUM hanya merapikan berkasnya.
+    try {
+      await customStatement('VACUUM');
+    } catch (e, s) {
+      try {
+        FirebaseCrashlytics.instance.recordError(e, s);
+      } catch (_) {}
+    }
   }
 }
 

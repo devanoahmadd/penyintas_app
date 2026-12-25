@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/database/local_meta_keys.dart';
 import 'package:penyintas_app/features/auth/data/datasources/user_settings_remote_datasource.dart';
 import 'package:penyintas_app/features/auth/data/models/user_settings_model.dart';
 import 'package:penyintas_app/features/auth/data/repositories/user_settings_repository_impl.dart';
@@ -71,6 +72,28 @@ void main() {
       expect(result.isLeft(), isTrue);
       expect(db.sessionSealed, isFalse);
       expect(await db.select(db.appSettings).get(), hasLength(1));
+    });
+
+    // Hapus akun: akunnya sudah tidak ada, jadi tidak ada lagi yang boleh
+    // menulis walau sapuannya gagal.
+    test('keepSealedOnFailure: gagal → segel tetap tertutup', () async {
+      await seedLocal(completed: true, income: 500000);
+      await db.customStatement(
+        'CREATE TRIGGER gagal BEFORE DELETE ON app_settings '
+        "BEGIN SELECT RAISE(ABORT, 'gagal'); END",
+      );
+
+      final result = await repo.wipeLocalData(keepSealedOnFailure: true);
+
+      expect(result.isLeft(), isTrue);
+      expect(db.sessionSealed, isTrue);
+    });
+
+    test('signingOutUid diteruskan ke sapuan', () async {
+      await repo.wipeLocalData(signingOutUid: 'u1');
+      final baris = await db.select(db.localMeta).getSingle();
+      expect(baris.key, kLocalMetaSignOutPendingUid);
+      expect(baris.value, 'u1');
     });
   });
 

@@ -45,11 +45,18 @@ class DataOwnerGuard {
       }
     }
     // Kosong (adopsi) atau baru disapu → akun ini pemiliknya.
-    await _db
-        .into(_db.localMeta)
-        .insertOnConflictUpdate(
-          LocalMetaCompanion.insert(key: kLocalMetaOwnerUid, value: uid),
-        );
+    // Penanda keluar milik sesi sebelumnya dihapus bersamanya; kalau tersisa,
+    // akun ini dikeluarkan saat app dibuka berikutnya.
+    await _db.transaction(() async {
+      await (_db.delete(
+        _db.localMeta,
+      )..where((m) => m.key.equals(kLocalMetaSignOutPendingUid))).go();
+      await _db
+          .into(_db.localMeta)
+          .insertOnConflictUpdate(
+            LocalMetaCompanion.insert(key: kLocalMetaOwnerUid, value: uid),
+          );
+    });
     // SESUDAH pemilik tertulis: penulisan gagal = segel tetap tertutup.
     _db.openSessionSeal();
   }

@@ -183,7 +183,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     final uid = current is Authenticated ? current.user.uid : null;
 
     emit(const AuthLoading());
-    final wipeResult = await wipeLocalData(const NoParams());
+    final wipeResult = await wipeLocalData(const WipeLocalDataParams());
     await wipeResult.fold((failure) async => emit(AuthError(failure.message)), (
       _,
     ) async {
@@ -235,7 +235,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
             _log(e, s);
           }
           // Hapus data lokal Drift
-          final wipeResult = await wipeLocalData(const NoParams());
+          final wipeResult = await wipeLocalData(const WipeLocalDataParams());
           await wipeResult.fold(
             (failure) async => emit(DeleteAccountFailure(failure.message)),
             (_) async {

@@ -89,6 +89,7 @@ void main() {
     registerFallbackValue(FakeSignInParams());
     registerFallbackValue(FakeSignUpParams());
     registerFallbackValue(FakeNoParams());
+    registerFallbackValue(const WipeLocalDataParams());
     registerFallbackValue(FakeDeleteAccountParams());
     registerFallbackValue(FakeSendPasswordResetParams());
   });

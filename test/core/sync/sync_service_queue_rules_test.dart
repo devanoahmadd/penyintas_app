@@ -41,6 +41,7 @@ void main() {
   SyncService svc(
     Future<void> Function(SyncQueueData, FirebaseFirestore) dispatch, {
     FirebaseFirestore? fs,
+    bool Function(String uid)? isHeld,
   }) => SyncService(
     db: db,
     networkInfo: net,
@@ -48,6 +49,7 @@ void main() {
     firestore: fs ?? _Fs(),
     dispatchFn: dispatch,
     recordError: (e, _) => dicatat.add(e),
+    isHeld: isHeld,
   );
 
   Future<void> antre(
@@ -494,6 +496,54 @@ void main() {
       expect(r.isSynced, isTrue);
       expect(r.syncedAt, isNotNull);
       expect(await sisa(), isEmpty);
+    });
+  });
+
+  group('sesi berakhir', () {
+    setUp(() async {
+      await antre('a', 'users/u1/goals/a');
+      await antre('b', 'users/u1/goals/b');
+    });
+
+    test('tersegel → tidak ada yang dikirim, antrean utuh', () async {
+      db.sessionSealed = true;
+      final dikirim = <String>[];
+      await svc((i, _) async => dikirim.add(i.itemId)).requestFlush();
+      expect(dikirim, isEmpty);
+      expect(await sisa(), hasLength(2));
+    });
+
+    test('segel tertutup di tengah putaran → item berikutnya tidak '
+        'dikirim', () async {
+      final dikirim = <String>[];
+      await svc((i, _) async {
+        dikirim.add(i.itemId);
+        db.sessionSealed = true;
+      }).requestFlush();
+      expect(dikirim, ['a']);
+      expect((await sisa()).map((i) => i.itemId), ['b']);
+    });
+
+    test('akun berganti di tengah putaran → item berikutnya tidak '
+        'dikirim', () async {
+      final lain = _User();
+      when(() => lain.uid).thenReturn('u2');
+      final dikirim = <String>[];
+      await svc((i, _) async {
+        dikirim.add(i.itemId);
+        when(() => auth.currentUser).thenReturn(lain);
+      }).requestFlush();
+      expect(dikirim, ['a']);
+    });
+
+    test('akun ditahan → tidak dikirim, antrean utuh', () async {
+      final dikirim = <String>[];
+      await svc(
+        (i, _) async => dikirim.add(i.itemId),
+        isHeld: (uid) => uid == 'u1',
+      ).requestFlush();
+      expect(dikirim, isEmpty);
+      expect(await sisa(), hasLength(2));
     });
   });
 }

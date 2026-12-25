@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/database/local_meta_keys.dart';
 import 'package:penyintas_app/features/challenge/domain/entities/challenge_status.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -44,6 +45,17 @@ const _createTransactionsPreV14 = '''
     goal_id INTEGER
   )
 ''';
+
+class _VacuumGagal extends QueryInterceptor {
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => statement == 'VACUUM'
+      ? Future.error(StateError('disk penuh'))
+      : super.runCustom(executor, statement, args);
+}
 
 void main() {
   late AppDatabase db;
@@ -237,6 +249,40 @@ void main() {
     expect(kategori.map((c) => c.slug), isNot(contains('kopi-senin')));
     expect(kategori, isNotEmpty);
     expect(kategori.every((c) => c.isBuiltIn), isTrue);
+  });
+
+  Future<Map<String, String>> meta() async => {
+    for (final m in await db.select(db.localMeta).get()) m.key: m.value,
+  };
+
+  test('sapuan dengan signingOutUid → tabel kosong dan barisnya ada', () async {
+    await seedSemuaTabel();
+    await db.clearAllLocalData(signingOutUid: 'u-lama');
+    expect(await db.select(db.transactions).get(), isEmpty);
+    // Pemilik lama ikut tersapu; hanya penanda keluar yang tersisa.
+    expect(await meta(), {kLocalMetaSignOutPendingUid: 'u-lama'});
+  });
+
+  test('sapuan gagal → data utuh dan barisnya tidak ada', () async {
+    await seedSemuaTabel();
+    await db.customStatement(
+      'CREATE TRIGGER gagal BEFORE INSERT ON preferences '
+      "BEGIN SELECT RAISE(ABORT, 'gagal'); END",
+    );
+    await expectLater(
+      db.clearAllLocalData(signingOutUid: 'u-lama'),
+      throwsA(anything),
+    );
+    expect(await db.select(db.transactions).get(), hasLength(1));
+    expect(await meta(), {'owner_uid': 'u-lama'});
+  });
+
+  test('VACUUM gagal → sapuan sukses, data kosong', () async {
+    await db.close();
+    db = AppDatabase(NativeDatabase.memory().interceptWith(_VacuumGagal()));
+    await seedSemuaTabel();
+    await db.clearAllLocalData();
+    expect(await db.select(db.transactions).get(), isEmpty);
   });
 
   // Tripwire, bukan uji perilaku: memaksa penambah tabel BARU mengambil

@@ -32,14 +32,17 @@ class UserSettingsRepositoryImpl implements UserSettingsRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> wipeLocalData() async {
+  Future<Either<Failure, Unit>> wipeLocalData({
+    String? signingOutUid,
+    bool keepSealedOnFailure = false,
+  }) async {
     try {
-      await _db.clearAllLocalData();
+      await _db.clearAllLocalData(signingOutUid: signingOutUid);
       return const Right(unit);
     } catch (e, stack) {
       // Sapuan gagal: akun tetap login dan AuthBloc memancarkan AuthError, jadi
-      // penulisan harus jalan lagi.
-      _db.openSessionSeal();
+      // penulisan harus jalan lagi. Kecuali akunnya sudah tidak ada.
+      if (!keepSealedOnFailure) _db.openSessionSeal();
       _logError(e, stack);
       return const Left(CacheFailure('Gagal membersihkan data lokal.'));
     }
