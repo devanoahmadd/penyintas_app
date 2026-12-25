@@ -11,6 +11,7 @@ import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/sync/sync_dispatcher.dart';
+import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_settings_model.dart';
@@ -173,6 +174,64 @@ void main() {
       await SyncDispatcher.dispatch(item, firestore);
       final balik = BudgetSettingsModel.fromFirestore(await dok().get());
       expect(balik, budget());
+    });
+  });
+
+  // Item antrean yang tertinggal akan terkirim BELAKANGAN dan mengembalikan
+  // cloud ke isian lama.
+  group('antrean lama tidak menimpa simpanan yang lebih baru', () {
+    late SyncService sync;
+
+    setUp(() {
+      sync = SyncService(
+        db: db,
+        networkInfo: network,
+        auth: auth,
+        firestore: firestore,
+        recordError: (_, _) {},
+      );
+    });
+
+    void koneksi({required bool ada}) =>
+        when(() => network.isConnected).thenAnswer((_) async => ada);
+
+    test(
+      'offline 5 juta → online 6 juta → flush: cloud tetap 6 juta',
+      () async {
+        koneksi(ada: false);
+        await repo().saveBudgetSettings(budget(income: 5000000));
+        koneksi(ada: true);
+        await repo().saveBudgetSettings(budget(income: 6000000));
+        await sync.requestFlush();
+        expect((await dok().get()).data()!['monthlyIncome'], 6000000);
+      },
+    );
+
+    test('simpan online macet → antrean lama tetap dibuang', () async {
+      koneksi(ada: false);
+      await repo().saveBudgetSettings(budget(income: 5000000));
+      koneksi(ada: true);
+      await repo(
+        remote: _RemoteMacet(auth: auth, firestore: firestore),
+        saveTimeout: const Duration(milliseconds: 20),
+      ).saveBudgetSettings(budget(income: 6000000));
+      expect(await db.select(db.syncQueue).get(), isEmpty);
+    });
+
+    test('dua kali simpan offline → hanya isian terakhir di antrean; dokumen '
+        'lain tidak tersentuh', () async {
+      koneksi(ada: false);
+      await local.addToSyncQueue(
+        itemId: 'lain',
+        collectionPath: 'users/u1/goals/g1',
+        data: const {'title': 'x'},
+        operation: SyncOperation.update,
+      );
+      await repo().saveBudgetSettings(budget(income: 5000000));
+      await repo().saveBudgetSettings(budget(income: 6000000));
+      final isi = await db.select(db.syncQueue).get();
+      expect(isi.map((e) => e.itemId), ['lain', 'budget_settings_current']);
+      expect(isi.last.data, contains('6000000'));
     });
   });
 

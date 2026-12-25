@@ -68,6 +68,7 @@ void main() {
 
   setUp(() {
     local = MockBudgetLocalDatasource();
+    when(() => local.purgePendingSyncFor(any())).thenAnswer((_) async {});
     remote = MockBudgetRemoteDatasource();
     network = MockNetworkInfo();
     auth = MockFirebaseAuth();

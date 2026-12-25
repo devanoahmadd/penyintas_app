@@ -28,6 +28,10 @@ abstract class BudgetLocalDatasource {
   Future<List<BudgetLimitEntity>> getBudgetLimits();
   Future<int> saveBudgetLimit(BudgetLimitEntity limit);
   Future<void> deleteBudgetLimit(int id);
+
+  /// Buang item antrean untuk [collectionPath]. Dipanggil sebelum menulis
+  /// dokumen yang sama, supaya isian lama tidak terkirim belakangan.
+  Future<void> purgePendingSyncFor(String collectionPath);
   Future<void> addToSyncQueue({
     required String itemId,
     required String collectionPath,
@@ -157,6 +161,11 @@ class BudgetLocalDatasourceImpl implements BudgetLocalDatasource {
   Future<void> deleteBudgetLimit(int id) async {
     await (_db.delete(_db.budgetLimits)..where((t) => t.id.equals(id))).go();
   }
+
+  @override
+  Future<void> purgePendingSyncFor(String collectionPath) => (_db.delete(
+    _db.syncQueue,
+  )..where((t) => t.collectionPath.equals(collectionPath))).go();
 
   @override
   Future<void> addToSyncQueue({

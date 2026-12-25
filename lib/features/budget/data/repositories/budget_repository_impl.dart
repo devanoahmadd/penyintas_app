@@ -62,6 +62,12 @@ class BudgetRepositoryImpl implements BudgetRepository {
     try {
       await _local.saveBudgetSettings(settings);
       final model = BudgetSettingsModel.fromEntity(settings);
+      final uid = _auth.currentUser?.uid;
+      // #252: doc path penuh ter-resolve — pola transaksi/goal.
+      final path = 'users/$uid/budget_settings/current';
+      // Sebelum mengirim, juga saat online: item dari simpanan offline yang
+      // lalu akan terkirim belakangan dan mengembalikan cloud ke isian lama.
+      if (uid != null) await _local.purgePendingSyncFor(path);
       if (await _network.isConnected) {
         try {
           await _remote.saveBudgetSettings(model).timeout(_saveTimeout);
@@ -71,12 +77,10 @@ class BudgetRepositoryImpl implements BudgetRepository {
           // satu dokumen bisa saling menimpa.
         }
       } else {
-        // #252: doc path penuh ter-resolve — pola transaksi/goal.
-        final uid = _auth.currentUser?.uid;
         if (uid != null) {
           await _local.addToSyncQueue(
             itemId: 'budget_settings_current',
-            collectionPath: 'users/$uid/budget_settings/current',
+            collectionPath: path,
             data: model.toFirestore(),
             operation: SyncOperation.update,
           );
