@@ -96,4 +96,15 @@ void main() {
       expect(m.current, isNull);
     });
   }
+
+  test(
+    'pembacaan pertama gagal → dicoba sekali lagi, penanda terbaca',
+    () async {
+      await buat().mark('a', DeletionStage.requested);
+      prefs.gagalBacaKali = 1;
+      final m = buat();
+      await m.load();
+      expect(m.isHeld('a'), isTrue);
+    },
+  );
 }

@@ -791,6 +791,8 @@
   "data_pending_retry": "Try again",
   "data_pending_sign_out": "Log out",
   "sign_out_in_progress": "Logging out…",
+  "deletion_finalizing": "Removing account data from this phone…",
+  "deletion_finalized": "Your account deletion request was processed and you are logged out.",
   "deletion_pending_checking": "Making sure your account is deleted…",
   "deletion_pending_unknown_title": "We couldn't confirm that your account is deleted yet.",
   "deletion_pending_unknown_body": "Make sure you're online. We'll check again automatically.",

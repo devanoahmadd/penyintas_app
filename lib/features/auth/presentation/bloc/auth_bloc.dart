@@ -235,6 +235,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         emit(const DeleteAccountPending());
         return;
       }
+      emit(const DeleteAccountInProgress(finalizing: true));
     } else if (galat != null) {
       emit(DeleteAccountFailure(galat.message));
       return;
@@ -262,7 +263,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       return;
     }
     await _denganPenjaga(() async {
-      emit(const DeleteAccountInProgress());
+      emit(const DeleteAccountInProgress(finalizing: true));
       await _keluarkanAkunTerhapus(uid, emit);
     });
   }

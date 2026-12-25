@@ -978,7 +978,11 @@ void main() {
       },
       build: buat,
       act: (b) => b.add(hapus),
-      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      expect: () => [
+        const DeleteAccountInProgress(),
+        const DeleteAccountInProgress(finalizing: true),
+        const Unauthenticated(),
+      ],
       verify: (_) => expect(urutan, [
         'hapus-server',
         'sapu',
@@ -1019,7 +1023,11 @@ void main() {
       },
       build: buat,
       act: (b) => b.add(hapus),
-      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      expect: () => [
+        const DeleteAccountInProgress(),
+        const DeleteAccountInProgress(finalizing: true),
+        const Unauthenticated(),
+      ],
       verify: (_) {
         expect(urutan, [
           'hapus-server',
@@ -1040,7 +1048,10 @@ void main() {
       },
       build: buat,
       act: (_) => kepastian.add('uid-123'),
-      expect: () => [const DeleteAccountInProgress(), const Unauthenticated()],
+      expect: () => [
+        const DeleteAccountInProgress(finalizing: true),
+        const Unauthenticated(),
+      ],
       verify: (_) {
         expect(urutan, ['sapu', 'lepas', 'akhiri', 'penanda-hapus']);
         expect(penanda.current, isNull);
@@ -1152,7 +1163,7 @@ void main() {
       expect: () => [
         const DeleteAccountInProgress(),
         const DeleteAccountPending(),
-        const DeleteAccountInProgress(),
+        const DeleteAccountInProgress(finalizing: true),
         const Unauthenticated(),
       ],
     );

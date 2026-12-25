@@ -791,6 +791,8 @@
   "data_pending_retry": "Coba lagi",
   "data_pending_sign_out": "Keluar",
   "sign_out_in_progress": "Sedang keluar…",
+  "deletion_finalizing": "Membersihkan data akun dari HP ini…",
+  "deletion_finalized": "Permintaan hapus akunmu sudah diproses dan kamu sudah keluar.",
   "deletion_pending_checking": "Memastikan akunmu terhapus…",
   "deletion_pending_unknown_title": "Kami belum bisa memastikan akunmu sudah terhapus.",
   "deletion_pending_unknown_body": "Pastikan internetmu aktif. Kami akan memeriksa lagi otomatis.",

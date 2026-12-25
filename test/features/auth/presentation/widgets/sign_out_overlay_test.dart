@@ -176,6 +176,45 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  for (final bahasa in ['id', 'en']) {
+    testWidgets('hapus akun dituntaskan tanpa sheet ($bahasa): indikator dan '
+        'teks tampil, lalu pesan selesai', (t) async {
+      await pasang(t, l10n: bahasa == 'id' ? id : en);
+      await kirim(t, const DeleteAccountInProgress(finalizing: true));
+      expect(
+        find.text(
+          bahasa == 'id'
+              ? 'Membersihkan data akun dari HP ini…'
+              : 'Removing account data from this phone…',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await ketuk(t);
+      expect(ketukan, 0);
+
+      await kirim(t, const Unauthenticated());
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.widgetWithText(
+          SnackBar,
+          bahasa == 'id'
+              ? 'Permintaan hapus akunmu sudah diproses dan kamu sudah keluar.'
+              : 'Your account deletion request was processed and you are '
+                    'logged out.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('hapus akun lewat sheet → pesan selesai urusan sheet', (t) async {
+    await pasang(t);
+    await kirim(t, const DeleteAccountInProgress());
+    await kirim(t, const Unauthenticated());
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   testWidgets('Back selama keluar → rute tidak berpindah', (t) async {
     await pasang(t);
     await kirim(t, const SignOutInProgress());

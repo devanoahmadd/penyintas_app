@@ -9,6 +9,9 @@ base class PrefsTiruan extends InMemorySharedPreferencesAsync {
   int gagalTulis = 0;
   bool gagalBaca = false;
 
+  /// Berapa pembacaan berikutnya yang gagal.
+  int gagalBacaKali = 0;
+
   void _tulis() {
     if (gagalTulis > 0) {
       gagalTulis--;
@@ -21,6 +24,10 @@ base class PrefsTiruan extends InMemorySharedPreferencesAsync {
     String key,
     SharedPreferencesOptions options,
   ) async {
+    if (gagalBacaKali > 0) {
+      gagalBacaKali--;
+      throw StateError('penyimpanan gagal');
+    }
     if (gagalBaca) throw StateError('penyimpanan gagal');
     return super.getString(key, options);
   }

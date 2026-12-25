@@ -39,6 +39,8 @@ class _Pemilik implements TokenOwnerStore {
 }
 
 void main() {
+  setUpAll(() => registerFallbackValue(() => true));
+
   late MockLocal local;
   late MockRemote remote;
   late NotificationRepositoryImpl repo;
@@ -68,12 +70,24 @@ void main() {
   group('registerToken', () {
     test('token ada → remote.registerToken dipanggil, Right(null)', () async {
       when(() => remote.getFcmToken()).thenAnswer((_) async => tToken);
-      when(() => remote.registerToken(tUid, tToken)).thenAnswer((_) async {});
+      when(
+        () => remote.registerToken(
+          tUid,
+          tToken,
+          stillValid: any(named: 'stillValid'),
+        ),
+      ).thenAnswer((_) async {});
 
       final result = await repo.registerToken(tUid);
 
       expect(result, const Right<Failure, void>(null));
-      verify(() => remote.registerToken(tUid, tToken)).called(1);
+      verify(
+        () => remote.registerToken(
+          tUid,
+          tToken,
+          stillValid: any(named: 'stillValid'),
+        ),
+      ).called(1);
     });
 
     test(
@@ -84,7 +98,13 @@ void main() {
         final result = await repo.registerToken(tUid);
 
         expect(result, const Right<Failure, void>(null));
-        verifyNever(() => remote.registerToken(any(), any()));
+        verifyNever(
+          () => remote.registerToken(
+            any(),
+            any(),
+            stillValid: any(named: 'stillValid'),
+          ),
+        );
       },
     );
   });
@@ -180,7 +200,13 @@ void main() {
       when(() => remote.unregisterToken(any(), any())).thenAnswer((_) async {
         urutan.add('hapus-dokumen');
       });
-      when(() => remote.registerToken(any(), any())).thenAnswer((_) async {
+      when(
+        () => remote.registerToken(
+          any(),
+          any(),
+          stillValid: any(named: 'stillValid'),
+        ),
+      ).thenAnswer((_) async {
         urutan.add('daftar');
       });
     });
@@ -221,11 +247,23 @@ void main() {
       await pumpEventQueue();
       final daftar = repo.registerToken('baru-uid');
       await pumpEventQueue();
-      verifyNever(() => remote.registerToken(any(), any()));
+      verifyNever(
+        () => remote.registerToken(
+          any(),
+          any(),
+          stillValid: any(named: 'stillValid'),
+        ),
+      );
 
       hapus.complete();
       await Future.wait([lepas, daftar]);
-      verify(() => remote.registerToken('baru-uid', 'baru')).called(1);
+      verify(
+        () => remote.registerToken(
+          'baru-uid',
+          'baru',
+          stillValid: any(named: 'stillValid'),
+        ),
+      ).called(1);
     });
 
     test('register selagi unregister masih mengambil nilai token → tetap '
@@ -245,7 +283,13 @@ void main() {
       ambil.complete('lama');
       await Future.wait([lepas, daftar]);
       expect(urutan.indexOf('hapus-token'), lessThan(urutan.indexOf('daftar')));
-      verify(() => remote.registerToken('baru-uid', 'baru')).called(1);
+      verify(
+        () => remote.registerToken(
+          'baru-uid',
+          'baru',
+          stillValid: any(named: 'stillValid'),
+        ),
+      ).called(1);
     });
 
     test('register tidak menunggu penghapusan dokumen yang macet', () async {
@@ -255,7 +299,13 @@ void main() {
       ).thenAnswer((_) => Completer<void>().future);
       unawaited(repo.unregisterToken('lama-uid'));
       await repo.registerToken('baru-uid').timeout(const Duration(seconds: 2));
-      verify(() => remote.registerToken('baru-uid', tToken)).called(1);
+      verify(
+        () => remote.registerToken(
+          'baru-uid',
+          tToken,
+          stillValid: any(named: 'stillValid'),
+        ),
+      ).called(1);
     });
 
     test('pemilik A, login B → hapus token dulu, baru daftar B', () async {
@@ -289,7 +339,13 @@ void main() {
         saat.add(pemilik.uid);
         return tToken;
       });
-      when(() => remote.registerToken(any(), any())).thenAnswer((_) async {
+      when(
+        () => remote.registerToken(
+          any(),
+          any(),
+          stillValid: any(named: 'stillValid'),
+        ),
+      ).thenAnswer((_) async {
         saat.add(pemilik.uid);
       });
       await repo.registerToken(tUid);
@@ -438,7 +494,11 @@ void main() {
     test('Firestore macet saat mendaftar → unregisterToken tetap selesai, '
         'pendaftaran Left', () async {
       when(
-        () => remote.registerToken(any(), any()),
+        () => remote.registerToken(
+          any(),
+          any(),
+          stillValid: any(named: 'stillValid'),
+        ),
       ).thenAnswer((_) => Completer<void>().future);
       final daftar = repo.registerToken(tUid);
       await pumpEventQueue();
@@ -500,5 +560,24 @@ void main() {
         verify(() => remote.deleteToken()).called(1);
       },
     );
+  });
+
+  test('cek sah yang diteruskan ke datasource gugur begitu logout '
+      'dimulai', () async {
+    late bool Function() sah;
+    when(() => remote.getFcmToken()).thenAnswer((_) async => tToken);
+    when(
+      () => remote.registerToken(
+        any(),
+        any(),
+        stillValid: any(named: 'stillValid'),
+      ),
+    ).thenAnswer((i) async {
+      sah = i.namedArguments[#stillValid] as bool Function();
+    });
+    await repo.registerToken(tUid);
+    expect(sah(), isTrue);
+    await repo.unregisterToken(tUid);
+    expect(sah(), isFalse);
   });
 }

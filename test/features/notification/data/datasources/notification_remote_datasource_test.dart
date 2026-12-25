@@ -38,7 +38,7 @@ void main() {
     test(
       'menulis subcollection (token, platform, createdAt, lastSeenAt) + legacy',
       () async {
-        await ds.registerToken(tUid, tToken);
+        await ds.registerToken(tUid, tToken, stillValid: () => true);
 
         final snap = await tokenRef().get();
         expect(snap.exists, isTrue);
@@ -52,9 +52,24 @@ void main() {
       },
     );
 
+    test('tidak sah lagi sesudah dokumen dibaca → tidak ada yang tertulis; '
+        'di antara dua penulisan → users/{uid} tidak disentuh', () async {
+      for (final batas in [0, 1]) {
+        var diperiksa = 0;
+        await ds.registerToken(
+          tUid,
+          tToken,
+          stillValid: () => diperiksa++ < batas,
+        );
+        expect((await tokenRef().get()).exists, batas == 1);
+        final user = await firestore.collection('users').doc(tUid).get();
+        expect(user.data()?['fcmToken'], isNull);
+      }
+    });
+
     test('platform ios saat target iOS', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      await ds.registerToken(tUid, tToken);
+      await ds.registerToken(tUid, tToken, stillValid: () => true);
       final snap = await tokenRef().get();
       expect(snap.data()!['platform'], 'ios');
     });
@@ -72,6 +87,7 @@ void main() {
         await ds.registerToken(
           tUid,
           tToken,
+          stillValid: () => true,
         ); // doc sudah ada → createdAt tak ditulis
 
         final snap = await tokenRef().get();

@@ -5,7 +5,14 @@ import 'package:flutter/foundation.dart';
 abstract class NotificationRemoteDatasource {
   Future<String?> getFcmToken();
   Stream<String> get onTokenRefresh;
-  Future<void> registerToken(String uid, String token);
+
+  /// [stillValid] diperiksa sebelum tiap penulisan: bacaan Firestore bisa
+  /// selesai sesudah logout atau hapus akun dimulai.
+  Future<void> registerToken(
+    String uid,
+    String token, {
+    required bool Function() stillValid,
+  });
   Future<void> unregisterToken(String uid, String token);
   Future<void> deleteToken();
   Future<bool> getPushEnabled(String uid);
@@ -29,7 +36,11 @@ class NotificationRemoteDatasourceImpl implements NotificationRemoteDatasource {
   Stream<String> get onTokenRefresh => _messaging.onTokenRefresh;
 
   @override
-  Future<void> registerToken(String uid, String token) async {
+  Future<void> registerToken(
+    String uid,
+    String token, {
+    required bool Function() stillValid,
+  }) async {
     final platform = defaultTargetPlatform == TargetPlatform.iOS
         ? 'ios'
         : 'android';
@@ -46,7 +57,9 @@ class NotificationRemoteDatasourceImpl implements NotificationRemoteDatasource {
     };
     // createdAt create-only — hanya saat dokumen belum ada (M3).
     if (!snap.exists) data['createdAt'] = FieldValue.serverTimestamp();
+    if (!stillValid()) return;
     await tokenRef.set(data, SetOptions(merge: true));
+    if (!stillValid()) return;
 
     // Dual-write legacy (§G) — agar CF lama yang belum deploy tetap menemukan token.
     await _firestore.collection('users').doc(uid).set({

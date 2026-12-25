@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
@@ -18,6 +19,24 @@ class SignOutOverlay extends StatefulWidget {
   /// Teks putih di atasnya tetap ≥ 4,5:1 walau layar di bawahnya putih.
   static const latar = Color(0xB3000000);
 
+  /// `null` = tanpa indikator, karena sheet hapus akun punya sendiri.
+  static String? _teks(AppLocalizations l10n, AuthState s) => switch (s) {
+    SignOutInProgress() => l10n.signOutInProgress,
+    DeleteAccountInProgress(finalizing: true) => l10n.deletionFinalizing,
+    _ => null,
+  };
+
+  static String? _pesanAkhir(
+    AppLocalizations l10n,
+    AuthState sebelum,
+    AuthState kini,
+  ) => switch ((sebelum, kini)) {
+    (SignOutInProgress(), AuthError(:final message)) => message,
+    (DeleteAccountInProgress(finalizing: true), Unauthenticated()) =>
+      l10n.deletionFinalized,
+    _ => null,
+  };
+
   static bool aktif(AuthState s) =>
       s is SignOutInProgress || s is DeleteAccountInProgress;
 
@@ -27,6 +46,8 @@ class SignOutOverlay extends StatefulWidget {
 
 class _SignOutOverlayState extends State<SignOutOverlay>
     with WidgetsBindingObserver {
+  String? _pesan;
+
   @override
   void initState() {
     super.initState();
@@ -48,17 +69,20 @@ class _SignOutOverlayState extends State<SignOutOverlay>
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<AuthBloc, AuthState>(
-      listenWhen: (sebelum, kini) =>
-          sebelum is SignOutInProgress && kini is AuthError,
+      listenWhen: (sebelum, kini) {
+        _pesan = SignOutOverlay._pesanAkhir(context.l10n, sebelum, kini);
+        return _pesan != null;
+      },
       listener: (context, state) {
         // Layar kunci menampilkan galatnya sendiri.
         if (context.read<AppLockCubit>().state is AppLockLocked) return;
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text((state as AuthError).message)));
+        ).showSnackBar(SnackBar(content: Text(_pesan!)));
       },
       builder: (context, state) {
         final aktif = SignOutOverlay.aktif(state);
+        final teks = SignOutOverlay._teks(context.l10n, state);
         // Pembungkusnya selalu ada, supaya Router di bawahnya tidak dibuat
         // ulang saat lapisan muncul.
         return Stack(
@@ -70,8 +94,7 @@ class _SignOutOverlayState extends State<SignOutOverlay>
                 child: AbsorbPointer(absorbing: aktif, child: widget.child),
               ),
             ),
-            if (state is SignOutInProgress)
-              const Positioned.fill(child: _SedangKeluar()),
+            if (teks != null) Positioned.fill(child: _SedangKeluar(teks)),
           ],
         );
       },
@@ -80,7 +103,9 @@ class _SignOutOverlayState extends State<SignOutOverlay>
 }
 
 class _SedangKeluar extends StatelessWidget {
-  const _SedangKeluar();
+  const _SedangKeluar(this.teks);
+
+  final String teks;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +130,7 @@ class _SedangKeluar extends StatelessWidget {
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      context.l10n.signOutInProgress,
+                      teks,
                       textAlign: TextAlign.center,
                       style: AppTextStyles.body.copyWith(color: Colors.white),
                     ),

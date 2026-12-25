@@ -33,12 +33,17 @@ class AccountDeletionMarkerImpl implements AccountDeletionMarker {
 
   @override
   Future<void> load() async {
-    try {
-      final isi = await _prefs.getString(_kunci);
-      _current = isi == null ? null : _urai(isi);
-    } catch (e, s) {
-      _current = null;
-      _log(e, s);
+    // Dua kali: penanda yang terlewat membuat bootstrap berjalan di atas akun
+    // yang mungkin sudah terhapus sebagian.
+    for (var i = 0; i < 2; i++) {
+      try {
+        final isi = await _prefs.getString(_kunci);
+        _current = isi == null ? null : _urai(isi);
+        return;
+      } catch (e, s) {
+        _current = null;
+        _log(e, s);
+      }
     }
   }
 

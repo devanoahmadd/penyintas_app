@@ -143,7 +143,9 @@ class NotificationRepositoryImpl implements NotificationRepository {
       });
       if (token == null || !sah()) return const Right(null);
       // Di luar giliran: Firestore yang macet tidak boleh menahan logout.
-      await _remote.registerToken(uid, token).timeout(_waitLimit);
+      await _remote
+          .registerToken(uid, token, stillValid: sah)
+          .timeout(_waitLimit);
       return const Right(null);
     } catch (e, s) {
       _logError(e, s);

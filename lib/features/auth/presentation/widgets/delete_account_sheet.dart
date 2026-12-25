@@ -82,6 +82,7 @@ class _DeleteAccountSheetState extends State<DeleteAccountSheet> {
     return BlocListener<AuthBloc, AuthState>(
       listenWhen: (prev, curr) =>
           prev is DeleteAccountInProgress &&
+          !prev.finalizing &&
           (curr is DeleteAccountFailure ||
               curr is DeleteAccountPending ||
               curr is Unauthenticated),

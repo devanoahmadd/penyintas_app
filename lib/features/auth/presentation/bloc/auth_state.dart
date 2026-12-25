@@ -42,7 +42,15 @@ final class SignOutInProgress extends AuthState {
 }
 
 final class DeleteAccountInProgress extends AuthState {
-  const DeleteAccountInProgress();
+  const DeleteAccountInProgress({this.finalizing = false});
+
+  /// Akunnya sudah dinyatakan terhapus lewat layar penahan, jadi tidak ada
+  /// sheet yang menampilkan proses dan hasilnya. `SignOutOverlay` yang
+  /// melakukannya.
+  final bool finalizing;
+
+  @override
+  List<Object> get props => [finalizing];
 }
 
 final class DeleteAccountFailure extends AuthState {

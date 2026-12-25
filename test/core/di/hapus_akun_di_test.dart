@@ -37,6 +37,8 @@ class _Remote extends Mock implements NotificationRemoteDatasource {}
 /// Pemasangan sungguhan dari `di.init`; hanya tepi luarnya (Firebase, koneksi)
 /// yang diganti.
 void main() {
+  setUpAll(() => registerFallbackValue(() => true));
+
   TestWidgetsFlutterBinding.ensureInitialized();
   final sl = di.sl;
   late AppDatabase db;
@@ -68,7 +70,13 @@ void main() {
       () => koneksi.onConnectivityChanged,
     ).thenAnswer((_) => const Stream.empty());
     when(() => remote.getFcmToken()).thenAnswer((_) async => 'tok');
-    when(() => remote.registerToken(any(), any())).thenAnswer((_) async {});
+    when(
+      () => remote.registerToken(
+        any(),
+        any(),
+        stillValid: any(named: 'stillValid'),
+      ),
+    ).thenAnswer((_) async {});
     ganti<FirebaseAuth>(auth);
     ganti<FirebaseFirestore>(fs);
     ganti<NetworkInfo>(net);
@@ -102,13 +110,25 @@ void main() {
       'apa pun', () async {
     await sl<AccountDeletionMarker>().mark('u1', DeletionStage.requested);
     await kirimSemua();
-    verifyNever(() => remote.registerToken(any(), any()));
+    verifyNever(
+      () => remote.registerToken(
+        any(),
+        any(),
+        stillValid: any(named: 'stillValid'),
+      ),
+    );
     expect(await db.select(db.syncQueue).get(), hasLength(1));
   });
 
   test('tanpa penanda: keduanya mengirim', () async {
     await kirimSemua();
-    verify(() => remote.registerToken('u1', 'tok')).called(1);
+    verify(
+      () => remote.registerToken(
+        'u1',
+        'tok',
+        stillValid: any(named: 'stillValid'),
+      ),
+    ).called(1);
     expect(await db.select(db.syncQueue).get(), isEmpty);
   });
 
@@ -157,7 +177,13 @@ void main() {
 
     final catatan = await db.select(db.streakDayMarks).getSingle();
     expect(catatan.isSynced, isFalse);
-    verify(() => remote.registerToken('u1', 'tok')).called(1);
+    verify(
+      () => remote.registerToken(
+        'u1',
+        'tok',
+        stillValid: any(named: 'stillValid'),
+      ),
+    ).called(1);
     expect(await db.select(db.syncQueue).get(), isEmpty);
     penentu.dispose();
   });

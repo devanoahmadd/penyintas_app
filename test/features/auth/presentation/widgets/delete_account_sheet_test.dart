@@ -180,4 +180,51 @@ void main() {
     expect(find.byType(DeleteAccountSheet), findsNothing);
     expect(find.text('buka'), findsOneWidget);
   });
+
+  testWidgets(
+    'sheet: penuntasan dengan lapisan sendiri → pesan selesai bukan dari '
+    'sheet',
+    (tester) async {
+      final state = StreamController<AuthState>.broadcast();
+      addTearDown(state.close);
+      bloc = MockAuthBloc();
+      whenListen(
+        bloc,
+        state.stream,
+        initialState: Authenticated(_makeUser(hasPasswordProvider: true)),
+      );
+      await tester.pumpWidget(
+        BlocProvider<AuthBloc>.value(
+          value: bloc,
+          child: MaterialApp(
+            localizationsDelegates: [
+              _SyncL10nDelegate(l10n),
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+            ],
+            home: Scaffold(
+              body: Builder(
+                builder: (c) => TextButton(
+                  onPressed: () => bukaHapusAkun(c),
+                  child: const Text('buka'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('buka'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DeleteAccountSheet), findsOneWidget);
+      state.add(const DeleteAccountInProgress());
+      await tester.pump();
+      state.add(const DeleteAccountInProgress(finalizing: true));
+      await tester.pump();
+      state.add(const Unauthenticated());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(SnackBar), findsNothing);
+    },
+  );
 }
