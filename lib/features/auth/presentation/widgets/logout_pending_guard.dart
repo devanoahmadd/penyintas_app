@@ -1,10 +1,23 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
+import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
+
+/// Satu pintu keluar akun: periksa antrean, lalu minta `AuthBloc` keluar.
+/// Dialog konfirmasi biasa tetap urusan layar pemanggil.
+Future<void> mintaKeluar(
+  BuildContext context, {
+  required SyncService sync,
+}) async {
+  if (!await confirmLogoutWithPendingSync(context, sync: sync)) return;
+  if (!context.mounted) return;
+  context.read<AuthBloc>().add(const SignOutRequested());
+}
 
 enum _PilihanLogout { tunggu, cobaLagi, keluar }
 

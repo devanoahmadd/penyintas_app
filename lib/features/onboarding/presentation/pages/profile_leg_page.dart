@@ -16,7 +16,6 @@
 //   profile_lang_toggle, profile_next_cta, profile_country_btn,
 //   profile_perantau_toggle, profile_home_country_btn, profile_finish_cta
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -32,6 +31,8 @@ import 'package:penyintas_app/features/onboarding/presentation/cubit/profile_set
 import 'package:penyintas_app/features/onboarding/presentation/widgets/onboarding_ruas_progress.dart';
 import 'package:penyintas_app/features/profile/presentation/widgets/city_picker.dart';
 import 'package:penyintas_app/features/profile/presentation/widgets/country_picker.dart';
+import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 
 class ProfileLegPage extends StatelessWidget {
   const ProfileLegPage({super.key});
@@ -964,10 +965,7 @@ class _ErrorState extends StatelessWidget {
             const SizedBox(height: AppSpacing.md),
             // Escape hatch: sign-out — agar user tidak terjebak loop needsProfile
             TextButton(
-              onPressed: () async {
-                await FirebaseAuth.instance.signOut();
-                if (context.mounted) context.go('/login');
-              },
+              onPressed: () => mintaKeluar(context, sync: sl<SyncService>()),
               child: Text(
                 loc.profileErrorSignout,
                 style: AppTextStyles.label.copyWith(color: textMain),

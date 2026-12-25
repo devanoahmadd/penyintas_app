@@ -10,6 +10,10 @@
 // resetOnboardingCache() dipanggil sebelum context.go('/onboarding'),
 // sehingga guard tidak memantulkan user balik ke /profile-setup.
 
+import 'package:bloc_test/bloc_test.dart';
+import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -32,6 +36,11 @@ import 'package:penyintas_app/features/preferences/domain/repositories/preferenc
 // ─────────────────────────────────────────────────────────────────────────────
 // Mock & Fake
 // ─────────────────────────────────────────────────────────────────────────────
+
+class _MockSync extends Mock implements SyncService {}
+
+class _MockAuthBloc extends MockBloc<AuthEvent, AuthState>
+    implements AuthBloc {}
 
 class _MockPrefsRepo extends Mock implements PreferencesRepository {}
 
@@ -396,5 +405,35 @@ void main() {
     await t.enterText(find.byType(TextField), 'Rani S');
     await t.pump();
     expect(find.widgetWithText(TextField, 'Rani S'), findsOneWidget);
+  });
+
+  testWidgets('galat profil → "Keluar akun" mengirim SignOutRequested', (
+    t,
+  ) async {
+    final sync = _MockSync();
+    when(() => sync.requestFlush()).thenAnswer((_) async {});
+    when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+    GetIt.instance.registerSingleton<SyncService>(sync);
+    addTearDown(() => GetIt.instance.unregister<SyncService>());
+    final auth = _MockAuthBloc();
+    whenListen(
+      auth,
+      const Stream<AuthState>.empty(),
+      initialState: const AuthInitial(),
+    );
+    final repo = _MockPrefsRepo();
+    when(() => repo.read()).thenAnswer((_) async => PreferencesEntity.defaults);
+    when(
+      () => repo.save(any()),
+    ).thenAnswer((_) async => const Left(CacheFailure('Gagal menyimpan.')));
+    final cubit = _makeCubit(repo);
+    await t.pumpWidget(
+      BlocProvider<AuthBloc>.value(value: auth, child: _harness(cubit)),
+    );
+    await cubit.save();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Keluar akun'));
+    await t.pumpAndSettle();
+    verify(() => auth.add(const SignOutRequested())).called(1);
   });
 }

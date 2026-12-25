@@ -12,6 +12,7 @@ import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubi
 import 'package:penyintas_app/features/app_lock/presentation/widgets/app_lock_gate.dart';
 import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:penyintas_app/features/auth/presentation/widgets/sign_out_overlay.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
 import 'package:penyintas_app/features/notification/data/services/pending_token_release.dart';
@@ -122,8 +123,9 @@ class _PenyintasAppState extends State<PenyintasApp>
               // BUKAN route tersendiri. Gate menangani lifecycle-nya sendiri
               // (WidgetsBindingObserver internal), jadi TIDAK diduplikasi
               // di sini.
-              builder: (context, child) =>
-                  AppLockGate(child: child ?? const SizedBox.shrink()),
+              builder: (context, child) => AppLockGate(
+                child: SignOutOverlay(child: child ?? const SizedBox.shrink()),
+              ),
             ),
           );
         },

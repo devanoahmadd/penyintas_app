@@ -14,6 +14,7 @@ import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubi
 import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_state.dart';
 import 'package:penyintas_app/features/app_lock/presentation/widgets/lock_screen.dart';
 import 'package:penyintas_app/features/app_lock/presentation/widgets/pin_keypad.dart';
+import 'package:penyintas_app/features/auth/domain/entities/user_entity.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 
 class _MockRepo extends Mock implements AppLockRepository {}
@@ -111,11 +112,23 @@ void main() {
   }
 
   /// "Lupa PIN?" → konfirmasi (antrean kosong → langsung minta logout).
-  Future<void> lupaPin(WidgetTester tester) async {
+  /// [mulai] = bloc langsung mengumumkan prosesnya berjalan.
+  Future<void> lupaPin(WidgetTester tester, {bool mulai = true}) async {
     await tester.tap(find.text(l10n.applockForgot));
     await tester.pumpAndSettle();
     await tester.tap(find.text(l10n.applockForgotConfirm));
     await jeda(tester);
+    if (!mulai) return;
+    authCtrl.add(const SignOutInProgress());
+    await jeda(tester);
+  }
+
+  void tombolHidup(WidgetTester tester, bool hidup) {
+    expect(tester.widget<PinKeypad>(find.byType(PinKeypad)).enabled, hidup);
+    expect(
+      tester.widget<TextButton>(find.byType(TextButton)).onPressed,
+      hidup ? isNotNull : isNull,
+    );
   }
 
   Future<void> selesaiLogout(
@@ -257,6 +270,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.logoutPendingLeave));
       await jeda(tester);
+      authCtrl.add(const SignOutInProgress());
       await selesaiLogout(tester);
       verifyInOrder([
         () => authBloc.add(const SignOutRequested()),
@@ -292,7 +306,6 @@ void main() {
       when(() => repo.disableLock()).thenAnswer((_) async {});
       final cubit = await pumpLock(tester);
       await lupaPin(tester);
-      await selesaiLogout(tester, const AuthLoading());
 
       verify(() => authBloc.add(const SignOutRequested())).called(1);
       verifyNever(() => repo.disableLock());
@@ -369,5 +382,66 @@ void main() {
           .onPressed,
       isNull,
     );
+  });
+
+  testWidgets('layar kunci: hapus akun gagal selagi menunggu → keypad dan '
+      '"Lupa PIN?" hidup, PIN utuh', (tester) async {
+    when(() => repo.disableLock()).thenAnswer((_) async {});
+    await pumpLock(tester);
+    authCtrl.add(const DeleteAccountInProgress());
+    await jeda(tester);
+    tombolHidup(tester, false);
+    await selesaiLogout(tester, const DeleteAccountFailure('Password salah.'));
+    tombolHidup(tester, true);
+    verifyNever(() => repo.disableLock());
+  });
+
+  testWidgets('layar kunci: hapus akun mendahului permintaan keluar lalu '
+      'gagal → pesannya tampil, permintaan lama tidak menghapus PIN '
+      'belakangan', (tester) async {
+    when(() => repo.disableLock()).thenAnswer((_) async {});
+    await pumpLock(tester);
+    await lupaPin(tester, mulai: false);
+    authCtrl.add(const DeleteAccountInProgress());
+    await jeda(tester);
+    await selesaiLogout(tester, const DeleteAccountFailure('Password salah.'));
+    expect(find.text('Password salah.'), findsOneWidget);
+    // Keluar yang ini tidak berasal dari "Lupa PIN?".
+    await selesaiLogout(tester);
+    verifyNever(() => repo.disableLock());
+  });
+
+  testWidgets(
+    'layar kunci: hapus akun belum pasti selagi menunggu → PIN utuh',
+    (tester) async {
+      when(() => repo.disableLock()).thenAnswer((_) async {});
+      await pumpLock(tester);
+      await lupaPin(tester);
+      await selesaiLogout(tester, const DeleteAccountPending());
+      await selesaiLogout(tester);
+      verifyNever(() => repo.disableLock());
+      tombolHidup(tester, true);
+    },
+  );
+
+  testWidgets('layar kunci: Authenticated dari reload tiba sebelum proses '
+      'keluar → tetap menunggu, PIN dihapus', (tester) async {
+    when(() => repo.disableLock()).thenAnswer((_) async {});
+    await pumpLock(tester);
+    await lupaPin(tester, mulai: false);
+    authCtrl.add(
+      Authenticated(
+        UserEntity(
+          uid: 'u1',
+          email: 'a@b.c',
+          displayName: 'A',
+          createdAt: DateTime(2026),
+        ),
+      ),
+    );
+    await jeda(tester);
+    authCtrl.add(const SignOutInProgress());
+    await selesaiLogout(tester);
+    verify(() => repo.disableLock()).called(1);
   });
 }

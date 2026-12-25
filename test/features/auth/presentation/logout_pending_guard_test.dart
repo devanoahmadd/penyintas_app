@@ -1,17 +1,22 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
+import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 
 import '../../split/presentation/split_test_app.dart';
 
 class _Sync extends Mock implements SyncService {}
+
+class _Auth extends MockBloc<AuthEvent, AuthState> implements AuthBloc {}
 
 void main() {
   late AppLocalizations l10n;
@@ -120,21 +125,63 @@ void main() {
     },
   );
 
-  test(
-    'T25.5 · Halaman Saya memanggil helper SEBELUM SignOutRequested; hapus akun tidak',
-    () {
-      final saya = File(
-        'lib/features/profile/presentation/pages/saya_page.dart',
-      ).readAsStringSync();
-      final i = saya.indexOf('confirmLogoutWithPendingSync(');
-      expect(i, greaterThan(-1));
-      expect(i, lessThan(saya.indexOf('SignOutRequested()')));
-      final hapus = File(
-        'lib/features/auth/presentation/widgets/delete_account_sheet.dart',
-      ).readAsStringSync();
-      expect(hapus, isNot(contains('confirmLogoutWithPendingSync')));
-    },
-  );
+  test('T25.5 · Halaman Saya keluar lewat mintaKeluar; hapus akun tidak '
+      'memeriksa antrean', () {
+    final saya = File(
+      'lib/features/profile/presentation/pages/saya_page.dart',
+    ).readAsStringSync();
+    expect(saya, contains('mintaKeluar('));
+    final hapus = File(
+      'lib/features/auth/presentation/widgets/delete_account_sheet.dart',
+    ).readAsStringSync();
+    expect(hapus, isNot(contains('confirmLogoutWithPendingSync')));
+    expect(hapus, isNot(contains('mintaKeluar')));
+  });
+
+  group('mintaKeluar', () {
+    late _Auth auth;
+
+    Future<void> minta(WidgetTester tester) async {
+      auth = _Auth();
+      whenListen(
+        auth,
+        const Stream<AuthState>.empty(),
+        initialState: const AuthInitial(),
+      );
+      await tester.pumpWidget(
+        BlocProvider<AuthBloc>.value(
+          value: auth,
+          child: splitTestApp(
+            l10n: l10n,
+            home: Builder(
+              builder: (c) => TextButton(
+                onPressed: () => mintaKeluar(c, sync: sync),
+                child: const Text('keluar'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('keluar'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('"Tunggu dulu" → SignOutRequested tidak dikirim', (
+      tester,
+    ) async {
+      when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+      await minta(tester);
+      await tester.tap(find.text(l10n.logoutPendingWait));
+      await tester.pumpAndSettle();
+      verifyNever(() => auth.add(const SignOutRequested()));
+    });
+
+    testWidgets('antrean kosong → SignOutRequested sekali', (tester) async {
+      when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+      await minta(tester);
+      verify(() => auth.add(const SignOutRequested())).called(1);
+    });
+  });
 
   testWidgets(
     'T25.9 · flush tertahan → indikator tampil, ketukan ulang tak flush kedua, '

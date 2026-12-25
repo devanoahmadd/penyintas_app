@@ -38,6 +38,7 @@ import 'package:penyintas_app/features/app_lock/presentation/widgets/lock_screen
 import 'package:penyintas_app/features/app_lock/presentation/widgets/privacy_shade.dart';
 import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:penyintas_app/features/auth/presentation/widgets/sign_out_overlay.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_state.dart';
@@ -142,6 +143,14 @@ void main() {
 
     // --- Fase 1: lock OFF → rute asli tampil, AppLockGate NYATA (dari
     // app.dart, bukan replika) sudah terpasang tapi transparan.
+    expect(
+      find.descendant(
+        of: find.byType(AppLockGate),
+        matching: find.byType(SignOutOverlay),
+      ),
+      findsOneWidget,
+      reason: 'lapisan keluar di BAWAH layar kunci',
+    );
     expect(
       find.byType(AppLockGate),
       findsOneWidget,

@@ -13,6 +13,7 @@ import 'package:penyintas_app/features/app_lock/presentation/widgets/pin_dots.da
 import 'package:penyintas_app/features/app_lock/presentation/widgets/pin_keypad.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
+import 'package:penyintas_app/features/auth/presentation/widgets/sign_out_overlay.dart';
 
 /// Layar yang dilihat user saat App Lock terkunci — PIN pad, retry
 /// biometrik, dan jalan keluar "Lupa PIN?" (sign-out, lalu menonaktifkan lock
@@ -33,8 +34,6 @@ class _LockScreenState extends State<LockScreen> {
   bool _autoBioTried = false;
   Timer? _tick;
 
-  /// Logout dari "Lupa PIN?" sedang berjalan: semua masukan dimatikan.
-  bool _keluar = false;
   String? _galatKeluar;
 
   @override
@@ -86,7 +85,7 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   void _onDigit(String d, int lockedSeconds) {
-    if (_keluar || lockedSeconds > 0 || _pin.length >= 6) return;
+    if (lockedSeconds > 0 || _pin.length >= 6) return;
     setState(() {
       _pin += d;
       _galatKeluar = null;
@@ -133,15 +132,25 @@ class _LockScreenState extends State<LockScreen> {
     final kunci = context.read<AppLockCubit>();
     final auth = context.read<AuthBloc>();
     setState(() {
-      _keluar = true;
       _galatKeluar = null;
       _pin = '';
     });
     // Berlangganan SEBELUM add agar hasilnya tak terlewat.
-    final hasil = auth.stream.firstWhere(
-      (s) => s is Unauthenticated || s is AuthError,
-      orElse: () => const AuthInitial(),
-    );
+    // Hasil baru dihitung sesudah prosesnya terlihat: `Authenticated` dari
+    // pemuatan ulang profil bisa tiba lebih dulu.
+    var berjalan = SignOutOverlay.aktif(auth.state);
+    final hasil = auth.stream.firstWhere((s) {
+      if (SignOutOverlay.aktif(s)) {
+        berjalan = true;
+        return false;
+      }
+      return berjalan &&
+          (s is Unauthenticated ||
+              s is AuthError ||
+              s is DeleteAccountFailure ||
+              s is DeleteAccountPending ||
+              s is Authenticated);
+    }, orElse: () => const AuthInitial());
     auth.add(const SignOutRequested());
     final akhir = await hasil;
     // Kunci baru dimatikan sesudah logout BERHASIL: selama sapuan & sign-out
@@ -149,8 +158,11 @@ class _LockScreenState extends State<LockScreen> {
     if (akhir is! Unauthenticated) {
       if (!mounted) return;
       setState(() {
-        _keluar = false;
-        _galatKeluar = akhir is AuthError ? akhir.message : null;
+        _galatKeluar = switch (akhir) {
+          AuthError(:final message) => message,
+          DeleteAccountFailure(:final message) => message,
+          _ => null,
+        };
       });
       return;
     }
@@ -166,6 +178,9 @@ class _LockScreenState extends State<LockScreen> {
     final textColor = isDark ? AppColors.textDark : AppColors.textLight;
     final muted = isDark ? AppColors.mutedDark : AppColors.mutedLight;
     final accent = isDark ? AppColors.shoot : AppColors.primary;
+    final keluar = context.select<AuthBloc, bool>(
+      (b) => SignOutOverlay.aktif(b.state),
+    );
 
     return BlocBuilder<AppLockCubit, AppLockState>(
       buildWhen: (_, s) => s is AppLockLocked,
@@ -193,7 +208,7 @@ class _LockScreenState extends State<LockScreen> {
                   ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: AppSpacing.xl),
                     child: Center(
-                      child: _keluar
+                      child: keluar
                           ? SizedBox.square(
                               dimension: AppSpacing.lg,
                               child: CircularProgressIndicator(
@@ -228,7 +243,7 @@ class _LockScreenState extends State<LockScreen> {
                   ),
                   const SizedBox(height: AppSpacing.xl),
                   PinKeypad(
-                    enabled: seconds == 0 && !_keluar,
+                    enabled: seconds == 0 && !keluar,
                     onDigit: (d) => _onDigit(d, seconds),
                     onBackspace: _onBackspace,
                   ),
@@ -240,7 +255,7 @@ class _LockScreenState extends State<LockScreen> {
                             // Retry manual — auto-prompt hanya sekali per
                             // mount; user yang cancel prompt biometrik tak
                             // boleh dipaksa menunggu, harus bisa coba lagi.
-                            onPressed: seconds == 0 && !_keluar
+                            onPressed: seconds == 0 && !keluar
                                 ? () => context
                                       .read<AppLockCubit>()
                                       .tryBiometric(l.applockBiometricReason)
@@ -258,7 +273,7 @@ class _LockScreenState extends State<LockScreen> {
                     style: TextButton.styleFrom(
                       minimumSize: const Size(0, AppSpacing.xxxl),
                     ),
-                    onPressed: _keluar ? null : _onForgot,
+                    onPressed: keluar ? null : _onForgot,
                     child: Text(
                       l.applockForgot,
                       style: AppTextStyles.label.copyWith(color: muted),

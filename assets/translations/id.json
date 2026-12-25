@@ -789,5 +789,6 @@
   "data_pending_title": "Data akunmu belum termuat",
   "data_pending_body": "Cek koneksimu, lalu coba lagi. Datamu aman.",
   "data_pending_retry": "Coba lagi",
-  "data_pending_sign_out": "Keluar"
+  "data_pending_sign_out": "Keluar",
+  "sign_out_in_progress": "Sedang keluar…"
 }

@@ -11,7 +11,6 @@ import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
 import 'package:penyintas_app/core/routing/go_router_refresh_stream.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
-import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 import 'package:penyintas_app/features/onboarding/presentation/pages/data_pending_page.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
@@ -289,14 +288,8 @@ const dataPendingRoute = '/data-belum-termuat';
 
 /// Alur sama dengan "Keluar" di halaman Saya: antrean yang belum terkirim
 /// tidak disapu diam-diam.
-Future<void> _keluarDariLayarTunggu(BuildContext context) async {
-  final lanjut = await confirmLogoutWithPendingSync(
-    context,
-    sync: sl<SyncService>(),
-  );
-  if (!lanjut || !context.mounted) return;
-  context.read<AuthBloc>().add(const SignOutRequested());
-}
+Future<void> _keluarDariLayarTunggu(BuildContext context) =>
+    mintaKeluar(context, sync: sl<SyncService>());
 
 /// Rute publik (tanpa auth). Top-level (T-3) agar dipakai bersama `_redirect`
 /// dan `redirectForAuthedUser`.

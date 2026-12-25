@@ -620,13 +620,7 @@ class _AccountSection extends StatelessWidget {
     if (!context.mounted) return;
     if (confirmed != true) return;
     // §6.4f (A3, P3) — jangan sapu antrean yang belum terkirim diam-diam.
-    if (!await confirmLogoutWithPendingSync(context, sync: sl<SyncService>()) ||
-        !context.mounted) {
-      return;
-    }
-    // Gunakan AuthBloc agar SignOutUseCase dijalankan dengan error handling
-    // dan tidak bypass event pipeline.
-    context.read<AuthBloc>().add(const SignOutRequested());
+    await mintaKeluar(context, sync: sl<SyncService>());
   }
 
   @override

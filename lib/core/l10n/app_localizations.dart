@@ -1175,6 +1175,7 @@ class AppLocalizations {
   String get dataPendingBody => _t('data_pending_body');
   String get dataPendingRetry => _t('data_pending_retry');
   String get dataPendingSignOut => _t('data_pending_sign_out');
+  String get signOutInProgress => _t('sign_out_in_progress');
 }
 
 class _AppLocalizationsDelegate

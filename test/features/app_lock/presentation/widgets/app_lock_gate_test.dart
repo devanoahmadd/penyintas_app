@@ -55,6 +55,11 @@ void main() {
   setUp(() {
     repo = _MockRepo();
     authBloc = _MockAuthBloc();
+    whenListen(
+      authBloc,
+      const Stream<AuthState>.empty(),
+      initialState: const AuthInitial(),
+    );
     sync = _Sync();
     when(() => sync.requestFlush()).thenAnswer((_) async {});
     when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
@@ -72,8 +77,11 @@ void main() {
     GetIt.instance.unregister<SyncService>();
   });
 
-  Widget app(AppLockCubit cubit) => BlocProvider.value(
-    value: cubit,
+  Widget app(AppLockCubit cubit) => MultiBlocProvider(
+    providers: [
+      BlocProvider<AppLockCubit>.value(value: cubit),
+      BlocProvider<AuthBloc>.value(value: authBloc),
+    ],
     child: MaterialApp(
       localizationsDelegates: [_SyncL10nDelegate(l10n)],
       locale: const Locale('id'),
@@ -428,7 +436,9 @@ void main() {
       verify(() => authBloc.add(const SignOutRequested())).called(1);
       verifyNever(() => repo.disableLock());
 
-      authCtrl.add(const Unauthenticated());
+      authCtrl
+        ..add(const SignOutInProgress())
+        ..add(const Unauthenticated());
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
