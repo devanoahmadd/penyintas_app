@@ -3,12 +3,17 @@ import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/home_widget/home_widget_publisher.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/core/utils/currency_config.dart';
+import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/features/dashboard/domain/entities/dashboard_entity.dart';
 import 'package:penyintas_app/features/dashboard/domain/usecases/get_dashboard_usecase.dart';
 import 'package:penyintas_app/features/dashboard/presentation/bloc/dashboard_bloc.dart';
 
 class MockGetDashboardUseCase extends Mock implements GetDashboardUseCase {}
+
+class MockHomeWidgetPublisher extends Mock implements HomeWidgetPublisher {}
 
 class FakeNoParams extends Fake implements NoParams {}
 
@@ -32,15 +37,26 @@ void main() {
         emergencyFundMonthly: 200000,
       );
 
+  late MockHomeWidgetPublisher widget;
+
   setUpAll(() {
     registerFallbackValue(FakeNoParams());
   });
 
   setUp(() {
     mockGetDashboard = MockGetDashboardUseCase();
+    widget = MockHomeWidgetPublisher();
+    when(
+      () => widget.publish(
+        daysToLive: any(named: 'daysToLive'),
+        budget: any(named: 'budget'),
+        status: any(named: 'status'),
+      ),
+    ).thenAnswer((_) async {});
   });
 
-  DashboardBloc buildBloc() => DashboardBloc(getDashboard: mockGetDashboard);
+  DashboardBloc buildBloc() =>
+      DashboardBloc(getDashboard: mockGetDashboard, homeWidget: widget);
 
   group('LoadDashboard', () {
     blocTest<DashboardBloc, DashboardState>(
@@ -58,6 +74,13 @@ void main() {
             .having((s) => s.entity.daysToLive, 'daysToLive', 18)
             .having((s) => s.entity.status, 'status', BudgetStatus.safe),
       ],
+      verify: (_) => verify(
+        () => widget.publish(
+          daysToLive: 18,
+          budget: formatCurrency(50000, CurrencyConfig.idr),
+          status: 'safe',
+        ),
+      ).called(1),
     );
 
     blocTest<DashboardBloc, DashboardState>(

@@ -5,6 +5,7 @@ import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/home_widget/home_widget_publisher.dart';
 import 'package:penyintas_app/features/dashboard/domain/repositories/dashboard_repository.dart';
 import 'package:penyintas_app/features/notification/domain/repositories/notification_repository.dart';
 
@@ -31,15 +32,34 @@ class _Dashboard extends Fake implements DashboardRepository {
   }
 }
 
+class _Widget extends HomeWidgetClient {
+  int dikosongkan = 0;
+  bool gagal = false;
+
+  @override
+  Future<void> save(String key, Object? value) async {
+    if (gagal) throw StateError('widget');
+    if (value == null) dikosongkan++;
+  }
+
+  @override
+  Future<void> update() async {}
+}
+
 void main() {
   late _Notif notif;
   late _Dashboard dashboard;
+  late _Widget widget;
 
   setUp(() {
     notif = _Notif();
     dashboard = _Dashboard();
     sl.registerSingleton<NotificationRepository>(notif);
     sl.registerSingleton<DashboardRepository>(dashboard);
+    widget = _Widget();
+    sl.registerSingleton(
+      HomeWidgetPublisher(isSealed: () => true, client: widget),
+    );
   });
   tearDown(() => sl.reset());
 
@@ -85,6 +105,16 @@ void main() {
       expect(notif.dipanggil, 1);
     },
   );
+
+  test('akhir sesi lokal mengosongkan widget layar utama; gagal → langkah '
+      'lain tetap jalan', () async {
+    await akhiriSesiLokalUntukTest();
+    expect(widget.dikosongkan, 3);
+    widget.gagal = true;
+    await akhiriSesiLokalUntukTest();
+    expect(notif.dipanggil, 2);
+    expect(dashboard.dipanggil, 2);
+  });
 
   // Kunci TEKS, bukan perilaku: `_initAuth`/`_registerCore` privat dan butuh
   // seluruh DI. Preseden: test/core/l10n/split_share_l10n_test.dart.

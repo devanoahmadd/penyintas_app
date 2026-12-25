@@ -49,6 +49,7 @@ import 'package:penyintas_app/features/notification/domain/usecases/unregister_f
 import 'package:penyintas_app/features/notification/presentation/bloc/notification_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/home_widget/home_widget_publisher.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/routing/app_router.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
@@ -218,6 +219,8 @@ Future<void> _akhiriSesiLokal() async {
     // Salinan PNG share split (berisi nama teman) hidup di luar Drift (A3
     // §5.2) — disapu saat logout DAN ganti pemilik data (V1). Best-effort.
     Future.sync(() => sweepSplitShareCache()),
+    // Widget layar utama masih menampilkan angka akun lama.
+    Future.sync(() => sl<HomeWidgetPublisher>().clear()),
   ]);
 }
 
@@ -630,7 +633,12 @@ void _initDashboard() {
   // registerFactory akan membuat instance baru setiap pageBuilder dipanggil
   // (mis. saat context.push), yang menyebabkan state reset ke DashboardInitial
   // dan loading indicator muncul saat kembali ke dashboard.
-  sl.registerLazySingleton(() => DashboardBloc(getDashboard: sl()));
+  sl.registerLazySingleton(
+    () => DashboardBloc(getDashboard: sl(), homeWidget: sl()),
+  );
+  sl.registerLazySingleton(
+    () => HomeWidgetPublisher(isSealed: () => sl<AppDatabase>().sessionSealed),
+  );
 
   sl.registerLazySingleton(() => GetDashboardUseCase(sl()));
   sl.registerLazySingleton(() => const CalculateDaysToLiveUseCase());
