@@ -15,6 +15,7 @@ import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_scheduler.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
@@ -33,6 +34,8 @@ import 'package:penyintas_app/features/preferences/data/repositories/preferences
 import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
 import 'package:penyintas_app/features/streak/domain/repositories/streak_repository.dart';
+
+import '../../helpers/penentu_hapus_akun_tiruan.dart';
 
 class _MockAuth extends Mock implements FirebaseAuth {}
 
@@ -167,6 +170,7 @@ void main() {
     );
     sl.registerSingleton<BootstrapCoordinator>(coordinator);
     sl.registerSingleton<OnboardingGuard>(guard);
+    sl.registerSingleton<AccountDeletionResolver>(PenentuHapusAkunTiruan());
   }
 
   tearDown(() async {

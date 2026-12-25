@@ -11,9 +11,12 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/notification/notification_launch_holder.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/domain/entities/user_entity.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/auth/presentation/pages/splash_page.dart';
+
+import '../../../../helpers/penentu_hapus_akun_tiruan.dart';
 
 class _MockCoordinator extends Mock implements BootstrapCoordinator {}
 
@@ -34,6 +37,7 @@ void main() {
   final sl = GetIt.instance; // sama dgn `sl` injection_container
   late _MockCoordinator coordinator;
   late _FakeAuthBloc authBloc;
+  late PenentuHapusAkunTiruan penentu;
   late Completer<void>
   syncGate; // gate ensure() agar bisa amati "sebelum navigate"
   final order = <String>[];
@@ -50,6 +54,8 @@ void main() {
           .future; // tahan sampai test melepas → amati "belum navigate"
     });
     sl.registerSingleton<BootstrapCoordinator>(coordinator);
+    penentu = PenentuHapusAkunTiruan();
+    sl.registerSingleton<AccountDeletionResolver>(penentu);
     // Task 8: SplashPage kini mengambil pending-route via
     // sl<NotificationLaunchHolder>() di _syncThenNavigate — WAJIB terdaftar agar
     // lookup tak melempar StateError. Tanpa route yang di-set, takePendingRoute()
@@ -121,5 +127,35 @@ void main() {
       order.indexOf('ensure') < order.indexOf('nav'),
       isTrue,
     ); // urutan benar
+  });
+
+  // Bootstrap menulis ke akun yang mungkin sudah terhapus.
+  testWidgets('hapus akun belum pasti → ensure tidak dipanggil, navigasi '
+      'tetap jalan', (t) async {
+    penentu.wait = DeletionWait.unknown;
+    final router = GoRouter(
+      initialLocation: '/splash',
+      routes: [
+        GoRoute(path: '/splash', builder: (_, _) => const SplashPage()),
+        GoRoute(
+          path: '/dashboard',
+          builder: (_, _) {
+            order.add('nav');
+            return const SizedBox.shrink();
+          },
+        ),
+      ],
+    );
+    await t.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        builder: (_, child) =>
+            BlocProvider<AuthBloc>.value(value: authBloc, child: child!),
+      ),
+    );
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 2600));
+    await t.pump();
+    expect(order, ['nav']);
   });
 }

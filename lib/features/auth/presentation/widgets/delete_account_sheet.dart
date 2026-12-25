@@ -7,6 +7,16 @@ import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/widgets/common/app_text_field.dart';
 
+Future<void> bukaHapusAkun(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (_) => BlocProvider.value(
+    value: context.read<AuthBloc>(),
+    child: const DeleteAccountSheet(),
+  ),
+);
+
 class DeleteAccountSheet extends StatefulWidget {
   const DeleteAccountSheet({super.key});
 
@@ -72,13 +82,21 @@ class _DeleteAccountSheetState extends State<DeleteAccountSheet> {
     return BlocListener<AuthBloc, AuthState>(
       listenWhen: (prev, curr) =>
           prev is DeleteAccountInProgress &&
-          (curr is DeleteAccountFailure || curr is Unauthenticated),
+          (curr is DeleteAccountFailure ||
+              curr is DeleteAccountPending ||
+              curr is Unauthenticated),
       listener: (context, state) {
         if (state is DeleteAccountFailure) {
           setState(() {
             _isLoading = false;
             _errorText = state.message;
           });
+        } else if (state is DeleteAccountPending) {
+          // Router bisa sudah lebih dulu membawa sheet ini pergi bersama
+          // halamannya; jangan menutup rute lain.
+          if (ModalRoute.of(context)?.isCurrent ?? false) {
+            Navigator.of(context).pop();
+          }
         } else if (state is Unauthenticated) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(

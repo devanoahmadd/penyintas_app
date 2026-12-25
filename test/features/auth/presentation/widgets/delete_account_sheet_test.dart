@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -135,5 +137,47 @@ void main() {
         ),
       ),
     ).called(1);
+  });
+
+  testWidgets('sheet: DeleteAccountPending → tertutup, halaman di bawahnya '
+      'tetap', (tester) async {
+    final state = StreamController<AuthState>.broadcast();
+    addTearDown(state.close);
+    bloc = MockAuthBloc();
+    whenListen(
+      bloc,
+      state.stream,
+      initialState: Authenticated(_makeUser(hasPasswordProvider: true)),
+    );
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: bloc,
+        child: MaterialApp(
+          localizationsDelegates: [
+            _SyncL10nDelegate(l10n),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          home: Scaffold(
+            body: Builder(
+              builder: (c) => TextButton(
+                onPressed: () => bukaHapusAkun(c),
+                child: const Text('buka'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('buka'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeleteAccountSheet), findsOneWidget);
+    state.add(const DeleteAccountInProgress());
+    await tester.pump();
+    state.add(const DeleteAccountPending());
+    await tester.pumpAndSettle();
+    expect(find.byType(DeleteAccountSheet), findsNothing);
+    expect(find.text('buka'), findsOneWidget);
   });
 }

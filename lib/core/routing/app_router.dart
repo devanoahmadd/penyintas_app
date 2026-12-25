@@ -11,11 +11,14 @@ import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
 import 'package:penyintas_app/core/routing/go_router_refresh_stream.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/features/auth/presentation/widgets/delete_account_sheet.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 import 'package:penyintas_app/features/onboarding/presentation/pages/data_pending_page.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
 import 'package:penyintas_app/features/challenge/presentation/pages/challenge_page.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
+import 'package:penyintas_app/features/auth/presentation/pages/account_deletion_pending_page.dart';
 import 'package:penyintas_app/features/auth/presentation/pages/login_page.dart';
 import 'package:penyintas_app/features/auth/presentation/pages/register_page.dart';
 import 'package:penyintas_app/features/auth/presentation/pages/splash_page.dart';
@@ -61,14 +64,18 @@ import 'package:penyintas_app/features/onboarding/presentation/cubit/profile_set
 import 'package:penyintas_app/features/onboarding/presentation/pages/profile_leg_page.dart';
 import 'package:penyintas_app/features/preferences/presentation/cubit/timezone_reconciliation_cubit.dart';
 
+/// Gate dan penentu hapus akun ikut didengar supaya kedua layar tunggu
+/// berpindah sendiri begitu jawaban server tiba, juga yang terlambat.
+@visibleForTesting
+Listenable pemicuRouter(Stream<Object?> auth) => Listenable.merge([
+  GoRouterRefreshStream(auth),
+  sl<OnboardingGate>(),
+  sl<AccountDeletionResolver>(),
+]);
+
 GoRouter createAppRouter() => GoRouter(
   initialLocation: '/splash',
-  // Gate ikut didengar supaya layar "belum termuat" berpindah sendiri begitu
-  // jawaban server tiba, juga yang terlambat.
-  refreshListenable: Listenable.merge([
-    GoRouterRefreshStream(FirebaseAuth.instance.authStateChanges()),
-    sl<OnboardingGate>(),
-  ]),
+  refreshListenable: pemicuRouter(FirebaseAuth.instance.authStateChanges()),
   redirect: _redirect,
   routes: [
     GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
@@ -82,6 +89,13 @@ GoRouter createAppRouter() => GoRouter(
       builder: (context, state) => DataPendingPage(
         onRetry: sl<BootstrapCoordinator>().retry,
         onSignOut: _keluarDariLayarTunggu,
+      ),
+    ),
+    GoRoute(
+      path: deletionPendingRoute,
+      builder: (context, state) => AccountDeletionPendingPage(
+        resolver: sl<AccountDeletionResolver>(),
+        onRetryDelete: bukaHapusAkun,
       ),
     ),
     GoRoute(
@@ -286,6 +300,9 @@ void resetOnboardingCache() => sl<OnboardingGuard>().resetCache();
 /// Layar untuk [OnboardingStatus.unknown].
 const dataPendingRoute = '/data-belum-termuat';
 
+/// Layar selama nasib akun yang diminta dihapus belum pasti.
+const deletionPendingRoute = '/hapus-akun-belum-pasti';
+
 /// Alur sama dengan "Keluar" di halaman Saya: antrean yang belum terkirim
 /// tidak disapu diam-diam.
 Future<void> _keluarDariLayarTunggu(BuildContext context) =>
@@ -342,6 +359,10 @@ Future<String?> redirectForAuthedUser(
   String location, {
   void Function(Object error, StackTrace stack)? recordError,
 }) async {
+  // Sebelum ensure(): bootstrap menulis ke akun yang mungkin sudah terhapus.
+  if (sl<AccountDeletionResolver>().isWaiting) {
+    return location == deletionPendingRoute ? null : deletionPendingRoute;
+  }
   try {
     await sl<BootstrapCoordinator>().ensure();
   } catch (e, stack) {
@@ -359,7 +380,8 @@ Future<String?> redirectForAuthedUser(
       if (publicRoutes.contains(location) ||
           location == '/onboarding' ||
           location == '/profile-setup' ||
-          location == dataPendingRoute) {
+          location == dataPendingRoute ||
+          location == deletionPendingRoute) {
         return '/dashboard';
       }
       return null;

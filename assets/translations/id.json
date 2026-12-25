@@ -790,5 +790,16 @@
   "data_pending_body": "Cek koneksimu, lalu coba lagi. Datamu aman.",
   "data_pending_retry": "Coba lagi",
   "data_pending_sign_out": "Keluar",
-  "sign_out_in_progress": "Sedang keluar…"
+  "sign_out_in_progress": "Sedang keluar…",
+  "deletion_pending_checking": "Memastikan akunmu terhapus…",
+  "deletion_pending_unknown_title": "Kami belum bisa memastikan akunmu sudah terhapus.",
+  "deletion_pending_unknown_body": "Pastikan internetmu aktif. Kami akan memeriksa lagi otomatis.",
+  "deletion_pending_incomplete_title": "Penghapusan belum selesai.",
+  "deletion_pending_incomplete_body": "Akunmu masih ada, tetapi sebagian data di cloud mungkin sudah terhapus.",
+  "deletion_pending_retry": "Coba lagi",
+  "deletion_pending_redo": "Ulangi hapus akun",
+  "deletion_pending_release": "Kembali ke app",
+  "deletion_pending_release_title": "Kembali ke app?",
+  "deletion_pending_release_body": "Data di HP ini masih ada, tetapi salinannya di cloud mungkin sudah tidak lengkap. Jangan keluar dari akun kalau masih membutuhkannya.",
+  "deletion_pending_release_failed": "Belum bisa kembali ke app. Coba lagi ya."
 }

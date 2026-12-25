@@ -790,5 +790,16 @@
   "data_pending_body": "Check your connection, then try again. Your data is safe.",
   "data_pending_retry": "Try again",
   "data_pending_sign_out": "Log out",
-  "sign_out_in_progress": "Logging out…"
+  "sign_out_in_progress": "Logging out…",
+  "deletion_pending_checking": "Making sure your account is deleted…",
+  "deletion_pending_unknown_title": "We couldn't confirm that your account is deleted yet.",
+  "deletion_pending_unknown_body": "Make sure you're online. We'll check again automatically.",
+  "deletion_pending_incomplete_title": "The deletion isn't finished.",
+  "deletion_pending_incomplete_body": "Your account still exists, but some of your cloud data may already be deleted.",
+  "deletion_pending_retry": "Try again",
+  "deletion_pending_redo": "Delete account again",
+  "deletion_pending_release": "Back to the app",
+  "deletion_pending_release_title": "Go back to the app?",
+  "deletion_pending_release_body": "Your data is still on this phone, but the cloud copy may be incomplete. Don't log out if you still need it.",
+  "deletion_pending_release_failed": "Couldn't go back to the app yet. Please try again."
 }

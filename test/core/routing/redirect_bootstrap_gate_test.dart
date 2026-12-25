@@ -1,17 +1,24 @@
 // test/core/routing/redirect_bootstrap_gate_test.dart
 // Temuan 1 / T-3: bukti redirectForAuthedUser() men-`await ensure()` SEBELUM
 // guard.status() → jalur fresh-login (reinstall, tak lewat splash) tertutup.
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/routing/app_router.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
+import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
+
+import '../../helpers/penentu_hapus_akun_tiruan.dart';
 
 class _MockCoordinator extends Mock implements BootstrapCoordinator {}
 
 class _MockGuard extends Mock implements OnboardingGuard {}
+
+class _Gate extends Fake with ChangeNotifier implements OnboardingGate {}
 
 class _GalatBocor implements Exception {
   @override
@@ -23,6 +30,7 @@ void main() {
       GetIt.instance; // sama dgn `sl` injection_container — app & test berbagi
   late _MockCoordinator coordinator;
   late _MockGuard guard;
+  late PenentuHapusAkunTiruan penentu;
   final order = <String>[];
 
   setUp(() {
@@ -42,6 +50,8 @@ void main() {
     });
     sl.registerSingleton<BootstrapCoordinator>(coordinator);
     sl.registerSingleton<OnboardingGuard>(guard);
+    penentu = PenentuHapusAkunTiruan();
+    sl.registerSingleton<AccountDeletionResolver>(penentu);
   });
   tearDown(() => sl.reset());
 
@@ -98,6 +108,38 @@ void main() {
       expect(dicatat.single.toString(), contains('_GalatBocor'));
     },
   );
+
+  group('hapus akun belum pasti', () {
+    test('menunggu → deletionPendingRoute dari lokasi mana pun, ensure tidak '
+        'dipanggil', () async {
+      for (final w in [
+        DeletionWait.checking,
+        DeletionWait.unknown,
+        DeletionWait.incomplete,
+      ]) {
+        penentu.wait = w;
+        for (final dari in ['/dashboard', '/login', '/bills', '/onboarding']) {
+          expect(await redirectForAuthedUser(dari), deletionPendingRoute);
+        }
+        expect(await redirectForAuthedUser(deletionPendingRoute), isNull);
+      }
+      expect(order, isEmpty);
+    });
+
+    test('selesai menunggu di rute itu → /dashboard sesudah ensure', () async {
+      expect(await redirectForAuthedUser(deletionPendingRoute), '/dashboard');
+      expect(order, ['ensure', 'status']);
+    });
+
+    test('router memeriksa ulang saat status hapus akun berubah', () {
+      sl.registerSingleton<OnboardingGate>(_Gate());
+      final pemicu = pemicuRouter(const Stream<Object?>.empty());
+      var dipanggil = 0;
+      pemicu.addListener(() => dipanggil++);
+      penentu.wait = DeletionWait.unknown;
+      expect(dipanggil, 1);
+    });
+  });
 
   group('status → rute', () {
     void status(OnboardingStatus s) =>

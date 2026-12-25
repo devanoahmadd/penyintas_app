@@ -8,6 +8,7 @@ import 'package:penyintas_app/core/notification/notification_launch_holder.dart'
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/widgets/common/penyintas_logo.dart';
 
@@ -49,8 +50,12 @@ class _SplashPageState extends State<SplashPage>
     // A2 + Temuan 1: gerbang bootstrap (identity + budget + preferences) HARUS selesai
     // SEBELUM redirect. `ensure()` di-memo → idempoten dgn pemanggil `_redirect`, dan
     // me-reset cache guard di akhir (onComplete). Non-fatal: kegagalan ditelan di dalam.
+    // Saat nasib akun belum pasti, bootstrap dilewati; router membuka layar
+    // tunggunya dari rute mana pun.
     try {
-      await sl<BootstrapCoordinator>().ensure();
+      if (!sl<AccountDeletionResolver>().isWaiting) {
+        await sl<BootstrapCoordinator>().ensure();
+      }
     } catch (e, s) {
       debugPrint('[Splash] bootstrap skipped: $e');
       _recordNonFatal(e, s);

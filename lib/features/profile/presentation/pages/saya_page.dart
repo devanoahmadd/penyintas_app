@@ -1,7 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
@@ -702,17 +701,7 @@ class _DangerZoneSection extends StatelessWidget {
   const _DangerZoneSection({required this.isDark});
   final bool isDark;
 
-  Future<void> _onDeleteAccount(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => BlocProvider.value(
-        value: context.read<AuthBloc>(),
-        child: const DeleteAccountSheet(),
-      ),
-    );
-  }
+  Future<void> _onDeleteAccount(BuildContext context) => bukaHapusAkun(context);
 
   @override
   Widget build(BuildContext context) {

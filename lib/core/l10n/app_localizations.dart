@@ -1176,6 +1176,22 @@ class AppLocalizations {
   String get dataPendingRetry => _t('data_pending_retry');
   String get dataPendingSignOut => _t('data_pending_sign_out');
   String get signOutInProgress => _t('sign_out_in_progress');
+  String get deletionPendingChecking => _t('deletion_pending_checking');
+  String get deletionPendingUnknownTitle =>
+      _t('deletion_pending_unknown_title');
+  String get deletionPendingUnknownBody => _t('deletion_pending_unknown_body');
+  String get deletionPendingIncompleteTitle =>
+      _t('deletion_pending_incomplete_title');
+  String get deletionPendingIncompleteBody =>
+      _t('deletion_pending_incomplete_body');
+  String get deletionPendingRetry => _t('deletion_pending_retry');
+  String get deletionPendingRedo => _t('deletion_pending_redo');
+  String get deletionPendingRelease => _t('deletion_pending_release');
+  String get deletionPendingReleaseTitle =>
+      _t('deletion_pending_release_title');
+  String get deletionPendingReleaseBody => _t('deletion_pending_release_body');
+  String get deletionPendingReleaseFailed =>
+      _t('deletion_pending_release_failed');
 }
 
 class _AppLocalizationsDelegate
