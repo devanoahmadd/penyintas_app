@@ -7,15 +7,44 @@ import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_local_datasource.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_remote_datasource.dart';
 import 'package:penyintas_app/features/notification/data/repositories/notification_repository_impl.dart';
+import 'package:penyintas_app/features/notification/domain/repositories/token_owner_store.dart';
 
 class MockLocal extends Mock implements NotificationLocalDatasource {}
 
 class MockRemote extends Mock implements NotificationRemoteDatasource {}
 
+class _Pemilik implements TokenOwnerStore {
+  String? uid;
+  Object? galatBaca;
+  Object? galatTulis;
+
+  /// Dipanggil tepat sesudah pemilik ditulis.
+  void Function()? sesudahTulis;
+
+  @override
+  Future<String?> read() async {
+    if (galatBaca case final g?) throw g;
+    return uid;
+  }
+
+  @override
+  Future<void> write(String uid) async {
+    if (galatTulis case final g?) throw g;
+    this.uid = uid;
+    sesudahTulis?.call();
+  }
+
+  @override
+  Future<void> clear() async => uid = null;
+}
+
 void main() {
   late MockLocal local;
   late MockRemote remote;
   late NotificationRepositoryImpl repo;
+  late _Pemilik pemilik;
+  String? uidAktif;
+  late Set<String> ditahan;
 
   const tUid = 'uid-1';
   const tToken = 'tok-1';
@@ -23,7 +52,17 @@ void main() {
   setUp(() {
     local = MockLocal();
     remote = MockRemote();
-    repo = NotificationRepositoryImpl(local: local, remote: remote);
+    pemilik = _Pemilik();
+    uidAktif = tUid;
+    ditahan = {};
+    repo = NotificationRepositoryImpl(
+      local: local,
+      remote: remote,
+      owner: pemilik,
+      currentUid: () => uidAktif,
+      isHeld: (uid) => ditahan.contains(uid),
+      waitLimit: const Duration(milliseconds: 200),
+    );
   });
 
   group('registerToken', () {
@@ -170,6 +209,7 @@ void main() {
 
     test('register selagi hapus token perangkat berjalan → menunggu, lalu '
         'mendaftarkan token baru', () async {
+      uidAktif = 'baru-uid';
       final hapus = Completer<void>();
       var token = 'lama';
       when(() => remote.getFcmToken()).thenAnswer((_) async => token);
@@ -190,6 +230,7 @@ void main() {
 
     test('register selagi unregister masih mengambil nilai token → tetap '
         'menunggu', () async {
+      uidAktif = 'baru-uid';
       final ambil = Completer<String?>();
       var n = 0;
       when(() => remote.getFcmToken()).thenAnswer((_) {
@@ -208,6 +249,7 @@ void main() {
     });
 
     test('register tidak menunggu penghapusan dokumen yang macet', () async {
+      uidAktif = 'baru-uid';
       when(
         () => remote.unregisterToken(any(), any()),
       ).thenAnswer((_) => Completer<void>().future);
@@ -215,5 +257,248 @@ void main() {
       await repo.registerToken('baru-uid').timeout(const Duration(seconds: 2));
       verify(() => remote.registerToken('baru-uid', tToken)).called(1);
     });
+
+    test('pemilik A, login B → hapus token dulu, baru daftar B', () async {
+      pemilik.uid = 'a';
+      uidAktif = 'b';
+      expect((await repo.registerToken('b')).isRight(), isTrue);
+      expect(urutan, ['hapus-token', 'ambil', 'daftar']);
+      expect(pemilik.uid, 'b');
+    });
+
+    test('pemilik A, login B, hapus gagal → Left, tidak mendaftar, pemilik '
+        'tetap A', () async {
+      pemilik.uid = 'a';
+      uidAktif = 'b';
+      when(() => remote.deleteToken()).thenThrow(Exception('offline'));
+      expect((await repo.registerToken('b')).isLeft(), isTrue);
+      expect(urutan, isEmpty);
+      expect(pemilik.uid, 'a');
+    });
+
+    test('pemilik A, login A → token tidak dihapus', () async {
+      pemilik.uid = 'a';
+      uidAktif = 'a';
+      await repo.registerToken('a');
+      expect(urutan, ['ambil', 'daftar']);
+    });
+
+    test('pemilik ditulis sebelum token diambil dan didaftarkan', () async {
+      final saat = <String?>[];
+      when(() => remote.getFcmToken()).thenAnswer((_) async {
+        saat.add(pemilik.uid);
+        return tToken;
+      });
+      when(() => remote.registerToken(any(), any())).thenAnswer((_) async {
+        saat.add(pemilik.uid);
+      });
+      await repo.registerToken(tUid);
+      expect(saat, [tUid, tUid]);
+    });
+
+    test(
+      'membaca atau menulis pemilik gagal → Left, tidak mendaftar',
+      () async {
+        pemilik.galatBaca = StateError('rusak');
+        expect((await repo.registerToken(tUid)).isLeft(), isTrue);
+        pemilik
+          ..galatBaca = null
+          ..galatTulis = StateError('rusak');
+        expect((await repo.registerToken(tUid)).isLeft(), isTrue);
+        expect(urutan, isEmpty);
+      },
+    );
+
+    test('unregister sukses → pemilik kosong', () async {
+      pemilik.uid = tUid;
+      await repo.unregisterToken(tUid);
+      expect(pemilik.uid, isNull);
+    });
+
+    test('unregister gagal → pemilik tetap', () async {
+      pemilik.uid = tUid;
+      when(() => remote.deleteToken()).thenThrow(Exception('offline'));
+      await repo.unregisterToken(tUid);
+      expect(pemilik.uid, tUid);
+    });
+
+    test('hapus dokumen macet → pemilik tetap dikosongkan', () async {
+      pemilik.uid = tUid;
+      when(
+        () => remote.unregisterToken(any(), any()),
+      ).thenAnswer((_) => Completer<void>().future);
+      unawaited(repo.unregisterToken(tUid));
+      await pumpEventQueue();
+      expect(pemilik.uid, isNull);
+    });
+
+    test('hapus token selesai sesudah pemanggil berhenti menunggu → pemilik '
+        'tetap dikosongkan', () async {
+      pemilik.uid = tUid;
+      final hapus = Completer<void>();
+      when(() => remote.deleteToken()).thenAnswer((_) => hapus.future);
+      expect((await repo.unregisterToken(tUid)).isLeft(), isTrue);
+      expect(pemilik.uid, tUid);
+
+      hapus.complete();
+      await pumpEventQueue();
+      expect(pemilik.uid, isNull);
+    });
+
+    test('hapus token menggantung → registerToken selesai Left dalam '
+        'waitLimit, tanpa penghapusan kedua', () async {
+      pemilik.uid = 'a';
+      uidAktif = 'b';
+      when(
+        () => remote.deleteToken(),
+      ).thenAnswer((_) => Completer<void>().future);
+      for (var i = 0; i < 2; i++) {
+        final hasil = await repo
+            .registerToken('b')
+            .timeout(const Duration(milliseconds: 350));
+        expect(hasil.isLeft(), isTrue);
+      }
+      verify(() => remote.deleteToken()).called(1);
+      expect(urutan, isEmpty);
+    });
+
+    test('logout diulang selagi hapus token menggantung → penghapusan yang '
+        'sama dipakai', () async {
+      pemilik.uid = tUid;
+      when(
+        () => remote.deleteToken(),
+      ).thenAnswer((_) => Completer<void>().future);
+      await repo.unregisterToken(tUid);
+      await repo.unregisterToken(tUid);
+      verify(() => remote.deleteToken()).called(1);
+    });
+
+    test('ambil token menggantung → Left dalam waitLimit; nilai yang datang '
+        'terlambat tidak didaftarkan', () async {
+      final ambil = Completer<String?>();
+      when(() => remote.getFcmToken()).thenAnswer((_) => ambil.future);
+      final hasil = await repo
+          .registerToken(tUid)
+          .timeout(const Duration(seconds: 2));
+      expect(hasil.isLeft(), isTrue);
+      ambil.complete(tToken);
+      await pumpEventQueue();
+      expect(urutan, isEmpty);
+    });
+
+    test('logout mulai selagi registerToken menunggu → tidak mengambil dan '
+        'tidak mendaftar', () async {
+      pemilik.uid = tUid;
+      Future<void>? lepas;
+      pemilik.sesudahTulis = () => lepas ??= repo.unregisterToken(tUid);
+      final hasil = await repo.registerToken(tUid);
+      await lepas;
+      expect(hasil.isRight(), isTrue);
+      // Satu-satunya 'ambil' milik logout sendiri.
+      expect(urutan, ['ambil', 'hapus-token', 'hapus-dokumen']);
+    });
+
+    test('logout mulai sesudah token diambil, sebelum ditulis → tidak '
+        'mendaftar', () async {
+      Future<void>? lepas;
+      when(() => remote.getFcmToken()).thenAnswer((_) async {
+        lepas ??= repo.unregisterToken(tUid);
+        return tToken;
+      });
+      await repo.registerToken(tUid);
+      await lepas;
+      expect(urutan, isNot(contains('daftar')));
+    });
+
+    test('uid berganti selagi menunggu → tidak mendaftar', () async {
+      when(() => remote.getFcmToken()).thenAnswer((_) async {
+        uidAktif = 'b';
+        return tToken;
+      });
+      expect((await repo.registerToken(tUid)).isRight(), isTrue);
+      expect(urutan, isEmpty);
+    });
+
+    test(
+      'uid sudah berganti sebelum giliran → pemilik tidak ditulis',
+      () async {
+        uidAktif = 'b';
+        expect((await repo.registerToken(tUid)).isRight(), isTrue);
+        expect(pemilik.uid, isNull);
+        expect(urutan, isEmpty);
+      },
+    );
+
+    test('akun ditahan → tidak mendaftar', () async {
+      ditahan.add(tUid);
+      expect((await repo.registerToken(tUid)).isRight(), isTrue);
+      expect(urutan, isEmpty);
+    });
+
+    test('Firestore macet saat mendaftar → unregisterToken tetap selesai, '
+        'pendaftaran Left', () async {
+      when(
+        () => remote.registerToken(any(), any()),
+      ).thenAnswer((_) => Completer<void>().future);
+      final daftar = repo.registerToken(tUid);
+      await pumpEventQueue();
+      await repo
+          .unregisterToken(tUid)
+          .timeout(const Duration(milliseconds: 100));
+      expect(pemilik.uid, isNull);
+      expect(
+        (await daftar.timeout(const Duration(seconds: 2))).isLeft(),
+        isTrue,
+      );
+    });
+
+    test('releaseOrphanToken: pemilik ada, tidak ada yang login → token '
+        'dihapus, pemilik kosong', () async {
+      pemilik.uid = 'a';
+      uidAktif = null;
+      expect((await repo.releaseOrphanToken()).isRight(), isTrue);
+      expect(urutan, ['hapus-token']);
+      expect(pemilik.uid, isNull);
+    });
+
+    test('releaseOrphanToken: pemilik kosong → FCM tidak disentuh', () async {
+      uidAktif = null;
+      expect((await repo.releaseOrphanToken()).isRight(), isTrue);
+      expect(urutan, isEmpty);
+    });
+
+    test('releaseOrphanToken: ada yang login → FCM tidak disentuh', () async {
+      pemilik.uid = 'a';
+      uidAktif = 'b';
+      expect((await repo.releaseOrphanToken()).isRight(), isTrue);
+      expect(urutan, isEmpty);
+      expect(pemilik.uid, 'a');
+    });
+
+    test('releaseOrphanToken gagal → Left, pemilik tetap', () async {
+      pemilik.uid = 'a';
+      uidAktif = null;
+      when(() => remote.deleteToken()).thenThrow(Exception('offline'));
+      expect((await repo.releaseOrphanToken()).isLeft(), isTrue);
+      expect(pemilik.uid, 'a');
+    });
+
+    test(
+      'releaseOrphanToken dua kali bersamaan → deleteToken sekali',
+      () async {
+        pemilik.uid = 'a';
+        uidAktif = null;
+        final hapus = Completer<void>();
+        when(() => remote.deleteToken()).thenAnswer((_) => hapus.future);
+        final dua = Future.wait([
+          repo.releaseOrphanToken(),
+          repo.releaseOrphanToken(),
+        ]);
+        await pumpEventQueue();
+        hapus.complete();
+        expect((await dua).every((e) => e.isRight()), isTrue);
+        verify(() => remote.deleteToken()).called(1);
+      },
+    );
   });
 }

@@ -15,11 +15,15 @@ abstract class NotificationRepository {
 
   /// Ambil FCM token device lalu daftarkan ke subcollection `fcmTokens` milik [uid].
   /// Bila token null (device belum mendapat token), tidak melakukan apa-apa → Right(null).
+  /// Token milik akun lain dihapus lebih dulu; gagal → [uid] tidak didaftarkan.
   Future<Either<Failure, void>> registerToken(String uid);
 
   /// Hapus FCM token device dari subcollection `fcmTokens` milik [uid],
   /// lalu selalu panggil deleteToken() untuk invalidate token di FCM.
   Future<Either<Failure, void>> unregisterToken(String uid);
+
+  /// Melepas token bila pemiliknya tercatat dan tidak ada yang login.
+  Future<Either<Failure, void>> releaseOrphanToken();
 
   /// Ambil preferensi push notification untuk [uid] dari Firestore.
   Future<Either<Failure, bool>> getPushEnabled(String uid);

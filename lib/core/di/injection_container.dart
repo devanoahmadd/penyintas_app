@@ -20,6 +20,9 @@ import 'package:penyintas_app/features/app_lock/data/repositories/app_lock_repos
 import 'package:penyintas_app/features/app_lock/domain/repositories/app_lock_repository.dart';
 import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubit.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_local_datasource.dart';
+import 'package:penyintas_app/features/notification/data/datasources/token_owner_store_impl.dart';
+import 'package:penyintas_app/features/notification/domain/repositories/token_owner_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:penyintas_app/features/notification/data/services/daily_reminder_scheduler.dart';
 import 'package:penyintas_app/features/report/data/datasources/report_local_datasource.dart';
 import 'package:penyintas_app/features/report/data/datasources/report_remote_datasource.dart';
@@ -651,7 +654,15 @@ void _initNotification() {
   );
 
   sl.registerLazySingleton<NotificationRepository>(
-    () => NotificationRepositoryImpl(local: sl(), remote: sl()),
+    () => NotificationRepositoryImpl(
+      local: sl(),
+      remote: sl(),
+      owner: sl(),
+      currentUid: () => sl<FirebaseAuth>().currentUser?.uid,
+    ),
+  );
+  sl.registerLazySingleton<TokenOwnerStore>(
+    () => TokenOwnerStoreImpl(SharedPreferencesAsync()),
   );
 
   sl.registerLazySingleton<NotificationLocalDatasource>(
