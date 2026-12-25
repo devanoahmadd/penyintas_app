@@ -11,6 +11,7 @@ import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/features/auth/domain/repositories/auth_repository.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_scheduler.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
@@ -27,6 +28,8 @@ import 'package:penyintas_app/features/split/domain/repositories/split_repositor
 import 'package:penyintas_app/features/streak/domain/repositories/streak_repository.dart';
 
 class _MockSyncUserSettings extends Mock implements SyncUserSettingsUseCase {}
+
+class _MockAuthRepo extends Mock implements AuthRepository {}
 
 class _MockBudgetRepo extends Mock implements BudgetRepository {}
 
@@ -56,6 +59,7 @@ class _MockSession extends Mock implements SessionGuard {}
 
 void main() {
   late _MockSyncUserSettings syncUserSettings;
+  late _MockAuthRepo authRepo;
   late _MockBudgetRepo budgetRepo;
   late _MockGoalRepo goalRepo;
   late _MockOnbDs onbDs;
@@ -81,6 +85,10 @@ void main() {
   });
   setUp(() {
     syncUserSettings = _MockSyncUserSettings();
+    authRepo = _MockAuthRepo();
+    when(
+      () => authRepo.ensureProfile(),
+    ).thenAnswer((_) async => const Right(unit));
     budgetRepo = _MockBudgetRepo();
     goalRepo = _MockGoalRepo();
     onbDs = _MockOnbDs();
@@ -166,6 +174,7 @@ void main() {
     );
     return BootstrapCoordinator(
       syncUserSettings: syncUserSettings,
+      authRepository: authRepo,
       gate: gate,
       goalRepository: goalRepo,
       billRepository: billRepo,
@@ -865,5 +874,17 @@ void main() {
       await c.settled;
       expect(c.isDone, isTrue);
     });
+  });
+
+  test('bootstrap memanggil ensureProfile sekali; kegagalannya tidak menahan '
+      'yang lain', () async {
+    when(() => authRepo.ensureProfile()).thenThrow(StateError('x'));
+    final c = build();
+    await c.ensure();
+    await c.ensure();
+    await c.settled;
+    verify(() => authRepo.ensureProfile()).called(1);
+    verify(() => goalRepo.syncGoalsFromRemote()).called(1);
+    expect(c.isDone, isTrue);
   });
 }

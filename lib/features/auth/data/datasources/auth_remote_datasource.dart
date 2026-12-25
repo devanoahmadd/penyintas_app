@@ -36,6 +36,10 @@ abstract class AuthRemoteDataSource {
 
   /// null = user MEMBATALKAN dialog Google (bukan kegagalan).
   Future<UserModel?> signInWithGoogle();
+
+  /// Melengkapi `users/{uid}` bila belum lengkap. [mayWrite] ditanya tepat
+  /// sebelum menulis. Melempar bila gagal.
+  Future<void> ensureProfile({required bool Function(String uid) mayWrite});
 }
 
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
@@ -65,38 +69,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         email: email,
         password: password,
       );
-      final uid = credential.user!.uid;
-      final fbUser = credential.user!;
-      // Auth sudah berhasil: Firestore yang macet atau galat tidak boleh
-      // mengubah login sukses menjadi pesan gagal.
-      try {
-        final doc = await firestore
-            .collection('users')
-            .doc(uid)
-            .get()
-            .timeout(profileTimeout);
-        if (doc.exists) {
-          return UserModel.fromFirestore(
-            doc,
-            emailVerified: fbUser.emailVerified,
-            hasPasswordProvider: _hasPasswordProvider(fbUser),
-          );
-        }
-      } catch (e, s) {
-        try {
-          FirebaseCrashlytics.instance.recordError(e, s, fatal: false);
-        } catch (_) {}
-      }
-      // Dokumen belum ada atau belum bisa dibaca → data dari Auth.
-      return UserModel(
-        uid: uid,
-        email: fbUser.email ?? email,
-        displayName: fbUser.displayName ?? '',
-        photoUrl: fbUser.photoURL,
-        createdAt: DateTime.now(),
-        emailVerified: fbUser.emailVerified,
-        hasPasswordProvider: _hasPasswordProvider(fbUser),
-      );
+      return await _profilSesudahLogin(credential.user!, email: email);
     } on FirebaseAuthException catch (e) {
       throw AuthException(_mapFirebaseCode(e.code));
     } catch (e, s) {
@@ -405,30 +378,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     try {
       final credential = GoogleAuthProvider.credential(idToken: idToken);
       final userCredential = await auth.signInWithCredential(credential);
-      final user = userCredential.user!;
-
-      final docRef = firestore.collection('users').doc(user.uid);
-      final doc = await docRef.get();
-      if (doc.exists) {
-        return UserModel.fromFirestore(
-          doc,
-          emailVerified: user.emailVerified,
-          hasPasswordProvider: _hasPasswordProvider(user),
-        );
-      }
-
-      // User Google baru — buat dokumen profil (pola signUp)
-      final model = UserModel(
-        uid: user.uid,
-        email: user.email ?? '',
-        displayName: user.displayName ?? '',
-        photoUrl: user.photoURL,
-        createdAt: DateTime.now(),
-        emailVerified: user.emailVerified,
-        hasPasswordProvider: _hasPasswordProvider(user),
-      );
-      await docRef.set(model.toFirestore());
-      return model;
+      return await _profilSesudahLogin(userCredential.user!);
     } on FirebaseAuthException catch (e) {
       throw AuthException(_mapFirebaseCode(e.code));
     } catch (e, s) {
@@ -437,6 +387,81 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       } catch (_) {}
       throw const AuthException('Gagal masuk dengan Google. Coba lagi ya.');
     }
+  }
+
+  /// Auth sudah berhasil: Firestore yang macet atau galat tidak boleh mengubah
+  /// login sukses menjadi pesan gagal. Tidak pernah menulis; profil yang belum
+  /// lengkap diurus [ensureProfile].
+  Future<UserModel> _profilSesudahLogin(User user, {String email = ''}) async {
+    try {
+      final doc = await firestore
+          .collection('users')
+          .doc(user.uid)
+          .get()
+          .timeout(profileTimeout);
+      if (_profilLengkap(doc)) {
+        return UserModel.fromFirestore(
+          doc,
+          emailVerified: user.emailVerified,
+          hasPasswordProvider: _hasPasswordProvider(user),
+        );
+      }
+    } catch (e, s) {
+      try {
+        FirebaseCrashlytics.instance.recordError(e, s, fatal: false);
+      } catch (_) {}
+    }
+    return UserModel(
+      uid: user.uid,
+      email: user.email ?? email,
+      displayName: user.displayName ?? '',
+      photoUrl: user.photoURL,
+      createdAt: DateTime.now(),
+      emailVerified: user.emailVerified,
+      hasPasswordProvider: _hasPasswordProvider(user),
+    );
+  }
+
+  /// Dokumen bisa ada tanpa profil: token FCM menulisnya lebih dulu.
+  static bool _profilLengkap(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      doc.data()?['createdAt'] != null;
+
+  @override
+  Future<void> ensureProfile({
+    required bool Function(String uid) mayWrite,
+  }) async {
+    final user = auth.currentUser;
+    if (user == null) return;
+    final ref = firestore.collection('users').doc(user.uid);
+    if (_profilLengkap(await ref.get())) return;
+
+    // ID token masih berlaku sampai satu jam sesudah akun dihapus dari HP
+    // lain; tanpa ini nama dan email akun itu tertulis lagi.
+    await user.reload();
+
+    // Transaksi selalu dijawab server dan gagal saat offline, jadi "belum
+    // diketahui" tidak dianggap "tidak ada".
+    await firestore.runTransaction<void>((tx) async {
+      final doc = await tx.get(ref);
+      if (_profilLengkap(doc) || !mayWrite(user.uid)) return;
+      final isi = doc.data() ?? const {};
+      final segar = auth.currentUser ?? user;
+      final dibuat = segar.metadata.creationTime;
+      bool kosong(Object? nilai) => nilai == null || nilai == '';
+      final profil = {
+        for (final MapEntry(:key, :value) in {
+          'email': segar.email,
+          'displayName': segar.displayName,
+          'photoUrl': segar.photoURL,
+        }.entries)
+          if (!kosong(value) && kosong(isi[key])) key: value,
+        'createdAt': dibuat == null
+            ? FieldValue.serverTimestamp()
+            : Timestamp.fromDate(dibuat),
+      };
+      // Dokumen yang sudah ada bisa memuat token FCM.
+      doc.exists ? tx.update(ref, profil) : tx.set(ref, profil);
+    });
   }
 
   // Deteksi apakah akun punya provider email/password (bukan hanya Google).

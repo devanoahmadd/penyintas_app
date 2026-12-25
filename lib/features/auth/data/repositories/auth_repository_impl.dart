@@ -219,4 +219,20 @@ class AuthRepositoryImpl implements AuthRepository {
       return const Left(UnknownFailure());
     }
   }
+
+  @override
+  Future<Either<Failure, Unit>> ensureProfile() async {
+    try {
+      await remoteDataSource.ensureProfile(
+        // Akun yang sedang dihapus tidak boleh hidup lagi.
+        mayWrite: (uid) => uid == _currentUid() && !_penanda.isHeld(uid),
+      );
+      return const Right(unit);
+    } catch (e, s) {
+      try {
+        FirebaseCrashlytics.instance.recordError(e, s, fatal: false);
+      } catch (_) {}
+      return const Left(UnknownFailure());
+    }
+  }
 }

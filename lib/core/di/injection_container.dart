@@ -485,6 +485,7 @@ void _initOnboarding() {
   // kesimpulan streak dan tantangan yang ditunda.
   sl.registerLazySingleton(
     () => BootstrapCoordinator(
+      authRepository: sl(),
       syncUserSettings: sl(),
       gate: sl(),
       goalRepository: sl(),

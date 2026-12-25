@@ -39,4 +39,8 @@ abstract class AuthRepository {
 
   /// Right(null) = user membatalkan dialog Google (bukan kegagalan).
   Future<Either<Failure, UserEntity?>> signInWithGoogle();
+
+  /// Melengkapi profil di cloud bila belum ada atau belum lengkap. Dipanggil
+  /// saat bootstrap, untuk semua cara login.
+  Future<Either<Failure, Unit>> ensureProfile();
 }

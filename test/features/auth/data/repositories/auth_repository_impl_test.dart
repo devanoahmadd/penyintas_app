@@ -23,6 +23,8 @@ void main() {
   late DateTime jam;
   String? uidAktif;
 
+  setUpAll(() => registerFallbackValue((String _) => true));
+
   setUp(() {
     remote = MockAuthRemoteDataSource();
     prefs = PrefsTiruan();
@@ -229,5 +231,32 @@ void main() {
     expect(await repository.accountStatus(), AccountStatus.deleted);
     when(() => remote.accountStatus()).thenThrow(StateError('x'));
     expect(await repository.accountStatus(), AccountStatus.unknown);
+  });
+
+  group('ensureProfile', () {
+    late bool Function(String uid) boleh;
+
+    test(
+      'hanya boleh menulis untuk uid yang login dan tidak ditahan',
+      () async {
+        when(
+          () => remote.ensureProfile(mayWrite: any(named: 'mayWrite')),
+        ).thenAnswer((i) async {
+          boleh = i.namedArguments[#mayWrite] as bool Function(String uid);
+        });
+        expect((await repository.ensureProfile()).isRight(), isTrue);
+        expect(boleh('u1'), isTrue);
+        expect(boleh('u2'), isFalse);
+        await penanda.mark('u1', DeletionStage.requested);
+        expect(boleh('u1'), isFalse);
+      },
+    );
+
+    test('gagal → Left', () async {
+      when(
+        () => remote.ensureProfile(mayWrite: any(named: 'mayWrite')),
+      ).thenThrow(StateError('x'));
+      expect((await repository.ensureProfile()).isLeft(), isTrue);
+    });
   });
 }

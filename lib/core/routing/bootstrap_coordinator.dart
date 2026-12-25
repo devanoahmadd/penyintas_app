@@ -7,6 +7,7 @@ import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
+import 'package:penyintas_app/features/auth/domain/repositories/auth_repository.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/sync_user_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_scheduler.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
@@ -29,6 +30,7 @@ import 'package:penyintas_app/features/streak/domain/repositories/streak_reposit
 class BootstrapCoordinator {
   BootstrapCoordinator({
     required SyncUserSettingsUseCase syncUserSettings,
+    required AuthRepository authRepository,
     required OnboardingGate gate,
     required GoalRepository goalRepository,
     required BillRepository billRepository,
@@ -42,6 +44,7 @@ class BootstrapCoordinator {
     required void Function() onComplete,
     Duration stepTimeout = const Duration(seconds: 3),
   }) : _syncUserSettings = syncUserSettings,
+       _authRepository = authRepository,
        _gate = gate,
        _goals = goalRepository,
        _bills = billRepository,
@@ -56,6 +59,7 @@ class BootstrapCoordinator {
        _stepTimeout = stepTimeout;
 
   final SyncUserSettingsUseCase _syncUserSettings;
+  final AuthRepository _authRepository;
   final OnboardingGate _gate;
   final GoalRepository _goals;
   final BillRepository _bills;
@@ -147,6 +151,7 @@ class BootstrapCoordinator {
   /// punya batas sendiri dan gagal sendiri; tidak pernah melempar.
   Future<void> _restore() => Future.wait([
     _aman(() => _syncUserSettings(const NoParams())),
+    _aman(_authRepository.ensureProfile),
     _aman(_goals.syncGoalsFromRemote),
     _aman(_bills.syncBillsFromRemote),
     _aman(_streak.syncMarksFromRemote),

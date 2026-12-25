@@ -31,6 +31,24 @@ class MockCallableResult extends Mock implements HttpsCallableResult<dynamic> {}
 
 class FakeAuthCredential extends Fake implements AuthCredential {}
 
+/// Dokumen profil yang tidak bisa dibaca sesudah Auth berhasil.
+final _bacaanGagal =
+    <(String, Future<DocumentSnapshot<Map<String, dynamic>>> Function())>[
+      (
+        'macet',
+        () => Completer<DocumentSnapshot<Map<String, dynamic>>>().future,
+      ),
+      (
+        'galat',
+        () async => throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+        ),
+      ),
+    ];
+
+class _Metadata extends Mock implements UserMetadata {}
+
 void main() {
   late MockFirebaseAuth auth;
   late FakeFirebaseFirestore firestore;
@@ -250,18 +268,56 @@ void main() {
       verifyNever(() => auth.signInWithCredential(any()));
     });
 
-    test('user baru → dokumen users/{uid} dibuat + model kembali', () async {
+    test('Google: login tidak menulis dokumen apa pun', () async {
       when(() => googleService.getIdToken()).thenAnswer((_) async => 'token-1');
 
       final model = await datasource.signInWithGoogle();
 
-      expect(model, isNotNull);
       expect(model!.uid, 'uid-1');
+      expect(model.displayName, 'Andi');
       expect(model.emailVerified, isTrue);
       expect(model.hasPasswordProvider, isFalse);
       final doc = await firestore.collection('users').doc('uid-1').get();
-      expect(doc.exists, isTrue);
-      expect(doc.data()!['email'], 'a@b.com');
+      expect(doc.exists, isFalse);
+    });
+
+    test('Google: dokumen belum lengkap → user dari Auth', () async {
+      await firestore.collection('users').doc('uid-1').set({'fcmToken': 't'});
+      when(() => googleService.getIdToken()).thenAnswer((_) async => 'token-1');
+      final model = await datasource.signInWithGoogle();
+      expect(model!.displayName, 'Andi');
+      expect(model.email, 'a@b.com');
+    });
+
+    for (final (nama, baca) in _bacaanGagal) {
+      test('Google: $nama, Auth sukses → user dari Auth', () async {
+        when(
+          () => googleService.getIdToken(),
+        ).thenAnswer((_) async => 'token-1');
+        final m = dokumenTunggal(cuplikan(null));
+        when(() => m.doc.get(any())).thenAnswer((_) => baca());
+        when(() => m.doc.get()).thenAnswer((_) => baca());
+        final model = await AuthRemoteDataSourceImpl(
+          auth: auth,
+          firestore: m.firestore,
+          functions: functions,
+          googleSignInService: googleService,
+          profileTimeout: const Duration(milliseconds: 20),
+        ).signInWithGoogle().timeout(const Duration(seconds: 2));
+        expect(model!.uid, 'uid-1');
+        expect(model.displayName, 'Andi');
+      });
+    }
+
+    test('Google: signInWithCredential gagal → tetap AuthException', () async {
+      when(() => googleService.getIdToken()).thenAnswer((_) async => 'token-1');
+      when(
+        () => auth.signInWithCredential(any()),
+      ).thenThrow(FirebaseAuthException(code: 'user-disabled'));
+      await expectLater(
+        datasource.signInWithGoogle(),
+        throwsA(isA<AuthException>()),
+      );
     });
 
     test('user existing → baca dokumen, TIDAK menimpa createdAt', () async {
@@ -413,19 +469,7 @@ void main() {
       ),
     ).thenAnswer((_) => jawab());
 
-    for (final (nama, baca) in [
-      (
-        'macet',
-        () => Completer<DocumentSnapshot<Map<String, dynamic>>>().future,
-      ),
-      (
-        'galat',
-        () async => throw FirebaseException(
-          plugin: 'cloud_firestore',
-          code: 'unavailable',
-        ),
-      ),
-    ]) {
+    for (final (nama, baca) in _bacaanGagal) {
       test('$nama, Auth sukses → user dari data Auth', () async {
         authMenjawab(() async => credential);
         final m = dokumenTunggal(cuplikan(null));
@@ -540,6 +584,118 @@ void main() {
       expect(await datasource.accountStatus(), AccountStatus.unknown);
       when(() => auth.currentUser).thenReturn(null);
       expect(await datasource.accountStatus(), AccountStatus.unknown);
+    });
+  });
+
+  group('ensureProfile', () {
+    late DocumentReference<Map<String, dynamic>> dok;
+    late bool boleh;
+    final dibuat = DateTime.utc(2026, 3, 4);
+
+    setUp(() {
+      boleh = true;
+      dok = firestore.collection('users').doc('uid-1');
+      final metadata = _Metadata();
+      when(() => metadata.creationTime).thenReturn(dibuat);
+      when(() => user.metadata).thenReturn(metadata);
+      when(() => user.reload()).thenAnswer((_) async {});
+      when(() => auth.currentUser).thenReturn(user);
+    });
+
+    Future<void> jalankan([FirebaseFirestore? fs]) => AuthRemoteDataSourceImpl(
+      auth: auth,
+      firestore: fs ?? firestore,
+      functions: functions,
+      googleSignInService: googleService,
+    ).ensureProfile(mayWrite: (uid) => boleh && uid == 'uid-1');
+
+    test('dokumen tidak ada → profil dibuat, createdAt dari Auth', () async {
+      await jalankan();
+      final isi = (await dok.get()).data()!;
+      expect(isi['email'], 'a@b.com');
+      expect(isi['displayName'], 'Andi');
+      expect((isi['createdAt'] as Timestamp).toDate().toUtc(), dibuat);
+      expect(isi.containsKey('photoUrl'), isFalse);
+    });
+
+    test('hanya fcmToken → profil dilengkapi, fcmToken tetap ada', () async {
+      await dok.set({'fcmToken': 'tok'});
+      await jalankan();
+      final isi = (await dok.get()).data()!;
+      expect(isi['fcmToken'], 'tok');
+      expect(isi['email'], 'a@b.com');
+      expect(isi['createdAt'], isNotNull);
+    });
+
+    test('isi yang sudah ada tidak ditimpa', () async {
+      await dok.set({'displayName': 'Nama Pilihanku', 'email': ''});
+      await jalankan();
+      final isi = (await dok.get()).data()!;
+      expect(isi['displayName'], 'Nama Pilihanku');
+      expect(isi['email'], 'a@b.com');
+    });
+
+    test('sudah lengkap → tidak menulis dan reload tidak dipanggil', () async {
+      final lengkap = {
+        'email': 'lama@b.com',
+        'createdAt': Timestamp.fromDate(DateTime.utc(2025)),
+      };
+      await dok.set(lengkap);
+      await jalankan();
+      expect((await dok.get()).data(), lengkap);
+      verifyNever(() => user.reload());
+    });
+
+    test('nama di Auth kosong → field nama tidak ditulis', () async {
+      for (final nama in [null, '']) {
+        await dok.delete();
+        when(() => user.displayName).thenReturn(nama);
+        await jalankan();
+        final isi = (await dok.get()).data()!;
+        expect(isi.containsKey('displayName'), isFalse);
+        expect(isi['createdAt'], isNotNull);
+      }
+    });
+
+    test('reload gagal (akun dihapus dari HP lain, atau offline) → tidak '
+        'menulis', () async {
+      for (final kode in ['user-not-found', 'network-request-failed']) {
+        when(
+          () => user.reload(),
+        ).thenAnswer((_) async => throw FirebaseAuthException(code: kode));
+        await expectLater(jalankan(), throwsA(anything));
+        expect((await dok.get()).exists, isFalse);
+      }
+    });
+
+    test('uid berganti atau akun ditahan selagi memeriksa → tidak '
+        'menulis', () async {
+      when(() => user.reload()).thenAnswer((_) async => boleh = false);
+      await jalankan();
+      expect((await dok.get()).exists, isFalse);
+    });
+
+    test(
+      'transaksi gagal → melempar, tidak menulis di luar transaksi',
+      () async {
+        final m = dokumenTunggal(cuplikan(null));
+        when(() => m.doc.get()).thenAnswer((_) async => cuplikan(null));
+        when(
+          () => m.firestore.runTransaction<void>(any()),
+        ).thenAnswer((_) async => throw FirebaseException(plugin: 'fs'));
+        await expectLater(
+          jalankan(m.firestore),
+          throwsA(isA<FirebaseException>()),
+        );
+        verifyNever(() => m.doc.set(any()));
+        verifyNever(() => m.doc.set(any(), any()));
+      },
+    );
+
+    test('tidak ada yang login → tidak apa-apa', () async {
+      when(() => auth.currentUser).thenReturn(null);
+      await jalankan();
+      expect((await dok.get()).exists, isFalse);
     });
   });
 }
