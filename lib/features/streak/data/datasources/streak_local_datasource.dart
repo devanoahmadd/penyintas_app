@@ -41,6 +41,10 @@ abstract class StreakLocalDatasource {
   Future<void> deleteMark(int dayKey);
   Future<void> markSynced(int dayKey);
 
+  /// Semua baris kembali "belum terkirim", supaya [applyRemoteMarks] tidak
+  /// membuangnya saat cloud sudah kosong karena hapus akun yang setengah jadi.
+  Future<void> markAllUnsynced();
+
   /// Buang item `SyncQueue` tertunda untuk [collectionPath] yang sama persis.
   /// Mengembalikan jumlah item ber-operasi `create` yang dibuang.
   ///
@@ -250,6 +254,11 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
   Future<void> markSynced(int dayKey) =>
       (_db.update(_db.streakDayMarks)..where((t) => t.dayKey.equals(dayKey)))
           .write(const StreakDayMarksCompanion(isSynced: Value(true)));
+
+  @override
+  Future<void> markAllUnsynced() => _db
+      .update(_db.streakDayMarks)
+      .write(const StreakDayMarksCompanion(isSynced: Value(false)));
 
   @override
   Future<int> purgePendingSyncFor(

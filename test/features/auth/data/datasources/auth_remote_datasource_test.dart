@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:penyintas_app/features/auth/data/services/google_sign_in_service.dart';
+import 'package:penyintas_app/features/auth/domain/entities/account_status.dart';
 
 import '../../../../helpers/firestore_doc_mock.dart';
 
@@ -23,6 +24,10 @@ class MockUserInfo extends Mock implements UserInfo {}
 class MockFirebaseFunctions extends Mock implements FirebaseFunctions {}
 
 class MockGoogleSignInService extends Mock implements GoogleSignInService {}
+
+class MockCallable extends Mock implements HttpsCallable {}
+
+class MockCallableResult extends Mock implements HttpsCallableResult<dynamic> {}
 
 class FakeAuthCredential extends Fake implements AuthCredential {}
 
@@ -445,6 +450,96 @@ void main() {
         dengan(firestore).signIn(email: 'a@b.com', password: 'x'),
         throwsA(isA<AuthException>()),
       );
+    });
+  });
+
+  group('callDeleteAccount', () {
+    late MockCallable callable;
+    setUp(() {
+      callable = MockCallable();
+      when(() => functions.httpsCallable('deleteAccount')).thenReturn(callable);
+    });
+
+    test('berhasil → selesai normal', () async {
+      when(
+        () => callable.call<dynamic>(),
+      ).thenAnswer((_) async => MockCallableResult());
+      await expectLater(datasource.callDeleteAccount(), completes);
+    });
+
+    // Server menolak sebelum menyentuh data (delete_account.js).
+    for (final kode in ['unauthenticated', 'failed-precondition']) {
+      test('$kode → ditolak dengan pesan server', () async {
+        when(() => callable.call<dynamic>()).thenThrow(
+          FirebaseFunctionsException(code: kode, message: 'Login dulu.'),
+        );
+        await expectLater(
+          datasource.callDeleteAccount(),
+          throwsA(
+            isA<AuthException>().having(
+              (e) => e.message,
+              'message',
+              'Login dulu.',
+            ),
+          ),
+        );
+      });
+    }
+
+    // `internal` termasuk: data dihapus lebih dulu, baru user Auth.
+    for (final kode in [
+      'internal',
+      'deadline-exceeded',
+      'unavailable',
+      'unknown',
+    ]) {
+      test('$kode → belum diketahui', () async {
+        when(
+          () => callable.call<dynamic>(),
+        ).thenThrow(FirebaseFunctionsException(code: kode, message: 'x'));
+        await expectLater(
+          datasource.callDeleteAccount(),
+          throwsA(isA<AccountDeletionUncertainException>()),
+        );
+      });
+    }
+
+    test('galat plugin → belum diketahui', () async {
+      when(() => callable.call<dynamic>()).thenThrow(StateError('x'));
+      await expectLater(
+        datasource.callDeleteAccount(),
+        throwsA(isA<AccountDeletionUncertainException>()),
+      );
+    });
+  });
+
+  group('accountStatus', () {
+    setUp(() => when(() => auth.currentUser).thenReturn(user));
+
+    test('reload sukses → exists', () async {
+      when(() => user.reload()).thenAnswer((_) async {});
+      expect(await datasource.accountStatus(), AccountStatus.exists);
+    });
+
+    // `user-token-expired` juga muncul saat password diganti di HP lain.
+    const harapan = {
+      'user-not-found': AccountStatus.deleted,
+      'user-token-expired': AccountStatus.unknown,
+      'user-disabled': AccountStatus.unknown,
+      'network-request-failed': AccountStatus.unknown,
+    };
+    for (final MapEntry(key: kode, value: status) in harapan.entries) {
+      test('$kode → ${status.name}', () async {
+        when(() => user.reload()).thenThrow(FirebaseAuthException(code: kode));
+        expect(await datasource.accountStatus(), status);
+      });
+    }
+
+    test('galat lain atau tanpa user → unknown', () async {
+      when(() => user.reload()).thenThrow(StateError('x'));
+      expect(await datasource.accountStatus(), AccountStatus.unknown);
+      when(() => auth.currentUser).thenReturn(null);
+      expect(await datasource.accountStatus(), AccountStatus.unknown);
     });
   });
 }

@@ -10,6 +10,7 @@ import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/theme/app_theme.dart';
 import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubit.dart';
 import 'package:penyintas_app/features/app_lock/presentation/widgets/app_lock_gate.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
@@ -60,6 +61,7 @@ class _PenyintasAppState extends State<PenyintasApp>
       // minggu yang sama tidak berbiaya apa-apa.
       sl<ChallengeBloc>().add(const ChallengeAppResumed());
       sl<PendingTokenRelease>().onResumed();
+      sl<AccountDeletionResolver>().onResumed();
     }
   }
 
@@ -68,6 +70,7 @@ class _PenyintasAppState extends State<PenyintasApp>
     WidgetsBinding.instance.removeObserver(this);
     sl<SyncService>().dispose();
     sl<PendingTokenRelease>().dispose();
+    sl<AccountDeletionResolver>().dispose();
     super.dispose();
   }
 

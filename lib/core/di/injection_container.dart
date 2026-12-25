@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -23,6 +25,9 @@ import 'package:penyintas_app/features/notification/data/datasources/notificatio
 import 'package:penyintas_app/features/notification/data/datasources/token_owner_store_impl.dart';
 import 'package:penyintas_app/features/notification/domain/repositories/token_owner_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:penyintas_app/features/auth/data/datasources/account_deletion_marker_impl.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
+import 'package:penyintas_app/features/auth/domain/repositories/account_deletion_marker.dart';
 import 'package:penyintas_app/features/notification/data/services/daily_reminder_scheduler.dart';
 import 'package:penyintas_app/features/notification/data/services/pending_token_release.dart';
 import 'package:penyintas_app/features/report/data/datasources/report_local_datasource.dart';
@@ -194,6 +199,8 @@ import 'package:penyintas_app/core/utils/timezone_resolver.dart';
 
 final sl = GetIt.instance;
 
+String? _uidSekarang() => sl<FirebaseAuth>().currentUser?.uid;
+
 /// V1 + §5.2 — SATU sumber "akhir sesi lokal" (data di LUAR Drift): logout &
 /// hapus akun (`AuthBloc.onSessionEnded`) DAN sapuan ganti pemilik
 /// (`DataOwnerGuard`). Sapuan baru cukup ditambah di sini (Task 29).
@@ -361,7 +368,29 @@ void _initAuth() {
   );
 
   sl.registerLazySingleton<AuthRepository>(
-    () => AuthRepositoryImpl(remoteDataSource: sl()),
+    () => AuthRepositoryImpl(
+      remoteDataSource: sl(),
+      deletionMarker: sl(),
+      currentUid: _uidSekarang,
+    ),
+  );
+  sl.registerLazySingleton<AccountDeletionMarker>(
+    () => AccountDeletionMarkerImpl(SharedPreferencesAsync()),
+  );
+  sl.registerLazySingleton(
+    () => AccountDeletionResolver(
+      marker: sl(),
+      repository: sl(),
+      currentUid: _uidSekarang,
+      uidChanges: sl<FirebaseAuth>().authStateChanges().map((u) => u?.uid),
+      connectivityChanges: sl<Connectivity>().onConnectivityChanged,
+      protectLocalData: () => sl<StreakLocalDatasource>().markAllUnsynced(),
+      // Keduanya tertahan selama penanda ada.
+      onReleased: (uid) {
+        unawaited(sl<SyncService>().requestFlush());
+        unawaited(sl<NotificationRepository>().registerToken(uid));
+      },
+    ),
   );
 
   sl.registerLazySingleton<AuthRemoteDataSource>(
@@ -500,7 +529,13 @@ void _initTransaction() {
 
 void _initSync() {
   sl.registerLazySingleton(
-    () => SyncService(db: sl(), networkInfo: sl(), auth: sl(), firestore: sl()),
+    () => SyncService(
+      db: sl(),
+      networkInfo: sl(),
+      auth: sl(),
+      firestore: sl(),
+      isHeld: sl<AccountDeletionMarker>().isHeld,
+    ),
   );
 }
 
@@ -659,7 +694,8 @@ void _initNotification() {
       local: sl(),
       remote: sl(),
       owner: sl(),
-      currentUid: () => sl<FirebaseAuth>().currentUser?.uid,
+      currentUid: _uidSekarang,
+      isHeld: sl<AccountDeletionMarker>().isHeld,
     ),
   );
   sl.registerLazySingleton(
@@ -668,7 +704,7 @@ void _initNotification() {
       owner: sl(),
       connectivityChanges: sl<Connectivity>().onConnectivityChanged,
       uidChanges: sl<FirebaseAuth>().authStateChanges().map((u) => u?.uid),
-      currentUid: () => sl<FirebaseAuth>().currentUser?.uid,
+      currentUid: _uidSekarang,
     ),
   );
   sl.registerLazySingleton<TokenOwnerStore>(

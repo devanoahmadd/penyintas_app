@@ -32,3 +32,8 @@ class ValidationException implements Exception {
     this.message = 'Ada isian yang belum pas. Cek lagi sebentar.',
   ]);
 }
+
+/// Server mungkin sudah menghapus akun, tetapi jawabannya tidak sampai.
+class AccountDeletionUncertainException implements Exception {
+  const AccountDeletionUncertainException();
+}

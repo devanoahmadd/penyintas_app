@@ -1,5 +1,6 @@
 import 'package:dartz/dartz.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/features/auth/domain/entities/account_status.dart';
 import 'package:penyintas_app/features/auth/domain/entities/user_entity.dart';
 
 abstract class AuthRepository {
@@ -24,7 +25,11 @@ abstract class AuthRepository {
   Stream<UserEntity?> get authStateChanges;
 
   /// password null = akun tanpa provider password → re-auth via Google (#254).
+  /// [AccountDeletionUncertainFailure] = hasilnya belum diketahui.
   Future<Either<Failure, void>> deleteAccount({required String? password});
+
+  /// Ditanyakan ke server. Tidak pernah melempar.
+  Future<AccountStatus> accountStatus();
 
   Future<Either<Failure, void>> sendPasswordResetEmail(String email);
 

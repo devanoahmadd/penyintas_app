@@ -36,6 +36,7 @@ import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubi
 import 'package:penyintas_app/features/app_lock/presentation/widgets/app_lock_gate.dart';
 import 'package:penyintas_app/features/app_lock/presentation/widgets/lock_screen.dart';
 import 'package:penyintas_app/features/app_lock/presentation/widgets/privacy_shade.dart';
+import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_bloc.dart';
 import 'package:penyintas_app/features/challenge/presentation/bloc/challenge_event.dart';
@@ -68,6 +69,8 @@ class _FakeStreakBloc extends MockBloc<StreakEvent, StreakState>
 
 class _FakeChallengeBloc extends MockBloc<ChallengeEvent, ChallengeState>
     implements ChallengeBloc {}
+
+class _FakeResolver extends Mock implements AccountDeletionResolver {}
 
 class _FakePendingTokenRelease extends Mock implements PendingTokenRelease {}
 
@@ -170,12 +173,16 @@ void main() {
     // kedua yang sah) supaya tak salah tangkap.
     verify(() => repo.readConfig()).called(1);
 
+    final penentu = _FakeResolver();
+    sl.registerLazySingleton<AccountDeletionResolver>(() => penentu);
+
     // App kembali ke depan → token yatim dicoba dilepas lagi.
     verifyNever(() => pelepasToken.onResumed());
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     verify(() => pelepasToken.onResumed()).called(1);
+    verify(() => penentu.onResumed()).called(1);
     clearInteractions(repo);
 
     // --- Fase 2: dorong cubit yang PERSIS sama (via sl singleton, tanpa

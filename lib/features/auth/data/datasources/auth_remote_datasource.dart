@@ -5,6 +5,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/features/auth/data/models/user_model.dart';
 import 'package:penyintas_app/features/auth/data/services/google_sign_in_service.dart';
+import 'package:penyintas_app/features/auth/domain/entities/account_status.dart';
 
 abstract class AuthRemoteDataSource {
   Future<UserModel> signIn({required String email, required String password});
@@ -22,7 +23,13 @@ abstract class AuthRemoteDataSource {
   /// Re-auth via Google untuk akun tanpa provider password (#254).
   /// Return false bila user MEMBATALKAN dialog — bukan error.
   Future<bool> reauthenticateWithGoogle();
+
+  /// [AuthException] = ditolak sebelum ada yang terhapus.
+  /// [AccountDeletionUncertainException] = hasilnya belum diketahui.
   Future<void> callDeleteAccount();
+
+  /// Tidak pernah melempar.
+  Future<AccountStatus> accountStatus();
   Future<void> sendPasswordResetEmail(String email);
   Future<void> sendEmailVerification({String? languageCode});
   Future<UserModel?> reloadCurrentUser();
@@ -282,13 +289,35 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   Future<void> callDeleteAccount() async {
     try {
       await functions.httpsCallable('deleteAccount').call();
-    } on FirebaseFunctionsException catch (e) {
-      throw AuthException(e.message ?? 'Gagal menghapus akun.');
     } catch (e, s) {
+      // Hanya dua kode ini yang dilempar server sebelum menyentuh data.
+      // `internal` tidak: data dihapus lebih dulu, baru user Auth-nya.
+      if (e is FirebaseFunctionsException &&
+          (e.code == 'unauthenticated' || e.code == 'failed-precondition')) {
+        throw AuthException(e.message ?? 'Gagal menghapus akun.');
+      }
       try {
         FirebaseCrashlytics.instance.recordError(e, s);
       } catch (_) {}
-      throw const AuthException('Gagal menghapus akun.');
+      throw const AccountDeletionUncertainException();
+    }
+  }
+
+  @override
+  Future<AccountStatus> accountStatus() async {
+    try {
+      final user = auth.currentUser;
+      if (user == null) return AccountStatus.unknown;
+      await user.reload();
+      return AccountStatus.exists;
+    } on FirebaseAuthException catch (e) {
+      // `user-token-expired` juga muncul saat password diganti di HP lain,
+      // jadi bukan bukti akunnya terhapus.
+      return e.code == 'user-not-found'
+          ? AccountStatus.deleted
+          : AccountStatus.unknown;
+    } catch (_) {
+      return AccountStatus.unknown;
     }
   }
 

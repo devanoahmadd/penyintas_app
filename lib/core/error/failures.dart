@@ -57,3 +57,12 @@ class NotSignedInFailure extends Failure {
 class SessionChangedFailure extends Failure {
   const SessionChangedFailure([super.message = '']);
 }
+
+/// Hasil hapus akun belum pasti: bukan gagal, dan bukan berhasil.
+class AccountDeletionUncertainFailure extends Failure {
+  const AccountDeletionUncertainFailure([
+    super.message =
+        'Kami belum bisa memastikan akunmu sudah terhapus. Cek koneksimu, '
+        'lalu coba lagi.',
+  ]);
+}

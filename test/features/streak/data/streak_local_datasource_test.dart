@@ -311,6 +311,33 @@ void main() {
     );
   });
 
+  // "Kembali ke app" sesudah hapus akun yang setengah jadi: cloud sudah kosong,
+  // jadi tarikan berikutnya akan membuang semua yang tersinkron.
+  test('markAllUnsynced, lalu tarikan kosong → semua catatan streak tetap ada '
+      'dan siap dikirim', () async {
+    for (final hari in [20260902, 20260903]) {
+      await ds.insertMark(
+        dayKey: hari,
+        markedAt: DateTime.utc(2026, 9, 2),
+        timezone: 'WIB',
+        viaClockCorrection: false,
+      );
+      await ds.markSynced(hari);
+    }
+
+    await ds.markAllUnsynced();
+    await ds.applyRemoteMarks(
+      const [],
+      sinceDayKey: epoch,
+      ensureCurrent: () {},
+    );
+
+    expect((await ds.readUnsyncedMarks()).map((m) => m.dayKey), [
+      20260902,
+      20260903,
+    ]);
+  });
+
   group('T43 — applyRemoteMarks membuang yang absen (D-14)', () {
     test('baris tersinkron yang absen dari tarikan dihapus lokal', () async {
       await ds.insertMark(
