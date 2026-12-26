@@ -7,13 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
-import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/routing/app_router.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
 import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/session/data_owner_guard.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/sync/outbox_writer.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/domain/repositories/auth_repository.dart';
@@ -42,7 +42,7 @@ class _MockAuth extends Mock implements FirebaseAuth {}
 
 class _MockUser extends Mock implements User {}
 
-class _MockNetwork extends Mock implements NetworkInfo {}
+class _MockOutbox extends Mock implements OutboxWriter {}
 
 class _MockBudgetRemote extends Mock implements BudgetRemoteDatasource {}
 
@@ -96,8 +96,7 @@ void main() {
     final budget = BudgetRepositoryImpl(
       local: BudgetLocalDatasourceImpl(db),
       remote: budgetRemote,
-      networkInfo: _MockNetwork(),
-      auth: auth,
+      outbox: _MockOutbox(),
       session: session,
     );
     final prefs = PreferencesRepositoryImpl(

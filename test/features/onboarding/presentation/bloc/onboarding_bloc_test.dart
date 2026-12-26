@@ -164,6 +164,20 @@ void main() {
   // ── OnboardingSubmitted — gagal save ──────────────────────────────────
   group('OnboardingSubmitted — gagal save', () {
     blocTest<OnboardingBloc, OnboardingState>(
+      'sesi berganti → kembali ke Initial tanpa pesan galat',
+      build: buildBloc,
+      setUp: () {
+        when(() => mockCalc(any())).thenAnswer((_) async => Right(tCalcResult));
+        when(
+          () => mockSave(any()),
+        ).thenAnswer((_) async => const Left(SessionChangedFailure()));
+      },
+      act: (bloc) => bloc.add(tSubmitEvent),
+      expect: () => [const OnboardingCalculating(), const OnboardingInitial()],
+      verify: (_) => verifyNever(() => mockPush(any())),
+    );
+
+    blocTest<OnboardingBloc, OnboardingState>(
       'emit [Calculating, Error] saat save gagal',
       build: buildBloc,
       setUp: () {

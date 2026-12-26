@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/core/utils/analytics_service.dart';
 import 'package:penyintas_app/features/auth/domain/usecases/push_user_settings_usecase.dart';
@@ -79,7 +80,11 @@ class OnboardingBloc extends Bloc<OnboardingEvent, OnboardingState> {
     final saveResult = await _saveBudgetSettings(settings);
 
     await saveResult.fold<Future<void>>(
-      (failure) async => emit(OnboardingError(message: failure.message)),
+      (failure) async => emit(
+        failure is SessionChangedFailure
+            ? const OnboardingInitial()
+            : OnboardingError(message: failure.message),
+      ),
       (_) async => calcResult.fold(
         (failure) => emit(OnboardingError(message: failure.message)),
         (result) async {

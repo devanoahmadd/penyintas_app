@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_limit_model.dart';
@@ -28,16 +26,6 @@ abstract class BudgetLocalDatasource {
   Future<List<BudgetLimitEntity>> getBudgetLimits();
   Future<int> saveBudgetLimit(BudgetLimitEntity limit);
   Future<void> deleteBudgetLimit(int id);
-
-  /// Buang item antrean untuk [collectionPath]. Dipanggil sebelum menulis
-  /// dokumen yang sama, supaya isian lama tidak terkirim belakangan.
-  Future<void> purgePendingSyncFor(String collectionPath);
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
-  });
 }
 
 class BudgetLocalDatasourceImpl implements BudgetLocalDatasource {
@@ -160,30 +148,5 @@ class BudgetLocalDatasourceImpl implements BudgetLocalDatasource {
   @override
   Future<void> deleteBudgetLimit(int id) async {
     await (_db.delete(_db.budgetLimits)..where((t) => t.id.equals(id))).go();
-  }
-
-  @override
-  Future<void> purgePendingSyncFor(String collectionPath) => (_db.delete(
-    _db.syncQueue,
-  )..where((t) => t.collectionPath.equals(collectionPath))).go();
-
-  @override
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
-  }) async {
-    await _db
-        .into(_db.syncQueue)
-        .insert(
-          SyncQueueCompanion(
-            itemId: Value(itemId),
-            collectionPath: Value(collectionPath),
-            data: Value(jsonEncode(data)),
-            operation: Value(operation),
-            createdAt: Value(DateTime.now()),
-          ),
-        );
   }
 }

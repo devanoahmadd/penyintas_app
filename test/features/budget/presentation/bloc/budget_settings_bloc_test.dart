@@ -111,6 +111,22 @@ void main() {
     );
 
     blocTest<BudgetSettingsBloc, BudgetSettingsState>(
+      'sesi berganti → tombol aktif lagi tanpa pesan galat',
+      build: () {
+        when(
+          () => mockSave(any()),
+        ).thenAnswer((_) async => const Left(SessionChangedFailure()));
+        return bloc;
+      },
+      seed: () => BudgetSettingsLoaded(_tSettings),
+      act: (b) => b.add(SaveBudgetSettings(_tSettings)),
+      expect: () => [
+        const BudgetSettingsSaving(),
+        const BudgetSettingsInitial(),
+      ],
+    );
+
+    blocTest<BudgetSettingsBloc, BudgetSettingsState>(
       'B4/§5.2: save sukses → invalidateSettingsCache dipanggil sekali',
       build: () {
         when(() => mockSave(any())).thenAnswer((_) async => const Right(null));

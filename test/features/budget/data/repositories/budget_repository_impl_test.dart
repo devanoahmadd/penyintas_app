@@ -1,13 +1,16 @@
+import 'dart:convert';
+
 import 'package:dartz/dartz.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
-import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
+import 'package:penyintas_app/core/sync/outbox_writer.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_settings_model.dart';
@@ -16,39 +19,28 @@ import 'package:penyintas_app/features/budget/domain/entities/budget_cycle.dart'
 import 'package:penyintas_app/features/budget/domain/entities/budget_limit_entity.dart';
 import 'package:penyintas_app/features/budget/domain/entities/budget_settings_entity.dart';
 
+import '../../../../helpers/penulis.dart';
+
 class MockBudgetLocalDatasource extends Mock implements BudgetLocalDatasource {}
 
 class MockBudgetRemoteDatasource extends Mock
     implements BudgetRemoteDatasource {}
 
-class MockNetworkInfo extends Mock implements NetworkInfo {}
-
-class MockFirebaseAuth extends Mock implements FirebaseAuth {}
-
-class MockUser extends Mock implements User {}
+class MockOutboxWriter extends Mock implements OutboxWriter {}
 
 class MockSessionGuard extends Mock implements SessionGuard {}
 
 class FakeBudgetSettingsEntity extends Fake implements BudgetSettingsEntity {}
 
-class FakeBudgetLimitEntity extends Fake implements BudgetLimitEntity {}
-
 void main() {
   setUpAll(() {
     registerFallbackValue(() {});
     registerFallbackValue(FakeBudgetSettingsEntity());
-    registerFallbackValue(FakeBudgetLimitEntity());
-    // Diperlukan karena stubQueueOk() memakai any(named: 'operation') —
-    // pola sama seperti transaction_repository_impl_test.dart.
-    registerFallbackValue(SyncOperation.create);
   });
 
   late BudgetRepositoryImpl repository;
   late MockBudgetLocalDatasource local;
   late MockBudgetRemoteDatasource remote;
-  late MockNetworkInfo network;
-  late MockFirebaseAuth auth;
-  late MockUser user;
   late MockSessionGuard session;
 
   final tEntity = BudgetSettingsEntity(
@@ -68,20 +60,13 @@ void main() {
 
   setUp(() {
     local = MockBudgetLocalDatasource();
-    when(() => local.purgePendingSyncFor(any())).thenAnswer((_) async {});
     remote = MockBudgetRemoteDatasource();
-    network = MockNetworkInfo();
-    auth = MockFirebaseAuth();
-    user = MockUser();
-    when(() => auth.currentUser).thenReturn(user);
-    when(() => user.uid).thenReturn('uid-1');
     session = MockSessionGuard();
     when(() => session.capture()).thenReturn(const SessionToken('uid-1', 0));
     repository = BudgetRepositoryImpl(
       local: local,
       remote: remote,
-      networkInfo: network,
-      auth: auth,
+      outbox: MockOutboxWriter(),
       session: session,
     );
   });
@@ -199,107 +184,111 @@ void main() {
     });
   });
 
-  group('sync queue path #252', () {
-    void stubQueueOk() => when(
-      () => local.addToSyncQueue(
-        itemId: any(named: 'itemId'),
-        collectionPath: any(named: 'collectionPath'),
-        data: any(named: 'data'),
-        operation: any(named: 'operation'),
-      ),
-    ).thenAnswer((_) async {});
+  group('simpan lewat antrean', () {
+    late AppDatabase db;
+    late AuthTiruan auth;
+    late BudgetRepositoryImpl repo;
 
-    test(
-      'saveBudgetSettings offline → path doc penuh, tanpa docId di data',
-      () async {
-        when(() => network.isConnected).thenAnswer((_) async => false);
-        when(() => local.saveBudgetSettings(any())).thenAnswer((_) async {});
-        stubQueueOk();
-
-        await repository.saveBudgetSettings(tEntity);
-
-        final captured = verify(
-          () => local.addToSyncQueue(
-            itemId: 'budget_settings_current',
-            collectionPath: captureAny(named: 'collectionPath'),
-            data: captureAny(named: 'data'),
-            operation: SyncOperation.update,
-          ),
-        ).captured;
-        expect(captured[0], 'users/uid-1/budget_settings/current');
-        expect(
-          (captured[1] as Map<String, dynamic>).containsKey('docId'),
-          isFalse,
-        );
-      },
-    );
-
-    test('saveBudgetLimit offline → path doc penuh per kategori', () async {
-      final tLimit = BudgetLimitEntity(
-        id: 1,
-        category: 'makan',
-        limitAmount: 500000,
-        cycleType: BudgetCycle.monthly,
-        isEnabled: true,
-        updatedAt: DateTime(2026, 7, 1),
-      );
-      when(() => network.isConnected).thenAnswer((_) async => false);
-      when(() => local.saveBudgetLimit(any())).thenAnswer((_) async => 1);
-      stubQueueOk();
-
-      await repository.saveBudgetLimit(tLimit);
-
-      final captured = verify(
-        () => local.addToSyncQueue(
-          itemId: 'budget_limit_makan',
-          collectionPath: captureAny(named: 'collectionPath'),
-          data: captureAny(named: 'data'),
-          operation: SyncOperation.update,
-        ),
-      ).captured;
-      expect(captured[0], 'users/uid-1/budget_limits/makan');
-      expect(
-        (captured[1] as Map<String, dynamic>).containsKey('docId'),
-        isFalse,
+    setUp(() {
+      db = AppDatabase(NativeDatabase.memory());
+      auth = authDengan('uid-1');
+      repo = BudgetRepositoryImpl(
+        local: BudgetLocalDatasourceImpl(db),
+        remote: remote,
+        outbox: penulis(db, auth, recordError: (_, _) {}),
+        session: SessionGuard(db: db, auth: auth),
       );
     });
+    tearDown(() => db.close());
 
-    test(
-      'deleteBudgetLimit offline → path doc penuh, operation delete',
-      () async {
-        when(() => network.isConnected).thenAnswer((_) async => false);
-        when(() => local.deleteBudgetLimit(any())).thenAnswer((_) async {});
-        stubQueueOk();
+    Future<List<SyncQueueData>> antrean() => (db.select(
+      db.syncQueue,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+    Map<String, dynamic> isi(SyncQueueData q) =>
+        jsonDecode(q.data) as Map<String, dynamic>;
 
-        await repository.deleteBudgetLimit(1, 'makan');
-
-        verify(
-          () => local.addToSyncQueue(
-            itemId: 'budget_limit_makan',
-            collectionPath: 'users/uid-1/budget_limits/makan',
-            data: any(named: 'data'),
-            operation: SyncOperation.delete,
-          ),
-        ).called(1);
-      },
+    final limit = BudgetLimitEntity(
+      id: 0,
+      category: 'makan',
+      limitAmount: 500000,
+      cycleType: BudgetCycle.monthly,
+      isEnabled: true,
+      updatedAt: DateTime(2026, 7, 1),
     );
 
-    test('offline + belum login → tidak enqueue, tetap Right', () async {
-      when(() => auth.currentUser).thenReturn(null);
-      when(() => network.isConnected).thenAnswer((_) async => false);
-      when(() => local.saveBudgetSettings(any())).thenAnswer((_) async {});
+    // #256: dulu menunggu `set()` sampai server menjawab.
+    test('pengaturan → berhasil tanpa memanggil remote, satu item '
+        'antrean', () async {
+      expect(await repo.saveBudgetSettings(tEntity), const Right(null));
+      final q = (await antrean()).single;
+      expect(
+        (q.operation, q.collectionPath),
+        (SyncOperation.update, 'users/uid-1/budget_settings/current'),
+      );
+      expect(isi(q)['monthlyIncome'], 3000000);
+      verifyZeroInteractions(remote);
+    });
 
-      final result = await repository.saveBudgetSettings(tEntity);
-
-      expect(result.isRight(), isTrue);
-      verifyNever(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
+    test('pengaturan disimpan ulang → createdAt di antrean = yang pertama '
+        'tersimpan', () async {
+      await repo.saveBudgetSettings(tEntity);
+      await repo.saveBudgetSettings(
+        BudgetSettingsEntity(
+          monthlyIncome: 4000000,
+          paymentDate: 25,
+          emergencyFundPct: 0.10,
+          createdAt: DateTime(2030),
         ),
       );
+      final q = (await antrean()).last;
+      expect(isi(q)['monthlyIncome'], 4000000);
+      expect(isi(q)['createdAt'], DateTime(2026, 5, 8).millisecondsSinceEpoch);
+    });
+
+    test('limit → item budget_limits/<kategori>, mengembalikan id', () async {
+      final hasil = await repo.saveBudgetLimit(limit);
+      final baris = await db.select(db.budgetLimits).getSingle();
+      expect(hasil, Right<Failure, int>(baris.id));
+      final q = (await antrean()).single;
+      expect(
+        (q.operation, q.collectionPath),
+        (SyncOperation.update, 'users/uid-1/budget_limits/makan'),
+      );
+      expect(isi(q)['limitAmount'], 500000);
+    });
+
+    test('simpan lalu hapus limit → update, delete berurutan', () async {
+      final id = (await repo.saveBudgetLimit(limit)).getOrElse(() => -1);
+      expect(await repo.deleteBudgetLimit(id, 'makan'), const Right(null));
+      expect(await db.select(db.budgetLimits).get(), isEmpty);
+      expect((await antrean()).map((q) => (q.operation, q.collectionPath)), [
+        (SyncOperation.update, 'users/uid-1/budget_limits/makan'),
+        (SyncOperation.delete, 'users/uid-1/budget_limits/makan'),
+      ]);
+    });
+
+    test('tanpa login → Left, tidak ada baris', () async {
+      when(() => auth.currentUser).thenReturn(null);
+      expect(
+        (await repo.saveBudgetSettings(tEntity)).fold((l) => l, (_) => null),
+        isA<NotSignedInFailure>(),
+      );
+      expect((await repo.saveBudgetLimit(limit)).isLeft(), isTrue);
+      expect(await db.select(db.appSettings).get(), isEmpty);
+      expect(await db.select(db.budgetLimits).get(), isEmpty);
+      expect(await antrean(), isEmpty);
+    });
+
+    test('antrean gagal ditulis → barisnya batal, galat tanpa isi '
+        'mentah', () async {
+      await db.customStatement('DROP TABLE sync_queue');
+      expect(
+        await repo.saveBudgetSettings(tEntity),
+        const Left<Failure, void>(UnknownFailure()),
+      );
+      expect((await repo.saveBudgetLimit(limit)).isLeft(), isTrue);
+      expect(await db.select(db.appSettings).get(), isEmpty);
+      expect(await db.select(db.budgetLimits).get(), isEmpty);
     });
   });
 }

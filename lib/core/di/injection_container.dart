@@ -626,8 +626,7 @@ void _initBudget() {
     () => BudgetRepositoryImpl(
       local: sl(),
       remote: sl(),
-      networkInfo: sl(),
-      auth: sl(),
+      outbox: sl(),
       session: sl(),
     ),
   );

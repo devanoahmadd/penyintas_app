@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:drift/native.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
@@ -18,27 +15,16 @@ import 'package:penyintas_app/features/budget/data/models/budget_settings_model.
 import 'package:penyintas_app/features/budget/data/repositories/budget_repository_impl.dart';
 import 'package:penyintas_app/features/onboarding/data/datasources/onboarding_local_datasource.dart';
 
-class _Auth extends Mock implements FirebaseAuth {}
-
-class _User extends Mock implements User {}
+import '../../../../helpers/penulis.dart';
 
 class _Network extends Mock implements NetworkInfo {}
-
-/// Remote sungguhan yang simpannya tidak pernah dijawab server.
-class _RemoteMacet extends BudgetRemoteDatasourceImpl {
-  _RemoteMacet({required super.auth, required super.firestore});
-
-  @override
-  Future<void> saveBudgetSettings(BudgetSettingsModel settings) =>
-      Completer<void>().future;
-}
 
 /// Drift + model + Firestore tiruan sungguhan. #283 dulu lolos justru karena
 /// datasource-nya di-mock: `jsonEncode` tidak pernah dijalankan.
 void main() {
   late AppDatabase db;
   late FakeFirebaseFirestore firestore;
-  late _Auth auth;
+  late AuthTiruan auth;
   late _Network network;
   late BudgetLocalDatasourceImpl local;
 
@@ -54,28 +40,19 @@ void main() {
   DocumentReference<Map<String, dynamic>> dok() =>
       firestore.doc('users/u1/budget_settings/current');
 
-  BudgetRepositoryImpl repo({
-    BudgetRemoteDatasource? remote,
-    Duration saveTimeout = const Duration(seconds: 5),
-  }) => BudgetRepositoryImpl(
+  BudgetRepositoryImpl repo() => BudgetRepositoryImpl(
     local: local,
-    remote:
-        remote ?? BudgetRemoteDatasourceImpl(auth: auth, firestore: firestore),
-    networkInfo: network,
-    auth: auth,
+    remote: BudgetRemoteDatasourceImpl(auth: auth, firestore: firestore),
+    outbox: penulis(db, auth),
     session: SessionGuard(db: db, auth: auth),
-    saveTimeout: saveTimeout,
   );
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     firestore = FakeFirebaseFirestore();
     local = BudgetLocalDatasourceImpl(db);
-    auth = _Auth();
+    auth = authDengan('u1');
     network = _Network();
-    final user = _User();
-    when(() => user.uid).thenReturn('u1');
-    when(() => auth.currentUser).thenReturn(user);
     when(() => network.isConnected).thenAnswer((_) async => true);
   });
   tearDown(() => db.close());
@@ -144,33 +121,11 @@ void main() {
     });
   });
 
-  group('saveBudgetSettings', () {
-    test('simpan online macet → Right sesudah batas waktu, lokal tersimpan, '
-        'SyncQueue kosong', () async {
-      final hasil = await repo(
-        remote: _RemoteMacet(auth: auth, firestore: firestore),
-        saveTimeout: const Duration(milliseconds: 20),
-      ).saveBudgetSettings(budget()).timeout(const Duration(seconds: 2));
-
-      expect(hasil.isRight(), isTrue);
-      expect((await local.getBudgetSettings())?.monthlyIncome, 3000000);
-      // Tulisannya masih dipegang antrean bawaan Firestore; mengantrekannya
-      // juga di SyncQueue berarti dua penulis untuk satu dokumen.
-      expect(await db.select(db.syncQueue).get(), isEmpty);
-    });
-
-    test('#283: simpan offline → item antrean bisa dikirim dan dibaca '
-        'balik', () async {
-      when(() => network.isConnected).thenAnswer((_) async => false);
-
-      final hasil = await repo().saveBudgetSettings(budget());
-
-      expect(hasil.isRight(), isTrue);
-      final item = await db.select(db.syncQueue).getSingle();
-      await SyncDispatcher.dispatch(item, firestore);
-      final balik = BudgetSettingsModel.fromFirestore(await dok().get());
-      expect(balik, budget());
-    });
+  test('#283: item antrean pengaturan bisa dikirim dan dibaca balik', () async {
+    expect((await repo().saveBudgetSettings(budget())).isRight(), isTrue);
+    final item = await db.select(db.syncQueue).getSingle();
+    await SyncDispatcher.dispatch(item, firestore);
+    expect(BudgetSettingsModel.fromFirestore(await dok().get()), budget());
   });
 
   // Item antrean yang tertinggal akan terkirim BELAKANGAN dan mengembalikan
@@ -188,46 +143,17 @@ void main() {
       );
     });
 
-    void koneksi({required bool ada}) =>
-        when(() => network.isConnected).thenAnswer((_) async => ada);
-
-    test(
-      'offline 5 juta → online 6 juta → flush: cloud tetap 6 juta',
-      () async {
-        koneksi(ada: false);
-        await repo().saveBudgetSettings(budget(income: 5000000));
-        koneksi(ada: true);
-        await repo().saveBudgetSettings(budget(income: 6000000));
-        await sync.requestFlush();
-        expect((await dok().get()).data()!['monthlyIncome'], 6000000);
-      },
-    );
-
-    test('simpan online macet → antrean lama tetap dibuang', () async {
-      koneksi(ada: false);
-      await repo().saveBudgetSettings(budget(income: 5000000));
-      koneksi(ada: true);
-      await repo(
-        remote: _RemoteMacet(auth: auth, firestore: firestore),
-        saveTimeout: const Duration(milliseconds: 20),
-      ).saveBudgetSettings(budget(income: 6000000));
-      expect(await db.select(db.syncQueue).get(), isEmpty);
-    });
-
-    test('dua kali simpan offline → hanya isian terakhir di antrean; dokumen '
-        'lain tidak tersentuh', () async {
-      koneksi(ada: false);
-      await local.addToSyncQueue(
-        itemId: 'lain',
-        collectionPath: 'users/u1/goals/g1',
-        data: const {'title': 'x'},
-        operation: SyncOperation.update,
-      );
+    test('dua simpan beruntun → dua item terkirim berurutan, cloud = simpanan '
+        'terakhir', () async {
+      when(() => network.isConnected).thenAnswer((_) async => false);
       await repo().saveBudgetSettings(budget(income: 5000000));
       await repo().saveBudgetSettings(budget(income: 6000000));
-      final isi = await db.select(db.syncQueue).get();
-      expect(isi.map((e) => e.itemId), ['lain', 'budget_settings_current']);
-      expect(isi.last.data, contains('6000000'));
+      expect(await db.select(db.syncQueue).get(), hasLength(2));
+
+      when(() => network.isConnected).thenAnswer((_) async => true);
+      await sync.requestFlush();
+      expect((await dok().get()).data()!['monthlyIncome'], 6000000);
+      expect(await db.select(db.syncQueue).get(), isEmpty);
     });
   });
 

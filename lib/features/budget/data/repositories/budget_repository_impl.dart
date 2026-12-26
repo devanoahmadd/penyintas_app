@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:dartz/dartz.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
-import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/sync/outbox_writer.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_limit_model.dart';
@@ -19,26 +16,17 @@ class BudgetRepositoryImpl implements BudgetRepository {
   BudgetRepositoryImpl({
     required BudgetLocalDatasource local,
     required BudgetRemoteDatasource remote,
-    required NetworkInfo networkInfo,
-    required FirebaseAuth auth,
+    required OutboxWriter outbox,
     required SessionGuard session,
-    Duration saveTimeout = const Duration(seconds: 5),
   }) : _local = local,
        _remote = remote,
-       _network = networkInfo,
-       _auth = auth,
-       _session = session,
-       _saveTimeout = saveTimeout;
+       _outbox = outbox,
+       _session = session;
 
   final BudgetLocalDatasource _local;
   final BudgetRemoteDatasource _remote;
-  final NetworkInfo _network;
-  final FirebaseAuth _auth;
+  final OutboxWriter _outbox;
   final SessionGuard _session;
-
-  /// `set()` menunggu jawaban server, jadi tanpa batas ia menggantung selama
-  /// koneksi putus.
-  final Duration _saveTimeout;
 
   @override
   Future<Either<Failure, BudgetSettingsEntity>> getBudgetSettings() async {
@@ -58,43 +46,16 @@ class BudgetRepositoryImpl implements BudgetRepository {
   @override
   Future<Either<Failure, void>> saveBudgetSettings(
     BudgetSettingsEntity settings,
-  ) async {
-    try {
-      await _local.saveBudgetSettings(settings);
-      final model = BudgetSettingsModel.fromEntity(settings);
-      final uid = _auth.currentUser?.uid;
-      // #252: doc path penuh ter-resolve — pola transaksi/goal.
-      final path = 'users/$uid/budget_settings/current';
-      // Sebelum mengirim, juga saat online: item dari simpanan offline yang
-      // lalu akan terkirim belakangan dan mengembalikan cloud ke isian lama.
-      if (uid != null) await _local.purgePendingSyncFor(path);
-      if (await _network.isConnected) {
-        try {
-          await _remote.saveBudgetSettings(model).timeout(_saveTimeout);
-        } on TimeoutException {
-          // Lokal sudah tersimpan dan tulisannya masih dipegang antrean bawaan
-          // Firestore. JANGAN ikut dimasukkan ke SyncQueue: dua antrean untuk
-          // satu dokumen bisa saling menimpa.
-        }
-      } else {
-        if (uid != null) {
-          await _local.addToSyncQueue(
-            itemId: 'budget_settings_current',
-            collectionPath: path,
-            data: model.toFirestore(),
-            operation: SyncOperation.update,
-          );
-        }
-      }
-      return const Right(null);
-    } on CacheException catch (e) {
-      return Left(CacheFailure(e.message));
-    } on ServerException catch (e) {
-      return Left(ServerFailure(e.message));
-    } catch (e) {
-      return Left(UnknownFailure(e.toString()));
-    }
-  }
+  ) => _outbox.write((tx) async {
+    await _local.saveBudgetSettings(settings);
+    // Dibaca ulang: `createdAt` yang tersimpan adalah milik simpanan pertama.
+    final tersimpan = await _local.getBudgetSettings() ?? settings;
+    await tx.enqueue(
+      path: 'budget_settings/current',
+      operation: SyncOperation.update,
+      data: BudgetSettingsModel.fromEntity(tersimpan).toFirestore(),
+    );
+  }, onError: const UnknownFailure());
 
   @override
   Future<Either<Failure, List<BudgetLimitEntity>>> getBudgetLimits() async {
@@ -109,63 +70,30 @@ class BudgetRepositoryImpl implements BudgetRepository {
   }
 
   @override
-  Future<Either<Failure, int>> saveBudgetLimit(BudgetLimitEntity limit) async {
-    try {
-      final savedId = await _local.saveBudgetLimit(limit);
-      final savedEntity = limit.copyWith(id: savedId);
-      final model = BudgetLimitModel.fromEntity(savedEntity);
-      if (await _network.isConnected) {
-        await _remote.saveBudgetLimit(model);
-      } else {
-        final uid = _auth.currentUser?.uid;
-        if (uid != null) {
-          await _local.addToSyncQueue(
-            itemId: 'budget_limit_${limit.category}',
-            collectionPath: 'users/$uid/budget_limits/${limit.category}',
-            data: model.toFirestore(),
-            operation: SyncOperation.update,
-          );
-        }
-      }
-      return Right(savedId);
-    } on CacheException catch (e) {
-      return Left(CacheFailure(e.message));
-    } on ServerException catch (e) {
-      return Left(ServerFailure(e.message));
-    } catch (e) {
-      return Left(UnknownFailure(e.toString()));
-    }
-  }
+  Future<Either<Failure, int>> saveBudgetLimit(BudgetLimitEntity limit) =>
+      _outbox.write((tx) async {
+        final id = await _local.saveBudgetLimit(limit);
+        await tx.enqueue(
+          path: 'budget_limits/${limit.category}',
+          operation: SyncOperation.update,
+          data: BudgetLimitModel.fromEntity(
+            limit.copyWith(id: id),
+          ).toFirestore(),
+        );
+        return id;
+      }, onError: const UnknownFailure());
 
   @override
   Future<Either<Failure, void>> deleteBudgetLimit(
     int id,
     String categoryName,
-  ) async {
-    try {
-      await _local.deleteBudgetLimit(id);
-      if (await _network.isConnected) {
-        await _remote.deleteBudgetLimit(categoryName);
-      } else {
-        final uid = _auth.currentUser?.uid;
-        if (uid != null) {
-          await _local.addToSyncQueue(
-            itemId: 'budget_limit_$categoryName',
-            collectionPath: 'users/$uid/budget_limits/$categoryName',
-            data: const <String, dynamic>{},
-            operation: SyncOperation.delete,
-          );
-        }
-      }
-      return const Right(null);
-    } on CacheException catch (e) {
-      return Left(CacheFailure(e.message));
-    } on ServerException catch (e) {
-      return Left(ServerFailure(e.message));
-    } catch (e) {
-      return Left(UnknownFailure(e.toString()));
-    }
-  }
+  ) => _outbox.write((tx) async {
+    await _local.deleteBudgetLimit(id);
+    await tx.enqueue(
+      path: 'budget_limits/$categoryName',
+      operation: SyncOperation.delete,
+    );
+  }, onError: const UnknownFailure());
 
   @override
   Future<Either<Failure, BudgetSettingsEntity?>> syncBudgetFromRemote() async {

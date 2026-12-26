@@ -1,6 +1,7 @@
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/budget/domain/entities/budget_settings_entity.dart';
 import 'package:penyintas_app/features/budget/domain/usecases/get_budget_settings_usecase.dart';
@@ -46,11 +47,21 @@ class BudgetSettingsBloc
   ) async {
     emit(const BudgetSettingsSaving());
     final result = await _save(event.settings);
-    result.fold((failure) => emit(BudgetSettingsError(failure.message)), (_) {
-      emit(const BudgetSettingsSaved());
-      // B4/§5.2: settings baru tersimpan → cache dashboard basi (mis. pivot
-      // M1 fixedExpenses) HARUS dibuang & stream aktif disegarkan sekarang.
-      _dashboard.invalidateSettingsCache();
-    });
+    result.fold(
+      (failure) {
+        // Pengguna sedang keluar: form keluar dari keadaan menunggu, tanpa pesan.
+        emit(
+          failure is SessionChangedFailure
+              ? const BudgetSettingsInitial()
+              : BudgetSettingsError(failure.message),
+        );
+      },
+      (_) {
+        emit(const BudgetSettingsSaved());
+        // B4/§5.2: settings baru tersimpan → cache dashboard basi (mis. pivot
+        // M1 fixedExpenses) HARUS dibuang & stream aktif disegarkan sekarang.
+        _dashboard.invalidateSettingsCache();
+      },
+    );
   }
 }

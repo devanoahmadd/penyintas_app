@@ -244,6 +244,31 @@ void main() {
     );
   });
 
+  group('sesi berganti → layar tetap, tanpa galat', () {
+    for (final (nama, event) in <(String, BudgetLimitsEvent)>[
+      ('simpan', SaveBudgetLimit(_tLimit)),
+      ('ubah sakelar', const ToggleBudgetLimit(id: 1, isEnabled: false)),
+      ('hapus', const DeleteBudgetLimit(id: 1, categoryName: 'food')),
+    ]) {
+      blocTest<BudgetLimitsBloc, BudgetLimitsState>(
+        nama,
+        build: () {
+          when(
+            () => mockSave(any()),
+          ).thenAnswer((_) async => const Left(SessionChangedFailure()));
+          when(
+            () => mockDelete(any()),
+          ).thenAnswer((_) async => const Left(SessionChangedFailure()));
+          return bloc;
+        },
+        seed: () =>
+            BudgetLimitsLoaded(limits: [_tLimit], overview: _emptyOverview()),
+        act: (b) => b.add(event),
+        expect: () => const <BudgetLimitsState>[],
+      );
+    }
+  });
+
   group('force-refresh & reaktif transaksi (fix: catatan mengisi limit)', () {
     // Stub bersama untuk recompute yang menghasilkan spent food = 90.000.
     void stubRecomputeWithFoodTx() {

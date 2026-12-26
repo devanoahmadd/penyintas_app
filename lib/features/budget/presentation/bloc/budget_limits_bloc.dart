@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
 import 'package:penyintas_app/features/budget/domain/entities/budget_limit_entity.dart';
@@ -98,13 +99,18 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
     emit(BudgetLimitsLoaded(limits: limits!, overview: overview));
   }
 
+  /// `SessionChangedFailure` = pengguna sedang keluar; layarnya dibiarkan.
+  void _gagalTulis(Failure f, Emitter<BudgetLimitsState> emit) {
+    if (f is! SessionChangedFailure) emit(BudgetLimitsError(f.message));
+  }
+
   Future<void> _onSave(
     SaveBudgetLimit event,
     Emitter<BudgetLimitsState> emit,
   ) async {
     final result = await _save(event.limit);
     await result.fold(
-      (f) async => emit(BudgetLimitsError(f.message)),
+      (f) async => _gagalTulis(f, emit),
       (_) async => _reloadAfterMutation(emit),
     );
   }
@@ -119,9 +125,7 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
     final result = await _delete(
       DeleteLimitParams(id: event.id, categoryName: event.categoryName),
     );
-    await result.fold((f) async => emit(BudgetLimitsError(f.message)), (
-      _,
-    ) async {
+    await result.fold((f) async => _gagalTulis(f, emit), (_) async {
       final updatedLimits = current.limits
           .where((l) => l.id != event.id)
           .toList();
@@ -147,7 +151,7 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
     // Inline save (avoids calling add() which can deadlock with sequential transformer)
     final result = await _save(updated);
     await result.fold(
-      (f) async => emit(BudgetLimitsError(f.message)),
+      (f) async => _gagalTulis(f, emit),
       (_) async => _reloadAfterMutation(emit),
     );
   }
