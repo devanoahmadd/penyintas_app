@@ -1,13 +1,14 @@
 import 'dart:convert';
 
 import 'package:dartz/dartz.dart';
-import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/transaction_links.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/transaction_local_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 import 'package:penyintas_app/features/transaction/data/repositories/transaction_repository_impl.dart';
@@ -26,11 +27,14 @@ TransactionEntity _tx(
   int? goalId,
   int? sourceBillId,
   String? sourceSplitId,
+  TransactionType type = TransactionType.expense,
+  String? goalCloudId,
+  String? sourceBillCloudId,
 }) => TransactionEntity(
   id: id,
   amount: amount,
   category: category,
-  type: TransactionType.expense,
+  type: type,
   note: note,
   date: DateTime(2026, 9, 3),
   isFixed: isFixed,
@@ -40,6 +44,8 @@ TransactionEntity _tx(
   goalId: goalId,
   sourceBillId: sourceBillId,
   sourceSplitId: sourceSplitId,
+  goalCloudId: goalCloudId,
+  sourceBillCloudId: sourceBillCloudId,
 );
 
 void main() {
@@ -75,9 +81,92 @@ void main() {
   )..where((t) => t.txId.equals(id))).getSingleOrNull();
   Future<void> sisip(TransactionEntity e) =>
       local.saveTransaction(TransactionModel.fromEntity(e));
+  Future<int> sisipGoal({int? id, String? firestoreId}) => db
+      .into(db.goals)
+      .insert(
+        GoalsCompanion.insert(
+          id: id == null ? const Value.absent() : Value(id),
+          title: 'Laptop',
+          targetAmount: 1000,
+          targetDate: DateTime(2027),
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+          firestoreId: Value(firestoreId),
+        ),
+      );
+  Future<Map<String, dynamic>> isiAntrean(String id) async =>
+      jsonDecode(
+            (await antrean())
+                .lastWhere((q) => q.collectionPath.endsWith('/$id'))
+                .data,
+          )
+          as Map<String, dynamic>;
+
+  test('tambah dengan goal → baris dan antrean memuat id cloud goal '
+      'itu', () async {
+    final g = await sisipGoal(firestoreId: 'g-uuid');
+    await repo.addTransaction(_tx('a', goalId: g));
+    expect((await baris('a'))!.goalCloudId, 'g-uuid');
+    expect((await isiAntrean('a'))['goalCloudId'], 'g-uuid');
+  });
+
+  test('goal tanpa id cloud → tautan cloud kosong, tercatat, goal tidak diberi '
+      'id', () async {
+    for (final kosong in [null, '']) {
+      await db.delete(db.goals).go();
+      final g = await sisipGoal(firestoreId: kosong);
+      final galat = <Object>[];
+      final hasil = await withCloudLinks(
+        db,
+        TransactionModel.fromEntity(_tx('a', goalId: g, goalCloudId: 'g-basi')),
+        recordError: (e, _) => galat.add(e),
+      );
+      expect([hasil.goalId, hasil.goalCloudId], [g, null]);
+      expect(galat.single, isA<StateError>());
+      expect((await db.select(db.goals).getSingle()).firestoreId, kosong);
+    }
+  });
+
+  test('goal sudah tidak ada → transaksi tersimpan tanpa tautan', () async {
+    expect(
+      await repo.addTransaction(_tx('a', goalId: 99)),
+      const Right<Failure, void>(null),
+    );
+    final r = (await baris('a'))!;
+    expect([r.goalId, r.goalCloudId], [null, null]);
+  });
+
+  test('nomor lokal kosong atau barisnya tidak ada → id cloud model '
+      'dipertahankan', () async {
+    await repo.addTransaction(
+      _tx('a', goalCloudId: 'g-lain', sourceBillCloudId: 'b-lain'),
+    );
+    await repo.addTransaction(
+      _tx(
+        'b',
+        goalId: 99,
+        goalCloudId: 'g-lain',
+        sourceBillId: 99,
+        sourceBillCloudId: 'b-lain',
+      ),
+    );
+    for (final id in ['a', 'b']) {
+      final r = (await baris(id))!;
+      expect(
+        [r.goalId, r.goalCloudId, r.sourceBillCloudId],
+        [null, 'g-lain', 'b-lain'],
+      );
+    }
+  });
+
+  test('tagihan sudah tidak ada → sourceBillId dipertahankan', () async {
+    await repo.addTransaction(_tx('a', sourceBillId: 99));
+    expect((await baris('a'))!.sourceBillId, 99);
+  });
 
   test('tambah → baris isSynced false dan item create berisi data yang '
       'sama', () async {
+    await sisipGoal(id: 7, firestoreId: 'g-7');
     expect(
       await repo.addTransaction(_tx('a', note: 'soto', goalId: 7)),
       const Right<Failure, void>(null),
@@ -90,7 +179,8 @@ void main() {
       ('a', 'users/u1/transactions/a', SyncOperation.create),
     );
     expect(jsonDecode(q.data), TransactionModel.fromDrift(r).toFirestore());
-    expect((jsonDecode(q.data) as Map)['goalId'], 7);
+    expect(r.goalId, 7);
+    expect((jsonDecode(q.data) as Map)['goalCloudId'], 'g-7');
     expect(flush, 1);
   });
 

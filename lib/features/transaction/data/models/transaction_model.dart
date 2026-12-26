@@ -17,6 +17,8 @@ class TransactionModel {
     this.goalId,
     this.sourceBillId,
     this.sourceSplitId,
+    this.goalCloudId,
+    this.sourceBillCloudId,
   });
 
   final String id;
@@ -39,6 +41,10 @@ class TransactionModel {
   /// (beda dengan [sourceBillId]); `toFirestore` menulisnya hanya bila terisi.
   final String? sourceSplitId;
 
+  /// Doc ID Firestore goal dan tagihan yang tertaut; diisi `withCloudLinks`.
+  final String? goalCloudId;
+  final String? sourceBillCloudId;
+
   TransactionEntity toEntity() => TransactionEntity(
     id: id,
     amount: amount,
@@ -53,6 +59,8 @@ class TransactionModel {
     goalId: goalId,
     sourceBillId: sourceBillId,
     sourceSplitId: sourceSplitId,
+    goalCloudId: goalCloudId,
+    sourceBillCloudId: sourceBillCloudId,
   );
 
   static TransactionModel fromEntity(TransactionEntity e) => TransactionModel(
@@ -69,6 +77,8 @@ class TransactionModel {
     goalId: e.goalId,
     sourceBillId: e.sourceBillId,
     sourceSplitId: e.sourceSplitId,
+    goalCloudId: e.goalCloudId,
+    sourceBillCloudId: e.sourceBillCloudId,
   );
 
   static TransactionModel fromDrift(Transaction row) => TransactionModel(
@@ -85,6 +95,8 @@ class TransactionModel {
     goalId: row.goalId,
     sourceBillId: row.sourceBillId,
     sourceSplitId: row.sourceSplitId,
+    goalCloudId: row.goalCloudId,
+    sourceBillCloudId: row.sourceBillCloudId,
   );
 
   TransactionsCompanion toDriftCompanion() => TransactionsCompanion(
@@ -101,13 +113,20 @@ class TransactionModel {
     goalId: Value(goalId),
     sourceBillId: Value(sourceBillId),
     sourceSplitId: Value(sourceSplitId),
+    goalCloudId: Value(goalCloudId),
+    sourceBillCloudId: Value(sourceBillCloudId),
   );
 
+  /// `null` pada kedua identitas cloud bisa berarti "tidak tertaut" ATAU
+  /// "field-nya tidak ada di dokumen": model ini tidak membedakannya. Restore
+  /// (branch 4b, spec §3.2) TIDAK BOLEH menimpa tautan lokal dengan nilai ini;
+  /// field yang tidak ada harus menjadi `Value.absent()`.
   static TransactionModel fromFirestore(Map<String, dynamic> data) =>
       TransactionModel(
         id: data['id'] as String,
         amount: (data['amount'] as num?)?.toInt() ?? 0,
-        category: _categoryFromString(data['category'] as String? ?? 'other'),
+        // Apa adanya: slug kategori custom tidak boleh berubah jadi `other`.
+        category: data['category'] as String? ?? 'other',
         type: _typeFromString(data['type'] as String? ?? 'expense'),
         note: data['note'] as String?,
         date: DateTime.parse(data['date'] as String),
@@ -115,8 +134,9 @@ class TransactionModel {
         isSynced: true,
         createdAt: DateTime.parse(data['createdAt'] as String),
         updatedAt: DateTime.parse(data['updatedAt'] as String),
-        goalId: data['goalId'] as int?,
         sourceSplitId: data['sourceSplitId'] as String?,
+        goalCloudId: data['goalCloudId'] as String?,
+        sourceBillCloudId: data['sourceBillCloudId'] as String?,
       );
 
   Map<String, dynamic> toFirestore() => {
@@ -130,13 +150,41 @@ class TransactionModel {
     'isSynced': true,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
-    'goalId': goalId,
+    // Selalu ada, juga saat null: penggabungan (`merge`) harus bisa melepas
+    // tautan. Nomor lokalnya tidak dikirim, karena tidak bermakna di HP lain.
+    'goalCloudId': goalCloudId,
+    'sourceBillCloudId': sourceBillCloudId,
     // §6.5 — hanya bila non-null (field DIHILANGKAN, bukan null), supaya
     // dokumen transaksi biasa identik bentuknya dengan sebelum A3.
     if (sourceSplitId != null) 'sourceSplitId': sourceSplitId,
   };
 
-  TransactionModel copyWith({bool? isSynced}) => TransactionModel(
+  TransactionModel copyWith({bool? isSynced}) => _salin(
+    isSynced: isSynced ?? this.isSynced,
+    goalId: goalId,
+    goalCloudId: goalCloudId,
+    sourceBillCloudId: sourceBillCloudId,
+  );
+
+  /// Mengganti seluruh tautan sekaligus. `null` = KOSONGKAN, jadi semuanya
+  /// wajib diisi. [sourceBillId] tidak ikut: hitungan tantangan memakainya.
+  TransactionModel withLinks({
+    required int? goalId,
+    required String? goalCloudId,
+    required String? sourceBillCloudId,
+  }) => _salin(
+    isSynced: isSynced,
+    goalId: goalId,
+    goalCloudId: goalCloudId,
+    sourceBillCloudId: sourceBillCloudId,
+  );
+
+  TransactionModel _salin({
+    required bool isSynced,
+    required int? goalId,
+    required String? goalCloudId,
+    required String? sourceBillCloudId,
+  }) => TransactionModel(
     id: id,
     amount: amount,
     category: category,
@@ -144,30 +192,15 @@ class TransactionModel {
     note: note,
     date: date,
     isFixed: isFixed,
-    isSynced: isSynced ?? this.isSynced,
+    isSynced: isSynced,
     createdAt: createdAt,
     updatedAt: updatedAt,
     goalId: goalId,
     sourceBillId: sourceBillId,
     sourceSplitId: sourceSplitId,
+    goalCloudId: goalCloudId,
+    sourceBillCloudId: sourceBillCloudId,
   );
-
-  static String _categoryFromString(String s) {
-    switch (s) {
-      case 'food':
-      case 'transport':
-      case 'shopping':
-      case 'health':
-      case 'internet':
-      case 'data': // backward compat
-      case 'fixed':
-      case 'income':
-        return s;
-      case 'campus': // backward compat → other
-      default:
-        return 'other';
-    }
-  }
 
   static TransactionType _typeFromString(String s) =>
       s == 'income' ? TransactionType.income : TransactionType.expense;

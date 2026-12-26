@@ -109,6 +109,20 @@ void main() {
     ]);
   });
 
+  test('bayar tagihan tanpa cloudId → transaksi dan tagihan memakai id yang '
+      'sama', () async {
+    final b = await sisipTagihan();
+    await db.update(db.bills).write(const BillsCompanion(cloudId: Value(null)));
+    await bayar(b, t: txn('t1'));
+    final id = (await db.select(db.bills).getSingle()).cloudId;
+    expect(id, isNotEmpty);
+    expect(
+      (await db.select(db.transactions).getSingle()).sourceBillCloudId,
+      id,
+    );
+    expect((await antrean()).last, ('bills/$id', SyncOperation.update));
+  });
+
   test('bayar tanpa transaksi → hanya tagihan', () async {
     final b = await sisipTagihan();
     await bayar(b);

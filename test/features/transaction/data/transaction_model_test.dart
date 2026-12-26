@@ -20,6 +20,101 @@ void main() {
     sourceBillId: 7,
   );
 
+  TransactionModel model({
+    int? goalId,
+    String? goalCloudId,
+    int? sourceBillId,
+    String? sourceBillCloudId,
+  }) => TransactionModel(
+    id: 'tx-1',
+    amount: 850000,
+    category: 'housing',
+    type: TransactionType.expense,
+    date: DateTime(2026, 7, 1),
+    isFixed: true,
+    isSynced: false,
+    createdAt: DateTime(2026, 7, 1),
+    updatedAt: DateTime(2026, 7, 1),
+    goalId: goalId,
+    goalCloudId: goalCloudId,
+    sourceBillId: sourceBillId,
+    sourceBillCloudId: sourceBillCloudId,
+  );
+  TransactionModel dari(Map<String, dynamic> ganti) =>
+      TransactionModel.fromFirestore({...model().toFirestore(), ...ganti});
+
+  test('dokumen memuat identitas cloud, bukan nomor lokal', () {
+    final d = model(
+      goalId: 3,
+      goalCloudId: 'g-uuid',
+      sourceBillId: 7,
+      sourceBillCloudId: 'b-uuid',
+    ).toFirestore();
+    expect([d['goalCloudId'], d['sourceBillCloudId']], ['g-uuid', 'b-uuid']);
+    expect(d.keys, isNot(anyElement(isIn(['goalId', 'sourceBillId']))));
+  });
+
+  test('tanpa tautan → kedua field ada dan null', () {
+    final d = model().toFirestore();
+    expect(d, containsPair('goalCloudId', null));
+    expect(d, containsPair('sourceBillCloudId', null));
+  });
+
+  test('fromFirestore membaca identitas cloud dan mengabaikan goalId', () {
+    final m = dari({
+      'goalId': 3,
+      'goalCloudId': 'g-uuid',
+      'sourceBillCloudId': 'b-uuid',
+    });
+    expect(
+      [m.goalId, m.goalCloudId, m.sourceBillCloudId],
+      [null, 'g-uuid', 'b-uuid'],
+    );
+  });
+
+  for (final slug in ['kursus_bahasa', 'data', 'campus']) {
+    test('fromFirestore: slug $slug disimpan apa adanya', () {
+      expect(dari({'category': slug}).category, slug);
+    });
+  }
+
+  test('fromFirestore: tanpa field category → other', () {
+    final d = model().toFirestore()..remove('category');
+    expect(TransactionModel.fromFirestore(d).category, 'other');
+  });
+
+  test('identitas cloud terbawa di semua konversi, copyWith, dan props', () {
+    final m = model(goalCloudId: 'g', sourceBillCloudId: 'b');
+    final e = m.toEntity();
+    for (final x in [
+      m.copyWith(isSynced: true),
+      TransactionModel.fromEntity(e),
+      TransactionModel.fromEntity(e.copyWith(isFixed: false)),
+    ]) {
+      expect([x.goalCloudId, x.sourceBillCloudId], ['g', 'b']);
+    }
+    final c = m.toDriftCompanion();
+    expect(
+      [c.goalCloudId, c.sourceBillCloudId],
+      [const Value('g'), const Value('b')],
+    );
+    expect(e, isNot(model(goalCloudId: 'g').toEntity()));
+    expect(e, isNot(model(sourceBillCloudId: 'b').toEntity()));
+  });
+
+  test('withLinks: null mengosongkan, sourceBillId tidak berubah', () {
+    final m = model(
+      goalId: 3,
+      goalCloudId: 'g',
+      sourceBillId: 7,
+      sourceBillCloudId: 'b',
+    ).withLinks(goalId: null, goalCloudId: null, sourceBillCloudId: null);
+    expect(
+      [m.goalId, m.goalCloudId, m.sourceBillId, m.sourceBillCloudId],
+      [null, null, 7, null],
+    );
+  });
+
   test(
     'toFirestore TIDAK mengandung key sourceBillId (K1 — link lokal murni)',
     () {

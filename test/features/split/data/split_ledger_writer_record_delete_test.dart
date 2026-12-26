@@ -503,6 +503,27 @@ void main() {
       },
     );
 
+    test('urungkan hapus split mengembalikan identitas cloud '
+        'transaksinya', () async {
+      final w = await tercatat();
+      await db
+          .update(db.transactions)
+          .write(
+            const TransactionsCompanion(
+              goalCloudId: Value('g-uuid'),
+              sourceBillCloudId: Value('b-uuid'),
+            ),
+          );
+      final snap = ambil(await w.delete(splitId: 's1', alsoDeleteTx: true));
+      await w.undoDelete(snap);
+      final t = (await txRow('s1'))!;
+      expect([t.goalCloudId, t.sourceBillCloudId], ['g-uuid', 'b-uuid']);
+      expect(
+        jsonDecode((await antrean()).last.data),
+        containsPair('goalCloudId', 'g-uuid'),
+      );
+    });
+
     test(
       'T11.13 · E29: undo setelah logout + login ulang uid SAMA → ditolak diam, nol baris',
       () async {

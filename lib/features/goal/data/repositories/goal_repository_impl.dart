@@ -121,8 +121,9 @@ class GoalRepositoryImpl implements GoalRepository {
         );
       }, onError: const CacheFailure('Gagal menandai tujuan selesai.'));
 
-  /// Transaksi yang tertaut hanya dilepas di HP ini; `goalId` yang tertinggal
-  /// di cloud tidak menunjuk ke mana pun.
+  /// Transaksi yang tertaut hanya dilepas di HP ini. Dokumen cloud-nya masih
+  /// menyebut `goalCloudId` goal ini sampai transaksinya diubah; id itu tidak
+  /// menunjuk ke mana pun.
   @override
   Future<Either<Failure, void>> deleteGoal(int goalId) =>
       _outbox.write((tx) async {

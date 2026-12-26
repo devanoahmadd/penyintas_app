@@ -40,7 +40,8 @@ void main() {
           'isSynced',
           'createdAt',
           'updatedAt',
-          'goalId',
+          'goalCloudId',
+          'sourceBillCloudId',
         },
       );
     },

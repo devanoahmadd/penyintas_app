@@ -3,6 +3,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/sync/pending_docs.dart';
 import 'package:penyintas_app/features/goal/data/models/goal_model.dart';
 import 'package:penyintas_app/features/goal/domain/entities/goal_entity.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/transaction_links.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 import 'package:uuid/uuid.dart';
 
@@ -17,8 +18,8 @@ abstract class GoalLocalDatasource {
     required DateTime targetDate,
   });
 
-  /// Jumlah transaksi yang berubah; 0 = transaksinya tidak ada. Transaksinya
-  /// ditandai belum terkirim.
+  /// Jumlah transaksi yang berubah; 0 = transaksi atau goalnya tidak ada.
+  /// Transaksinya ditandai belum terkirim.
   Future<int> linkTransaction({required String txId, required int goalId});
   Future<int> unlinkTransaction(String txId);
 
@@ -134,16 +135,23 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
   }
 
   @override
-  Future<int> linkTransaction({required String txId, required int goalId}) =>
-      _tulisTautan(txId, goalId);
+  Future<int> linkTransaction({
+    required String txId,
+    required int goalId,
+  }) async {
+    final goal = await cloudIdOfGoal(_db, goalId);
+    if (!goal.exists) return 0;
+    return _tulisTautan(txId, goalId, goal.cloudId);
+  }
 
   @override
-  Future<int> unlinkTransaction(String txId) => _tulisTautan(txId, null);
+  Future<int> unlinkTransaction(String txId) => _tulisTautan(txId, null, null);
 
-  Future<int> _tulisTautan(String txId, int? goalId) =>
+  Future<int> _tulisTautan(String txId, int? goalId, String? goalCloudId) =>
       (_db.update(_db.transactions)..where((t) => t.txId.equals(txId))).write(
         TransactionsCompanion(
           goalId: Value(goalId),
+          goalCloudId: Value(goalCloudId),
           updatedAt: Value(DateTime.now()),
           isSynced: const Value(false),
         ),
@@ -168,9 +176,20 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
 
   @override
   Future<void> deleteGoal(int goalId) async {
-    // Unlink semua transaksi yang terkait dulu
-    await (_db.update(_db.transactions)..where((t) => t.goalId.equals(goalId)))
-        .write(const TransactionsCompanion(goalId: Value(null)));
+    // Lepas semua transaksi yang terkait dulu, termasuk yang baru punya
+    // identitas cloud-nya. `updatedAt`, `isSynced`, dan antrean tidak disentuh.
+    final cloudId = await firestoreIdOf(goalId);
+    await (_db.update(_db.transactions)..where(
+          (t) => cloudId == null || cloudId.isEmpty
+              ? t.goalId.equals(goalId)
+              : t.goalId.equals(goalId) | t.goalCloudId.equals(cloudId),
+        ))
+        .write(
+          const TransactionsCompanion(
+            goalId: Value(null),
+            goalCloudId: Value(null),
+          ),
+        );
     // Hapus goal
     await (_db.delete(_db.goals)..where((g) => g.id.equals(goalId))).go();
   }

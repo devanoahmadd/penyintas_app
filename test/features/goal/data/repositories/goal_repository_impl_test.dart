@@ -70,7 +70,7 @@ void main() {
   }
 
   final lama = DateTime(2026, 9, 3);
-  Future<void> sisipTx(String id, {int? goalId}) => db
+  Future<void> sisipTx(String id, {int? goalId, String? goalCloudId}) => db
       .into(db.transactions)
       .insert(
         TransactionsCompanion.insert(
@@ -83,8 +83,12 @@ void main() {
           updatedAt: lama,
           isSynced: const Value(true),
           goalId: Value(goalId),
+          goalCloudId: Value(goalCloudId),
         ),
       );
+  Future<List<String>> jalurAntrean() async => [
+    for (final q in await antrean()) q.collectionPath,
+  ];
   Future<Transaction> tx(String id) =>
       (db.select(db.transactions)..where((t) => t.txId.equals(id))).getSingle();
 
@@ -147,7 +151,7 @@ void main() {
   });
 
   test('tautkan → transaksi isSynced false, updatedAt baru, item update memuat '
-      'goalId', () async {
+      'goalCloudId', () async {
     final g = await goal();
     await sisipTx('a');
     await sisipTx('b');
@@ -164,11 +168,11 @@ void main() {
       (q.operation, q.collectionPath),
       (SyncOperation.update, 'users/u1/transactions/a'),
     );
-    expect(isi(q)['goalId'], g.id);
+    expect(isi(q)['goalCloudId'], g.firestoreId);
     expect(isi(q)['updatedAt'], a.updatedAt.toIso8601String());
   });
 
-  test('lepas → item update dengan goalId null', () async {
+  test('lepas → item update dengan goalCloudId null', () async {
     final g = await goal();
     await sisipTx('a', goalId: g.id);
     await repo.unlinkTransaction('a');
@@ -177,8 +181,72 @@ void main() {
     expect(a.updatedAt.isAfter(lama), isTrue);
     final q = (await antrean()).single;
     expect(q.operation, SyncOperation.update);
-    expect(isi(q).containsKey('goalId'), isTrue);
-    expect(isi(q)['goalId'], isNull);
+    expect(isi(q), containsPair('goalCloudId', null));
+  });
+
+  test('tautkan dan lepas menulis kedua kolom', () async {
+    final g = await goal();
+    await sisipTx('a');
+    await repo.linkTransaction(txId: 'a', goalId: g.id);
+    var a = await tx('a');
+    expect([a.goalId, a.goalCloudId], [g.id, g.firestoreId]);
+    expect(isi((await antrean()).last)['goalCloudId'], g.firestoreId);
+    await repo.unlinkTransaction('a');
+    a = await tx('a');
+    expect([a.goalId, a.goalCloudId], [null, null]);
+    expect(isi((await antrean()).last), containsPair('goalCloudId', null));
+  });
+
+  test('tautkan ke goal yang tidak ada → gagal, nol tulisan', () async {
+    await sisipTx('a');
+    final sebelum = await tx('a');
+    final r = await repo.linkTransaction(txId: 'a', goalId: 99);
+    expect(r.isLeft(), isTrue);
+    expect(await tx('a'), sebelum);
+    expect(await antrean(), isEmpty);
+  });
+
+  test('tautkan ke goal tanpa id cloud → nomor lokal saja, goal tidak diberi '
+      'id', () async {
+    final g = await goal();
+    await db
+        .update(db.goals)
+        .write(const GoalsCompanion(firestoreId: Value(null)));
+    await sisipTx('a', goalCloudId: 'g-basi');
+    await repo.linkTransaction(txId: 'a', goalId: g.id);
+    final a = await tx('a');
+    expect([a.goalId, a.goalCloudId], [g.id, null]);
+    expect((await db.select(db.goals).getSingle()).firestoreId, isNull);
+  });
+
+  test('hapus goal melepas juga baris yang hanya punya id cloud, tanpa antrean '
+      'transaksi', () async {
+    final g = await goal();
+    await db
+        .update(db.goals)
+        .write(const GoalsCompanion(firestoreId: Value('g-uuid')));
+    await sisipTx('a', goalId: g.id, goalCloudId: 'g-uuid');
+    await sisipTx('b', goalCloudId: 'g-uuid');
+    await sisipTx('c', goalCloudId: 'g-lain');
+    await repo.deleteGoal(g.id);
+    final (a, b, c) = (await tx('a'), await tx('b'), await tx('c'));
+    expect([a.goalId, a.goalCloudId, b.goalCloudId], [null, null, null]);
+    expect([a.isSynced, b.isSynced], [true, true]);
+    expect([a.updatedAt, b.updatedAt], [lama, lama]);
+    expect(c.goalCloudId, 'g-lain');
+    expect(await jalurAntrean(), ['users/u1/goals/g-uuid']);
+  });
+
+  test('hapus goal yang id cloud-nya kosong → id cloud kosong tidak ikut '
+      'dicocokkan', () async {
+    final g = await goal();
+    await db
+        .update(db.goals)
+        .write(const GoalsCompanion(firestoreId: Value('')));
+    await sisipTx('a', goalId: 77, goalCloudId: '');
+    await repo.deleteGoal(g.id);
+    final a = await tx('a');
+    expect([a.goalId, a.goalCloudId], [77, '']);
   });
 
   test('tautkan atau lepas transaksi yang tidak ada → Left, antrean '

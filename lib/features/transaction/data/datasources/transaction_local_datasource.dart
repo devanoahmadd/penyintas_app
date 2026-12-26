@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/transaction_links.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 
 abstract class TransactionLocalDataSource {
+  /// Identitas cloud goal dan tagihannya diisi di sini ([withCloudLinks]), jadi
+  /// pemanggil WAJIB sudah di dalam transaksi Drift bersama antreannya.
   Future<void> saveTransaction(TransactionModel model);
 
   /// Jumlah baris yang berubah; 0 = transaksinya sudah tidak ada. Tidak pernah
@@ -58,9 +61,12 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
   final AppDatabase _db;
 
   @override
-  Future<void> saveTransaction(TransactionModel model) => _db
-      .into(_db.transactions)
-      .insertOnConflictUpdate(model.toDriftCompanion());
+  Future<void> saveTransaction(TransactionModel model) async {
+    final tertaut = await withCloudLinks(_db, model);
+    await _db
+        .into(_db.transactions)
+        .insertOnConflictUpdate(tertaut.toDriftCompanion());
+  }
 
   @override
   Future<int> updateTransaction(TransactionModel model) =>

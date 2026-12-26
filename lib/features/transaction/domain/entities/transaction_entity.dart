@@ -15,6 +15,8 @@ class TransactionEntity extends Equatable {
     this.goalId,
     this.sourceBillId,
     this.sourceSplitId,
+    this.goalCloudId,
+    this.sourceBillCloudId,
   });
 
   final String id;
@@ -42,6 +44,12 @@ class TransactionEntity extends Equatable {
   /// mengubahnya (pola C1).
   final String? sourceSplitId;
 
+  /// Doc ID Firestore goal dan tagihan yang tertaut — IKUT ke Firestore dan
+  /// bermakna di HP lain, berbeda dari [goalId] dan [sourceBillId]. Terisi
+  /// tanpa nomor lokalnya berarti goal atau tagihannya belum ada di HP ini.
+  final String? goalCloudId;
+  final String? sourceBillCloudId;
+
   /// Sengaja HANYA `isFixed` yang bisa diubah — entity domain ini tidak butuh
   /// `copyWith` umum, dan menambah parameter lain membuka jalan mutasi yang
   /// tak ada pemakainya (YAGNI). Satu-satunya pemakai: gerbang invariant M1
@@ -60,6 +68,8 @@ class TransactionEntity extends Equatable {
     goalId: goalId,
     sourceBillId: sourceBillId,
     sourceSplitId: sourceSplitId,
+    goalCloudId: goalCloudId,
+    sourceBillCloudId: sourceBillCloudId,
   );
 
   @override
@@ -77,6 +87,8 @@ class TransactionEntity extends Equatable {
     goalId,
     sourceBillId,
     sourceSplitId,
+    goalCloudId,
+    sourceBillCloudId,
   ];
 }
 
