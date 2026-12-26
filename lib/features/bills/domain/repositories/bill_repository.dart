@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 
 abstract class BillRepository {
   /// Stream bill aktif, terurut jatuh tempo terdekat dulu.
@@ -10,8 +11,14 @@ abstract class BillRepository {
   /// Simpan bill baru. Return id lokal autoincrement (dipakai jadwal notif).
   Future<Either<Failure, int>> createBill(BillModel model);
 
-  /// Update bill existing — [model] WAJIB sudah membawa cloudId.
-  Future<Either<Failure, void>> updateBill(BillModel model);
+  /// [seen] = keadaan tagihan saat form dibuka. Sudah berbeda atau tagihannya
+  /// terhapus → `BillChangedFailure`, tanpa menulis apa pun. Progres dan status
+  /// di [model] diabaikan; keduanya milik pembayaran.
+  Future<Either<Failure, void>> updateBill({
+    required int id,
+    required BillProgress seen,
+    required BillModel model,
+  });
 
   Future<Either<Failure, void>> deleteBill(int id);
 

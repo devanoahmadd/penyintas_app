@@ -23,12 +23,21 @@ final class BillAdded extends BillsEvent {
 }
 
 final class BillUpdated extends BillsEvent {
-  const BillUpdated(this.bill);
+  const BillUpdated({
+    required this.id,
+    required this.seen,
+    required this.model,
+  });
 
-  final BillModel bill;
+  /// PK lokal tagihan yang diubah.
+  final int id;
+
+  /// Keadaan tagihan saat form dibuka, bukan keadaan terkini di bloc.
+  final BillProgress seen;
+  final BillModel model;
 
   @override
-  List<Object?> get props => [bill];
+  List<Object?> get props => [id, seen, model];
 }
 
 final class BillDeleted extends BillsEvent {

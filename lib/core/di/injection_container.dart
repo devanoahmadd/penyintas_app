@@ -822,7 +822,7 @@ void _initBills() {
       local: sl(),
       remote: sl(),
       networkInfo: sl(),
-      auth: sl(),
+      outbox: sl(),
       session: sl(),
     ),
   );

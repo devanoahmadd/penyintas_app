@@ -8,6 +8,7 @@ import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_sche
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/create_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/delete_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/update_bill_usecase.dart';
@@ -93,6 +94,8 @@ BillEntity _makeBill({
   createdAt: createdAt ?? DateTime(2026, 7, 1),
   updatedAt: updatedAt ?? DateTime(2026, 7, 1),
 );
+
+final _seen = BillProgress.of(_makeBill());
 
 UndoSnapshot _snapshotUndo({String? txId}) => UndoSnapshot(
   billId: 7,
@@ -195,6 +198,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const NoParams());
     registerFallbackValue(FakeBillModel());
+    registerFallbackValue(_seen);
     registerFallbackValue(FakeTransactionEntity());
     registerFallbackValue(BillStatus.active);
     registerFallbackValue(DateTime(2026));
@@ -314,12 +318,23 @@ void main() {
       build: buildBloc,
       setUp: () {
         when(
-          () => mockUpdateBill(any()),
+          () => mockUpdateBill(
+            id: any(named: 'id'),
+            seen: any(named: 'seen'),
+            model: any(named: 'model'),
+          ),
         ).thenAnswer((_) async => const Right(null));
       },
-      act: (bloc) => bloc.add(BillUpdated(_makeBillModel())),
+      act: (bloc) =>
+          bloc.add(BillUpdated(id: 7, seen: _seen, model: _makeBillModel())),
       verify: (_) {
-        verify(() => mockUpdateBill(any())).called(1);
+        verify(
+          () => mockUpdateBill(
+            id: 7,
+            seen: _seen,
+            model: any(named: 'model'),
+          ),
+        ).called(1);
       },
     );
   });
@@ -995,10 +1010,15 @@ void main() {
       build: buildBloc,
       setUp: () {
         when(
-          () => mockUpdateBill(any()),
+          () => mockUpdateBill(
+            id: any(named: 'id'),
+            seen: any(named: 'seen'),
+            model: any(named: 'model'),
+          ),
         ).thenAnswer((_) async => const Right(null));
       },
-      act: (bloc) => bloc.add(BillUpdated(_makeBillModel())),
+      act: (bloc) =>
+          bloc.add(BillUpdated(id: 7, seen: _seen, model: _makeBillModel())),
       verify: (_) {
         verify(
           () => mockScheduler.rescheduleAll(
@@ -1412,9 +1432,14 @@ void main() {
       build: buildBloc,
       seed: () => seedSukses,
       setUp: () => when(
-        () => mockUpdateBill(any()),
+        () => mockUpdateBill(
+          id: any(named: 'id'),
+          seen: any(named: 'seen'),
+          model: any(named: 'model'),
+        ),
       ).thenAnswer((_) async => const Left(CacheFailure('db mati'))),
-      act: (bloc) => bloc.add(BillUpdated(_makeBillModel())),
+      act: (bloc) =>
+          bloc.add(BillUpdated(id: 7, seen: _seen, model: _makeBillModel())),
       expect: () => [
         gagalTulis(BillWriteAction.update, const CacheFailure('db mati')),
       ],

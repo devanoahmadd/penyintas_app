@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/sync/pending_docs.dart';
@@ -25,10 +23,12 @@ abstract class BillLocalDatasource {
   /// membawa satu. Return id lokal autoincrement — dipakai jadwal notif.
   Future<int> createBill(BillModel model);
 
-  /// Update baris existing, dicocokkan **by cloudId** (BillModel tidak
-  /// membawa id lokal). WAJIB dipanggil hanya untuk model yang cloudId-nya
-  /// sudah terisi (mis. hasil createBill/findById).
-  Future<void> updateBill(BillModel model);
+  /// Jumlah baris yang berubah; 0 = tagihannya tidak ada. `cloudId`,
+  /// `createdAt`, `installmentsPaid`, dan `status` di [model] tidak ditulis.
+  Future<int> updateBill(int id, BillModel model);
+
+  /// Id cloud tagihan ini; dibuat dan disimpan bila masih kosong.
+  Future<String> ensureCloudId(int id);
 
   Future<void> deleteBill(int id);
 
@@ -65,13 +65,6 @@ abstract class BillLocalDatasource {
     required String uid,
     required Set<String> pendingBefore,
     required void Function() ensureCurrent,
-  });
-
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
   });
 
   Future<bool> hasAnyBills();
@@ -143,9 +136,26 @@ class BillLocalDatasourceImpl implements BillLocalDatasource {
   }
 
   @override
-  Future<void> updateBill(BillModel model) => (_db.update(
-    _db.bills,
-  )..where((b) => b.cloudId.equals(model.cloudId!))).write(model.toCompanion());
+  Future<int> updateBill(int id, BillModel model) =>
+      (_db.update(_db.bills)..where((b) => b.id.equals(id))).write(
+        model.toCompanion().copyWith(
+          cloudId: const Value.absent(),
+          createdAt: const Value.absent(),
+          installmentsPaid: const Value.absent(),
+          status: const Value.absent(),
+        ),
+      );
+
+  @override
+  Future<String> ensureCloudId(int id) async {
+    final ada = (await findById(id))?.cloudId;
+    if (ada != null && ada.isNotEmpty) return ada;
+    final baru = _uuid.v4();
+    await (_db.update(_db.bills)..where((b) => b.id.equals(id))).write(
+      BillsCompanion(cloudId: Value(baru)),
+    );
+    return baru;
+  }
 
   @override
   Future<void> deleteBill(int id) =>
@@ -207,26 +217,6 @@ class BillLocalDatasourceImpl implements BillLocalDatasource {
       }
       ensureCurrent();
     });
-  }
-
-  @override
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
-  }) async {
-    await _db
-        .into(_db.syncQueue)
-        .insert(
-          SyncQueueCompanion(
-            itemId: Value(itemId),
-            collectionPath: Value(collectionPath),
-            data: Value(jsonEncode(data)),
-            operation: Value(operation),
-            createdAt: Value(DateTime.now()),
-          ),
-        );
   }
 
   @override

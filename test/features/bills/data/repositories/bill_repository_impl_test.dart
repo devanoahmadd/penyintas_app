@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:dartz/dartz.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:drift/drift.dart' show OrderingTerm, Value;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
@@ -7,30 +10,32 @@ import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
-import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_local_datasource.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_remote_datasource.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/data/repositories/bill_repository_impl.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 
-class MockBillLocalDatasource extends Mock implements BillLocalDatasource {}
+import '../../../../helpers/penulis.dart';
 
-class MockBillRemoteDatasource extends Mock implements BillRemoteDatasource {}
+class _Remote extends Mock implements BillRemoteDatasource {}
 
-class MockNetworkInfo extends Mock implements NetworkInfo {}
+class _Network extends Mock implements NetworkInfo {}
 
-class MockFirebaseAuth extends Mock implements FirebaseAuth {}
+/// Menjalankan [sesudahSimpan] tepat sesudah baris tagihan ditulis.
+class _LokalMenyela extends BillLocalDatasourceImpl {
+  _LokalMenyela(super.db);
+  void Function() sesudahSimpan = () {};
 
-class MockUser extends Mock implements User {}
+  @override
+  Future<int> createBill(BillModel model) async {
+    final id = await super.createBill(model);
+    sesudahSimpan();
+    return id;
+  }
+}
 
-class MockSessionGuard extends Mock implements SessionGuard {}
-
-class FakeBillModel extends Fake implements BillModel {}
-
-/// Builder model bill untuk fixture test (mirror
-/// test/features/bills/data/bill_local_datasource_test.dart) — semua field
-/// wajib entity diisi nilai default masuk akal, override lewat parameter.
 BillModel _billModel({
   String? cloudId,
   String name = 'Kos Bu Tini',
@@ -70,349 +75,224 @@ BillModel _billModel({
 );
 
 void main() {
-  setUpAll(() {
-    registerFallbackValue(() {});
-    registerFallbackValue(FakeBillModel());
-    registerFallbackValue(SyncOperation.create);
-  });
-
+  late AppDatabase db;
+  late AuthTiruan auth;
+  late _LokalMenyela local;
+  late _Remote remote;
+  late _Network network;
   late BillRepositoryImpl repo;
-  late MockBillLocalDatasource local;
-  late MockBillRemoteDatasource remote;
-  late MockNetworkInfo network;
-  late MockFirebaseAuth auth;
-  late MockUser user;
-
-  const tUid = 'uid123';
-  final tModel = _billModel(cloudId: 'c1');
-  const tPath = 'users/uid123/bills/c1';
 
   setUp(() {
-    local = MockBillLocalDatasource();
-    remote = MockBillRemoteDatasource();
-    network = MockNetworkInfo();
-    auth = MockFirebaseAuth();
-    user = MockUser();
-    when(() => user.uid).thenReturn(tUid);
-    when(() => auth.currentUser).thenReturn(user);
-    final session = MockSessionGuard();
-    when(() => session.capture()).thenReturn(const SessionToken(tUid, 0));
+    db = AppDatabase(NativeDatabase.memory());
+    auth = authDengan('u1');
+    local = _LokalMenyela(db);
+    remote = _Remote();
+    network = _Network();
+    when(() => network.isConnected).thenAnswer((_) async => true);
     repo = BillRepositoryImpl(
       local: local,
       remote: remote,
       networkInfo: network,
-      auth: auth,
-      session: session,
+      outbox: penulis(db, auth),
+      session: SessionGuard(db: db, auth: auth),
     );
-    when(() => local.pendingIds(any())).thenAnswer((_) async => {});
   });
+  tearDown(() => db.close());
 
-  group('createBill (local-first, re-fetch cloudId)', () {
-    setUp(() {
-      when(() => local.createBill(any())).thenAnswer((_) async => 5);
-      when(() => local.findById(5)).thenAnswer((_) async => tModel);
-    });
+  Future<List<SyncQueueData>> antrean() =>
+      (db.select(db.syncQueue)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+  Map<String, dynamic> isi(SyncQueueData q) =>
+      jsonDecode(q.data) as Map<String, dynamic>;
+  Future<List<Bill>> baris() => db.select(db.bills).get();
+  Failure? gagal(Either<Failure, dynamic> r) => r.fold((f) => f, (_) => null);
 
-    test('(a) online sukses → remote.saveBill dipanggil', () async {
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(() => remote.saveBill(any())).thenAnswer((_) async {});
+  /// Tagihan yang sudah terkirim: antreannya kosong.
+  Future<BillEntity> tagihan({String? cloudId = 'c1'}) async {
+    final id = await local.createBill(_billModel(cloudId: cloudId));
+    if (cloudId == null) {
+      await db
+          .update(db.bills)
+          .write(const BillsCompanion(cloudId: Value(null)));
+    }
+    return (await local.findEntityById(id))!;
+  }
 
-      final result = await repo.createBill(_billModel());
-
-      expect(result, const Right<Failure, int>(5));
-      verify(() => local.createBill(any())).called(1);
-      verify(() => local.findById(5)).called(1);
-      verify(() => remote.saveBill(tModel)).called(1);
-      verifyNever(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      );
-    });
-
-    test(
-      '(b) offline → enqueue dengan collectionPath PENUH (bukan {uid})',
-      () async {
-        when(() => network.isConnected).thenAnswer((_) async => false);
-        when(
-          () => local.addToSyncQueue(
-            itemId: any(named: 'itemId'),
-            collectionPath: any(named: 'collectionPath'),
-            data: any(named: 'data'),
-            operation: any(named: 'operation'),
-          ),
-        ).thenAnswer((_) async {});
-
-        final result = await repo.createBill(_billModel());
-
-        expect(result, const Right<Failure, int>(5));
-        verifyNever(() => remote.saveBill(any()));
-        verify(
-          () => local.addToSyncQueue(
-            itemId: 'c1',
-            collectionPath: tPath,
-            data: tModel.toFirestore(),
-            operation: SyncOperation.create,
-          ),
-        ).called(1);
-      },
+  test('buat → mengembalikan id lokal dan mengantre create '
+      'bills/<cloudId>', () async {
+    final r = await repo.createBill(_billModel());
+    final b = (await baris()).single;
+    expect(r, Right<Failure, int>(b.id));
+    final q = (await antrean()).single;
+    expect(b.cloudId, isNotEmpty);
+    expect(
+      (q.operation, q.collectionPath, q.itemId),
+      (SyncOperation.create, 'users/u1/bills/${b.cloudId}', b.cloudId),
     );
-
-    test('(c) belum login (uid null) → tak enqueue, tak push', () async {
-      when(() => auth.currentUser).thenReturn(null);
-      when(() => network.isConnected).thenAnswer((_) async => true);
-
-      final result = await repo.createBill(_billModel());
-
-      expect(result, const Right<Failure, int>(5));
-      verifyNever(() => remote.saveBill(any()));
-      verifyNever(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      );
-    });
-
-    test('online tapi remote gagal → fallback queue, tetap Right', () async {
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(
-        () => remote.saveBill(any()),
-      ).thenThrow(const ServerException('boom'));
-      when(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      ).thenAnswer((_) async {});
-
-      final result = await repo.createBill(_billModel());
-
-      expect(
-        result,
-        const Right<Failure, int>(5),
-        reason: 'local-first: kegagalan remote tak menggagalkan operasi',
-      );
-      verify(
-        () => local.addToSyncQueue(
-          itemId: 'c1',
-          collectionPath: tPath,
-          data: tModel.toFirestore(),
-          operation: SyncOperation.create,
-        ),
-      ).called(1);
-    });
-
-    test('lokal gagal → Left(CacheFailure), tanpa remote', () async {
-      when(() => local.createBill(any())).thenThrow(Exception('disk penuh'));
-
-      final result = await repo.createBill(_billModel());
-
-      expect(result.isLeft(), isTrue);
-      result.fold((f) => expect(f, isA<CacheFailure>()), (_) {});
-      verifyNever(() => remote.saveBill(any()));
-    });
+    expect(isi(q)['name'], 'Kos Bu Tini');
   });
 
-  group('updateBill (local-first, model sudah bawa cloudId)', () {
-    test('online → update lokal dulu, lalu push', () async {
-      when(() => local.updateBill(tModel)).thenAnswer((_) async {});
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(() => remote.saveBill(any())).thenAnswer((_) async {});
-
-      final result = await repo.updateBill(tModel);
-
-      expect(result, const Right<Failure, void>(null));
-      verifyInOrder([
-        () => local.updateBill(tModel),
-        () => remote.saveBill(tModel),
-      ]);
-    });
-
-    test('offline → enqueue update', () async {
-      when(() => local.updateBill(tModel)).thenAnswer((_) async {});
-      when(() => network.isConnected).thenAnswer((_) async => false);
-      when(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      ).thenAnswer((_) async {});
-
-      final result = await repo.updateBill(tModel);
-
-      expect(result, const Right<Failure, void>(null));
-      verify(
-        () => local.addToSyncQueue(
-          itemId: 'c1',
-          collectionPath: tPath,
-          data: tModel.toFirestore(),
-          operation: SyncOperation.update,
-        ),
-      ).called(1);
-    });
+  test('ubah → item update berisi baris tersimpan', () async {
+    final b = await tagihan();
+    final r = await repo.updateBill(
+      id: b.id,
+      seen: BillProgress.of(b),
+      model: _billModel(name: 'Kos baru', dueDate: DateTime(2026, 8, 9)),
+    );
+    expect(r, const Right<Failure, void>(null));
+    final kini = (await baris()).single;
+    expect((kini.name, kini.dueDate), ('Kos baru', DateTime(2026, 8, 9)));
+    final q = (await antrean()).single;
+    expect(
+      (q.operation, q.collectionPath),
+      (SyncOperation.update, 'users/u1/bills/c1'),
+    );
+    expect(isi(q), BillModel.fromRow(kini).toFirestore());
   });
 
-  group('deleteBill (fetch cloudId SEBELUM delete lokal)', () {
-    test('online → cloudId diambil dulu, lalu remote delete', () async {
-      when(() => local.findById(3)).thenAnswer((_) async => tModel);
-      when(() => local.deleteBill(3)).thenAnswer((_) async {});
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(() => remote.deleteBill('c1')).thenAnswer((_) async {});
+  test('ubah tagihan yang sudah dihapus → BillChangedFailure, antrean '
+      'kosong', () async {
+    final b = await tagihan();
+    await db.delete(db.bills).go();
+    final r = await repo.updateBill(
+      id: b.id,
+      seen: BillProgress.of(b),
+      model: _billModel(),
+    );
+    expect(gagal(r), isA<BillChangedFailure>());
+    expect(await antrean(), isEmpty);
+  });
 
-      final result = await repo.deleteBill(3);
+  test('ubah sesudah tagihan dibayar (seen lama) → BillChangedFailure, baris '
+      'dan antrean tidak berubah', () async {
+    final b = await tagihan();
+    await db
+        .update(db.bills)
+        .write(
+          BillsCompanion(
+            dueDate: Value(DateTime(2026, 9, 5)),
+            installmentsPaid: const Value(1),
+          ),
+        );
+    final sebelum = await baris();
+    final r = await repo.updateBill(
+      id: b.id,
+      seen: BillProgress.of(b),
+      model: _billModel(name: 'Kos baru'),
+    );
+    expect(gagal(r), isA<BillChangedFailure>());
+    expect(await baris(), sebelum);
+    expect(await antrean(), isEmpty);
+  });
 
-      expect(result, const Right<Failure, void>(null));
-      verifyInOrder([
-        () => local.findById(3),
-        () => local.deleteBill(3),
-        () => remote.deleteBill('c1'),
-      ]);
-    });
+  test('ubah dengan installmentsPaid dan status lama di model → kedua kolom '
+      'tidak tertimpa', () async {
+    final b = await tagihan();
+    await db
+        .update(db.bills)
+        .write(const BillsCompanion(installmentsPaid: Value(4)));
+    final kini = (await local.findEntityById(b.id))!;
+    await repo.updateBill(
+      id: b.id,
+      seen: BillProgress.of(kini),
+      model: _billModel(installmentsPaid: 0, status: BillStatus.completed),
+    );
+    final sesudah = (await baris()).single;
+    expect((sesudah.installmentsPaid, sesudah.status), (4, 'active'));
+    expect(isi((await antrean()).single)['installmentsPaid'], 4);
+  });
 
-    test('offline → enqueue delete dengan data kosong', () async {
-      when(() => local.findById(3)).thenAnswer((_) async => tModel);
-      when(() => local.deleteBill(3)).thenAnswer((_) async {});
-      when(() => network.isConnected).thenAnswer((_) async => false);
-      when(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      ).thenAnswer((_) async {});
+  test('ubah tagihan tanpa cloudId → UUID dibuat, baris dan item memakai id '
+      'yang sama', () async {
+    final b = await tagihan(cloudId: null);
+    await repo.updateBill(
+      id: b.id,
+      seen: BillProgress.of(b),
+      model: _billModel(),
+    );
+    final cloudId = (await baris()).single.cloudId;
+    expect(cloudId, isNotEmpty);
+    expect((await antrean()).single.collectionPath, 'users/u1/bills/$cloudId');
+  });
 
-      final result = await repo.deleteBill(3);
+  test('hapus → item delete dengan cloudId yang benar', () async {
+    final b = await tagihan();
+    expect(await repo.deleteBill(b.id), const Right<Failure, void>(null));
+    expect(await baris(), isEmpty);
+    final q = (await antrean()).single;
+    expect(
+      (q.operation, q.collectionPath),
+      (SyncOperation.delete, 'users/u1/bills/c1'),
+    );
+  });
 
-      expect(result, const Right<Failure, void>(null));
-      verifyNever(() => remote.deleteBill(any()));
-      verify(
-        () => local.addToSyncQueue(
-          itemId: 'c1',
-          collectionPath: tPath,
-          data: const <String, dynamic>{},
-          operation: SyncOperation.delete,
-        ),
-      ).called(1);
-    });
+  test('hapus tanpa cloudId → hanya lokal; hapus yang sudah tiada → '
+      'berhasil tanpa antrean', () async {
+    final b = await tagihan(cloudId: null);
+    for (var i = 0; i < 2; i++) {
+      expect(await repo.deleteBill(b.id), const Right<Failure, void>(null));
+    }
+    expect(await baris(), isEmpty);
+    expect(await antrean(), isEmpty);
+  });
 
-    test('cloudId null (belum tersinkron) → tak enqueue, tak remote', () async {
-      final tNoCloud = _billModel();
-      when(() => local.findById(3)).thenAnswer((_) async => tNoCloud);
-      when(() => local.deleteBill(3)).thenAnswer((_) async {});
+  test('sesi berganti di tengah → tagihan tidak tersimpan', () async {
+    final lain = UserTiruan();
+    when(() => lain.uid).thenReturn('u2');
+    local.sesudahSimpan = () => when(() => auth.currentUser).thenReturn(lain);
+    final r = await repo.createBill(_billModel());
+    expect(gagal(r), isA<SessionChangedFailure>());
+    expect(await baris(), isEmpty);
+    expect(await antrean(), isEmpty);
+  });
 
-      final result = await repo.deleteBill(3);
-
-      expect(result, const Right<Failure, void>(null));
-      verifyNever(() => remote.deleteBill(any()));
-      verifyNever(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      );
-    });
+  test('remote tidak dipanggil saat menulis', () async {
+    final id = (await repo.createBill(_billModel())).getOrElse(() => 0);
+    final b = (await local.findEntityById(id))!;
+    await repo.updateBill(
+      id: id,
+      seen: BillProgress.of(b),
+      model: _billModel(),
+    );
+    await repo.deleteBill(id);
+    expect(await antrean(), hasLength(3));
+    verifyZeroInteractions(remote);
   });
 
   group('syncBillsFromRemote (pull-all-on-first-sync)', () {
-    test('(d) lokal sudah berisi → Right(0), remote TIDAK disentuh', () async {
-      when(() => local.hasAnyBills()).thenAnswer((_) async => true);
-
-      final result = await repo.syncBillsFromRemote();
-
-      expect(result, const Right<Failure, int>(0));
+    test('lokal sudah berisi → Right(0), remote TIDAK disentuh', () async {
+      await tagihan();
+      expect(await repo.syncBillsFromRemote(), const Right<Failure, int>(0));
       verifyNever(() => remote.getBills());
     });
 
     test('lokal kosong + offline → Right(0), remote TIDAK disentuh', () async {
-      when(() => local.hasAnyBills()).thenAnswer((_) async => false);
       when(() => network.isConnected).thenAnswer((_) async => false);
-
-      final result = await repo.syncBillsFromRemote();
-
-      expect(result, const Right<Failure, int>(0));
+      expect(await repo.syncBillsFromRemote(), const Right<Failure, int>(0));
       verifyNever(() => remote.getBills());
     });
 
-    test('lokal kosong + online → pull semua, upsert, Right(n)', () async {
-      when(() => local.hasAnyBills()).thenAnswer((_) async => false);
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(() => remote.getBills()).thenAnswer((_) async => [tModel]);
+    test('lokal kosong + online → pull semua, Right(n)', () async {
       when(
-        () => local.upsertFromRemote(
-          any(),
-          uid: any(named: 'uid'),
-          pendingBefore: any(named: 'pendingBefore'),
-          ensureCurrent: any(named: 'ensureCurrent'),
-        ),
-      ).thenAnswer((_) async {});
-
-      final result = await repo.syncBillsFromRemote();
-
-      expect(result, const Right<Failure, int>(1));
-      verify(
-        () => local.upsertFromRemote(
-          [tModel],
-          uid: any(named: 'uid'),
-          pendingBefore: any(named: 'pendingBefore'),
-          ensureCurrent: any(named: 'ensureCurrent'),
-        ),
-      ).called(1);
+        () => remote.getBills(),
+      ).thenAnswer((_) async => [_billModel(cloudId: 'c1')]);
+      expect(await repo.syncBillsFromRemote(), const Right<Failure, int>(1));
+      expect((await baris()).single.cloudId, 'c1');
+      expect(await antrean(), isEmpty);
     });
 
-    test('remote kosong → Right(0) tanpa upsert', () async {
-      when(() => local.hasAnyBills()).thenAnswer((_) async => false);
-      when(() => network.isConnected).thenAnswer((_) async => true);
+    test('remote kosong → Right(0)', () async {
       when(() => remote.getBills()).thenAnswer((_) async => const []);
-
-      final result = await repo.syncBillsFromRemote();
-
-      expect(result, const Right<Failure, int>(0));
-      verifyNever(
-        () => local.upsertFromRemote(
-          any(),
-          uid: any(named: 'uid'),
-          pendingBefore: any(named: 'pendingBefore'),
-          ensureCurrent: any(named: 'ensureCurrent'),
-        ),
-      );
+      expect(await repo.syncBillsFromRemote(), const Right<Failure, int>(0));
     });
 
     test('remote melempar ServerException → Left(ServerFailure)', () async {
-      when(() => local.hasAnyBills()).thenAnswer((_) async => false);
-      when(() => network.isConnected).thenAnswer((_) async => true);
       when(() => remote.getBills()).thenThrow(const ServerException('boom'));
-
-      final result = await repo.syncBillsFromRemote();
-
-      expect(result.isLeft(), isTrue);
-      result.fold((f) => expect(f, isA<ServerFailure>()), (_) {});
+      expect(gagal(await repo.syncBillsFromRemote()), isA<ServerFailure>());
     });
   });
 
-  group('watchActiveBills', () {
-    test('memancarkan Right(list) dari local.watchActive()', () async {
-      when(() => local.watchActive()).thenAnswer((_) => Stream.value([]));
-
-      final result = await repo.watchActiveBills().first;
-
-      expect(result.isRight(), isTrue);
-      result.fold(
-        (f) => fail('Seharusnya Right, dapat Left: $f'),
-        (list) => expect(list, isEmpty),
-      );
-    });
+  test('watchActiveBills memancarkan Right(list)', () async {
+    final b = await tagihan();
+    expect((await repo.watchActiveBills().first).getOrElse(() => []), [b]);
   });
 }

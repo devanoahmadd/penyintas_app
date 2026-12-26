@@ -475,6 +475,7 @@
   "bills_form_error_tenor_count": "Enter how many times this bill repeats.",
   "bills_form_error_tenor_end_date": "Pick the last date of the repetition.",
   "bills_form_save_failed": "Couldn't save the bill. Give it another try.",
+  "bills_changed": "This bill has changed. Close it and open it again.",
   "bills_form_save_timeout": "No response yet. Check your bills list before saving again.",
   "bills_form_amount_replace_hint": "Tap a number to replace this amount.",
   "bills_paid_title": "Mark as Paid",

@@ -1188,17 +1188,21 @@ void main() {
   // `undoPayment`. Kalau daftar diam, kedua kegagalan itu tak terlihat sama
   // sekali oleh pengguna.
   group('kanal galat tulis di daftar (§2.6)', () {
-    BillsState gagalTulis(BillWriteAction aksi, {int? billId, int seq = 1}) =>
-        BillsState(
-          status: BillsStatus.success,
-          bills: [buildBill(id: 7, name: 'Wifi Indihome', dueDate: todayStart)],
-          actionFailure: BillActionFailure(
-            aksi: aksi,
-            failure: const CacheFailure('db mati'),
-            seq: seq,
-            billId: billId,
-          ),
-        );
+    BillsState gagalTulis(
+      BillWriteAction aksi, {
+      int? billId,
+      int seq = 1,
+      Failure failure = const CacheFailure('db mati'),
+    }) => BillsState(
+      status: BillsStatus.success,
+      bills: [buildBill(id: 7, name: 'Wifi Indihome', dueDate: todayStart)],
+      actionFailure: BillActionFailure(
+        aksi: aksi,
+        failure: failure,
+        seq: seq,
+        billId: billId,
+      ),
+    );
 
     testWidgets('gagal hapus → snackbar tampil, daftar TETAP tergambar', (
       tester,
@@ -1432,6 +1436,31 @@ void main() {
       );
       expect(find.byType(BillItem), findsOneWidget);
     });
+
+    for (final (nama, failure, teks) in [
+      ('BillChangedFailure → billsChanged', const BillChangedFailure(), true),
+      ('sesi berganti → diam', const SessionChangedFailure(), false),
+    ]) {
+      testWidgets('gagal UBAH, form sudah ditinggalkan: $nama', (tester) async {
+        whenListen(
+          bloc,
+          Stream<BillsState>.value(
+            gagalTulis(BillWriteAction.update, failure: failure),
+          ),
+          initialState: const BillsState(status: BillsStatus.success),
+        );
+        stubCategoriesLoaded();
+        await tester.pumpWidget(harness());
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          find.text(l10n.billsChanged),
+          teks ? findsOneWidget : findsNothing,
+        );
+        expect(find.text(l10n.billsFormSaveFailed), findsNothing);
+      });
+    }
 
     testWidgets('gagal TAMBAH tiba saat form sudah ditinggalkan → snackbar '
         'tampil di daftar', (tester) async {

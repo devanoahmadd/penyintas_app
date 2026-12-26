@@ -329,7 +329,7 @@ class _BillsListPageState extends State<BillsListPage> {
           listenWhen: (prev, curr) => prev.actionFailure != curr.actionFailure,
           listener: (context, state) {
             final gagal = state.actionFailure;
-            if (gagal == null) return;
+            if (gagal == null || gagal.failure is SessionChangedFailure) return;
             switch (gagal.aksi) {
               case BillWriteAction.delete:
                 _showGagalTulisSnackBar(
@@ -410,7 +410,9 @@ class _BillsListPageState extends State<BillsListPage> {
                 if (ModalRoute.isCurrentOf(context) ?? true) {
                   _showGagalTulisSnackBar(
                     context,
-                    pesan: context.l10n.billsFormSaveFailed,
+                    pesan: gagal.failure is BillChangedFailure
+                        ? context.l10n.billsChanged
+                        : context.l10n.billsFormSaveFailed,
                   );
                 }
               // Tandai-lunas TETAP `break`: sheet-nya punya snackbar sendiri

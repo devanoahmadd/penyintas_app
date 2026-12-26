@@ -15,6 +15,7 @@ import 'package:penyintas_app/features/bills/data/repositories/bill_repository_i
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 
 import '../../../../helpers/antrean.dart';
+import '../../../../helpers/penulis.dart';
 
 class _Auth extends Mock implements FirebaseAuth {}
 
@@ -78,7 +79,7 @@ void main() {
       local: BillLocalDatasourceImpl(db),
       remote: remote,
       networkInfo: network,
-      auth: auth,
+      outbox: penulis(db, auth),
       session: sesi,
     );
   });

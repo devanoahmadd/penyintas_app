@@ -15,6 +15,7 @@ import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/get_bill_reminder_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bill_form_page.dart';
@@ -910,7 +911,11 @@ void main() {
 
       final event = captureLastEvent(tester);
       expect(event, isA<BillUpdated>());
-      final bill = (event as BillUpdated).bill;
+      expect(
+        [(event as BillUpdated).id, event.seen],
+        [initial.id, BillProgress.of(initial)],
+      );
+      final bill = event.model;
       expect(bill.cloudId, 'cloud-7');
       expect(bill.name, 'Kos Bu Tini');
       expect(bill.estimatedAmount, 1200000);
@@ -945,7 +950,7 @@ void main() {
       await isiNominal(tester, '1500000');
       await tapSubmit(tester);
 
-      final bill = (captureLastEvent(tester) as BillUpdated).bill;
+      final bill = (captureLastEvent(tester) as BillUpdated).model;
       expect(
         bill.dueDayOfMonth,
         31,
@@ -971,7 +976,7 @@ void main() {
       await pickDueDate(tester);
       await tapSubmit(tester);
 
-      final bill = (captureLastEvent(tester) as BillUpdated).bill;
+      final bill = (captureLastEvent(tester) as BillUpdated).model;
       expect(
         bill.dueDayOfMonth,
         31,
@@ -999,7 +1004,7 @@ void main() {
       await confirmDatePicker(tester);
       await tapSubmit(tester);
 
-      final bill = (captureLastEvent(tester) as BillUpdated).bill;
+      final bill = (captureLastEvent(tester) as BillUpdated).model;
       expect(bill.dueDayOfMonth, 17);
     });
 
@@ -1059,7 +1064,7 @@ void main() {
         await tapLabel(tester, l10n.billsRecurrenceMonthly);
         await tapSubmit(tester);
 
-        final bill = (captureLastEvent(tester) as BillUpdated).bill;
+        final bill = (captureLastEvent(tester) as BillUpdated).model;
         expect(bill.dueDayOfMonth, bill.dueDate.day);
       },
     );
@@ -1071,7 +1076,7 @@ void main() {
       await tapLabel(tester, l10n.billsRecurrenceNone);
       await tapSubmit(tester);
 
-      final bill = (captureLastEvent(tester) as BillUpdated).bill;
+      final bill = (captureLastEvent(tester) as BillUpdated).model;
       expect(bill.dueDayOfMonth, isNull);
     });
 
@@ -1095,7 +1100,7 @@ void main() {
       await isiNominal(tester, '400000');
       await tapSubmit(tester);
 
-      final bill = (captureLastEvent(tester) as BillUpdated).bill;
+      final bill = (captureLastEvent(tester) as BillUpdated).model;
       expect(bill.dueDayOfMonth, 29);
     });
 
@@ -1119,14 +1124,52 @@ void main() {
 
   /// Bentuk state "gagal tulis" sesudah pemisahan kanal (§2): `status` TETAP
   /// success — itulah yang membuat urutan cabang jadi berbahaya.
-  BillsState gagalTulis(BillWriteAction aksi, {int seq = 1}) => BillsState(
+  BillsState gagalTulis(
+    BillWriteAction aksi, {
+    int seq = 1,
+    Failure failure = const CacheFailure('db mati'),
+  }) => BillsState(
     status: BillsStatus.success,
-    actionFailure: BillActionFailure(
-      aksi: aksi,
-      failure: const CacheFailure('db mati'),
-      seq: seq,
-    ),
+    actionFailure: BillActionFailure(aksi: aksi, failure: failure, seq: seq),
   );
+
+  testWidgets('BillChangedFailure → teks billsChanged, isian tetap ada', (
+    tester,
+  ) async {
+    await pumpPage(tester, bill: billAnchorTerpangkas);
+    await tester.enterText(
+      find.byKey(const ValueKey('bill_form_name')),
+      'Kos baru',
+    );
+    await tapSubmit(tester);
+    stateController.add(
+      gagalTulis(BillWriteAction.update, failure: const BillChangedFailure()),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text(l10n.billsChanged), findsOneWidget);
+    expect(find.text(l10n.billsFormSaveFailed), findsNothing);
+    expect(find.text('Kos baru'), findsOneWidget);
+  });
+
+  testWidgets('sesi berganti → tanpa SnackBar, form bisa ditutup', (
+    tester,
+  ) async {
+    await pumpPage(tester, bill: billAnchorTerpangkas);
+    await tapSubmit(tester);
+    stateController.add(
+      gagalTulis(
+        BillWriteAction.update,
+        failure: const SessionChangedFailure(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 12));
+
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(BillFormPage), findsOneWidget);
+  });
 
   testWidgets('gagal simpan → SnackBar tampil & tombol simpan aktif lagi', (
     tester,
@@ -1754,13 +1797,13 @@ void main() {
 
       final event = captureLastEvent(tester) as BillUpdated;
       expect(
-        event.bill.category,
+        event.model.category,
         'kursus_bahasa',
         reason:
             'kategori yang sudah terhapus tetap milik tagihan ini — mengubah '
             'nominal tak boleh diam-diam mencabutnya',
       );
-      expect(event.bill.estimatedAmount, 900000);
+      expect(event.model.estimatedAmount, 900000);
     },
   );
 
@@ -1827,7 +1870,7 @@ void main() {
       final event = captureLastEvent(tester);
       expect(event, isA<BillUpdated>());
       expect(
-        (event as BillUpdated).bill.category,
+        (event as BillUpdated).model.category,
         'fixed',
         reason: 'kategori lama tersimpan utuh — tak ada yang ditebak',
       );

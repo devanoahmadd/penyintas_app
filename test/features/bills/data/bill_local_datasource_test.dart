@@ -1,5 +1,4 @@
-import 'dart:convert';
-
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
@@ -140,30 +139,33 @@ void main() {
   });
 
   group('updateBill', () {
-    test('match by cloudId — hanya baris bersangkutan yang berubah', () async {
-      final idA = await ds.createBill(_billModel(name: 'A'));
+    test('hanya baris ber-id itu yang berubah; cloudId, createdAt, progres, '
+        'dan status tidak ditulis', () async {
+      final idA = await ds.createBill(_billModel(name: 'A', cloudId: 'a'));
       final idB = await ds.createBill(_billModel(name: 'B'));
-      final foundA = await ds.findById(idA);
-      final foundB = await ds.findById(idB);
 
-      final updatedA = _billModel(
-        cloudId: foundA!.cloudId,
-        name: 'A - diubah',
-        estimatedAmount: foundA.estimatedAmount,
-        dueDate: foundA.dueDate,
-        createdAt: foundA.createdAt,
-        updatedAt: foundA.updatedAt,
+      final n = await ds.updateBill(
+        idA,
+        _billModel(
+          cloudId: 'lain',
+          name: 'A - diubah',
+          installmentsPaid: 9,
+          status: BillStatus.completed,
+          createdAt: DateTime(2020),
+        ),
       );
-      await ds.updateBill(updatedA);
 
-      final refetchedA = await ds.findById(idA);
-      final refetchedB = await ds.findById(idB);
-      expect(refetchedA!.name, 'A - diubah');
+      expect(n, 1);
+      final a = (await ds.findById(idA))!;
       expect(
-        refetchedB!.name,
-        foundB!.name,
-        reason: 'baris lain tidak boleh ikut ter-update',
+        [a.name, a.cloudId, a.installmentsPaid, a.status, a.createdAt],
+        ['A - diubah', 'a', 0, BillStatus.active, DateTime(2026, 7, 1)],
       );
+      expect((await ds.findById(idB))!.name, 'B');
+    });
+
+    test('id tak dikenal → 0', () async {
+      expect(await ds.updateBill(99, _billModel()), 0);
     });
   });
 
@@ -267,20 +269,23 @@ void main() {
     });
   });
 
-  group('addToSyncQueue', () {
-    test('menulis item dengan data ter-encode JSON', () async {
-      await ds.addToSyncQueue(
-        itemId: 'cloud-1',
-        collectionPath: 'users/u1/bills/cloud-1',
-        data: {'name': 'X'},
-        operation: SyncOperation.create,
-      );
-      final items = await db.select(db.syncQueue).get();
-      expect(items, hasLength(1));
-      expect(items.first.itemId, 'cloud-1');
-      expect(items.first.collectionPath, 'users/u1/bills/cloud-1');
-      expect(jsonDecode(items.first.data), {'name': 'X'});
-      expect(items.first.operation, SyncOperation.create);
+  group('ensureCloudId', () {
+    test('kosong atau null → UUID dibuat sekali dan tersimpan', () async {
+      for (final kosong in ['', null]) {
+        final id = await ds.createBill(_billModel());
+        await (db.update(db.bills)..where((b) => b.id.equals(id))).write(
+          BillsCompanion(cloudId: Value(kosong)),
+        );
+        final cloudId = await ds.ensureCloudId(id);
+        expect(_uuidV4.hasMatch(cloudId), isTrue);
+        expect((await ds.findById(id))!.cloudId, cloudId);
+        expect(await ds.ensureCloudId(id), cloudId);
+      }
+    });
+
+    test('sudah terisi → tidak diganti', () async {
+      final id = await ds.createBill(_billModel(cloudId: 'tetap'));
+      expect(await ds.ensureCloudId(id), 'tetap');
     });
   });
 

@@ -58,6 +58,12 @@ class SessionChangedFailure extends Failure {
   const SessionChangedFailure([super.message = '']);
 }
 
+/// Tagihan sudah berubah atau terhapus sejak layar dibuka. Layar memilih teks
+/// dari jenisnya, bukan dari `message`.
+class BillChangedFailure extends Failure {
+  const BillChangedFailure([super.message = '']);
+}
+
 /// Hasil hapus akun belum pasti: bukan gagal, dan bukan berhasil.
 class AccountDeletionUncertainFailure extends Failure {
   const AccountDeletionUncertainFailure([

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
@@ -15,6 +16,7 @@ import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/get_bill_reminder_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/features/bills/presentation/widgets/bill_category_grid.dart';
@@ -128,8 +130,8 @@ class _BillFormPageState extends State<BillFormPage> {
 
   /// Batas menunggu jawaban BLoC sesudah Simpan ditekan.
   ///
-  /// [docs/masalah-produk-tagihan.md §7.4] Hari ini `bill_repository_impl`
-  /// hanya menulis ke Drift lokal di dalam try/catch — selalu selesai cepat,
+  /// [docs/masalah-produk-tagihan.md §7.4] `bill_repository_impl` hanya
+  /// menulis ke Drift lokal; kirimannya milik antrean — selalu selesai cepat,
   /// jadi timer ini tak pernah menyala di jalur normal. Ia ada karena
   /// BENTUK risikonya: tanpa batas, satu jawaban yang tak pernah datang
   /// mengurung pengguna di halaman ini SELAMANYA — back sistem dan back
@@ -739,7 +741,12 @@ class _BillFormPageState extends State<BillFormPage> {
     final model = _buildModel();
     final bloc = context.read<BillsBloc>();
     _seqGalatTerakhir = bloc.state.actionFailure?.seq;
-    bloc.add(_isEdit ? BillUpdated(model) : BillAdded(model));
+    final awal = widget.bill;
+    bloc.add(
+      awal == null
+          ? BillAdded(model)
+          : BillUpdated(id: awal.id, seen: BillProgress.of(awal), model: model),
+    );
     // Navigator.pop() dipanggil via BlocListener setelah simpan berhasil.
 
     // Kiriman baru → hitungan baru. Kiriman kedua sesudah gagal-simpan
@@ -914,9 +921,17 @@ class _BillFormPageState extends State<BillFormPage> {
           // kalau tidak, ia cuma mengantre di belakang kalimat yang sudah
           // berhenti benar. Lihat [_cabutSnackbarWatchdog].
           _cabutSnackbarWatchdog();
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(l10n.billsFormSaveFailed)));
+          // Pengguna sedang keluar dari akunnya; tidak ada yang perlu dikatakan.
+          if (gagal.failure is SessionChangedFailure) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                gagal.failure is BillChangedFailure
+                    ? l10n.billsChanged
+                    : l10n.billsFormSaveFailed,
+              ),
+            ),
+          );
           return;
         }
 

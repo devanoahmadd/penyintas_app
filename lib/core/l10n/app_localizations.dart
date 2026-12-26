@@ -635,6 +635,9 @@ class AppLocalizations {
   String get billsFormErrorTenorEndDate =>
       _t('bills_form_error_tenor_end_date');
   String get billsFormSaveFailed => _t('bills_form_save_failed');
+
+  /// Tagihan berubah atau terhapus sejak form atau sheet-nya dibuka.
+  String get billsChanged => _t('bills_changed');
   String get billsFormSaveTimeout => _t('bills_form_save_timeout');
   String get billsFormAmountReplaceHint => _t('bills_form_amount_replace_hint');
 

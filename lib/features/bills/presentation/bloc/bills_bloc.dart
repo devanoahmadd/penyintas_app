@@ -9,6 +9,7 @@ import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_sche
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/domain/repositories/bill_repository.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/create_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/delete_bill_usecase.dart';
@@ -159,7 +160,11 @@ class BillsBloc extends Bloc<BillsEvent, BillsState> {
   }
 
   Future<void> _onUpdated(BillUpdated event, Emitter<BillsState> emit) async {
-    final result = await _updateBill(event.bill);
+    final result = await _updateBill(
+      id: event.id,
+      seen: event.seen,
+      model: event.model,
+    );
     await result.fold(
       (f) async => emit(_gagalAksi(BillWriteAction.update, f)),
       (_) => _reschedule(),
