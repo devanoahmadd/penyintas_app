@@ -26,7 +26,7 @@ class ChallengeInputs extends Equatable {
   final ChallengeWeek? weekThisWeek;
 
   /// Belanja OPERASIONAL kategori tantangan minggu ini (S-D: `!isFixed` dan
-  /// `sourceBillId IS NULL`). Nol bila belum ada baris/kategori.
+  /// bukan pembayaran tagihan). Nol bila belum ada baris/kategori.
   final int spentThisWeek;
 
   /// Komplemen persis [spentThisWeek] — melayani baris penjelas §7.4.

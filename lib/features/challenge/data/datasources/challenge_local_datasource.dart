@@ -98,9 +98,9 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
   /// perubahan tabel transaksi — menarik baris penuh berarti memateri ulang
   /// tabel paling ramai di app, di HP kelas bawah.
   ///
-  /// `sourceBillId.isNull()` ada di klausa SQL, bukan penyaringan di Dart
-  /// (D19): ia mengurangi baris yang ditarik, dan satu tempat membuat mustahil
-  /// ada jalur proyeksi kedua yang lupa memfilter.
+  /// Pembayaran tagihan disaring di klausa SQL, bukan di Dart (D19): itu
+  /// mengurangi baris yang ditarik, dan [_operasional] yang dipakai bersama
+  /// membuat mustahil ada jalur proyeksi kedua yang lupa memfilter.
   @override
   Future<List<WeeklySpend>> getWeeklySpends(int fromWeekKey) async {
     final t = _db.transactions;
@@ -109,8 +109,7 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
       ..where(
         t.date.isBiggerOrEqualValue(localMidnightOf(fromWeekKey)) &
             t.type.equals('expense') &
-            t.isFixed.equals(false) &
-            t.sourceBillId.isNull(),
+            _operasional(t),
       );
 
     // Pengelompokan di Dart, bukan SQL: GROUP BY minggu lokal butuh
@@ -135,9 +134,17 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
     ];
   }
 
+  /// Belanja sehari-hari: tidak dianggarkan di muka dan bukan pembayaran
+  /// tagihan. "Dari tagihan" = nomor lokal ATAU id cloud tagihannya terisi:
+  /// transaksi dari HP lain hanya membawa id cloud-nya.
+  static Expression<bool> _operasional($TransactionsTable t) =>
+      t.isFixed.equals(false) &
+      t.sourceBillId.isNull() &
+      t.sourceBillCloudId.isNull();
+
   /// S-D — tiga pembacaan yang WAJIB saling melengkapi:
-  ///   dihitung   = !isFixed && sourceBillId IS NULL
-  ///   dikecualikan = isFixed || sourceBillId IS NOT NULL   ← komplemen persis
+  ///   dihitung     = [_operasional]
+  ///   dikecualikan = NOT [_operasional]   ← komplemen persis
   ///   total      = tanpa syarat tambahan
   /// Invariannya diuji: `dihitung + dikecualikan == total`.
   @override
@@ -183,7 +190,7 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
         t.category.equals(category) &
         t.type.equals('expense');
 
-    final operasional = t.isFixed.equals(false) & t.sourceBillId.isNull();
+    final operasional = _operasional(t);
 
     final q = _db.selectOnly(t)
       ..addColumns([jumlah])

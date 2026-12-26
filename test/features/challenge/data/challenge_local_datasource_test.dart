@@ -30,6 +30,7 @@ void main() {
     String tipe = 'expense',
     bool isFixed = false,
     int? sourceBillId,
+    String? sourceBillCloudId,
   }) => db
       .into(db.transactions)
       .insert(
@@ -43,6 +44,7 @@ void main() {
           updatedAt: DateTime(2026, 9, hari, 12),
           isFixed: Value(isFixed),
           sourceBillId: Value(sourceBillId),
+          sourceBillCloudId: Value(sourceBillCloudId),
         ),
       );
 
@@ -94,6 +96,17 @@ void main() {
       expect(perMinggu[20260907], 30000);
       expect(perMinggu[20260914], 50000);
     });
+  });
+
+  test('hanya punya id cloud tagihan → tidak dihitung sebagai '
+      'belanja', () async {
+    await tambahTx(hari: 8, nominal: 40000);
+    await tambahTx(hari: 9, nominal: 186000, sourceBillCloudId: 'b-uuid');
+    const w = _mingguIni;
+    expect((await ds.getWeeklySpends(w)).single.amount, 40000);
+    expect(await ds.spentInWeek(weekKey: w, category: 'food'), 40000);
+    expect(await ds.excludedInWeek(weekKey: w, category: 'food'), 186000);
+    expect(await ds.totalExpenseInWeek(weekKey: w, category: 'food'), 226000);
   });
 
   group('progres minggu berjalan', () {
