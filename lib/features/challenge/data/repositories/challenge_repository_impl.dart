@@ -109,9 +109,13 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
       if (token == null) return const Right(null);
       if (!await _network.isConnected) return const Right(null);
 
-      for (final row in await _local.pendingRows()) {
+      for (final tertunda in await _local.pendingRows()) {
+        // Baca ulang: selagi baris sebelumnya dikirim, minggu ini bisa diubah
+        // dan terkirim sendiri. Salinan lamanya akan menimpa cloud.
+        final row = await _local.findWeek(tertunda.weekKey);
         // Sesi berganti: berhenti, jangan kirim baris akun lama.
         if (!_session.isCurrent(token)) return const Right(null);
+        if (row == null || row.isSynced) continue;
         try {
           await _remote
               .upsertChallenge(token.uid, ChallengeModel.fromRow(row))

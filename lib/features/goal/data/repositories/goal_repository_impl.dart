@@ -3,6 +3,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/sync/outbox_writer.dart';
@@ -20,23 +21,30 @@ class GoalRepositoryImpl implements GoalRepository {
     required NetworkInfo networkInfo,
     required OutboxWriter outbox,
     required SessionGuard session,
+    void Function(Object error, StackTrace stack)? recordError,
   }) : _local = local,
        _remote = remote,
        _network = networkInfo,
        _outbox = outbox,
-       _session = session;
+       _session = session,
+       _recordError = recordError;
 
   final GoalLocalDatasource _local;
   final GoalRemoteDatasource _remote;
   final NetworkInfo _network;
   final OutboxWriter _outbox;
   final SessionGuard _session;
+  final void Function(Object, StackTrace)? _recordError;
 
   // Wrapper aman-test (pola TransactionRepositoryImpl._logError):
   // Crashlytics tanpa Firebase.initializeApp (unit test) tidak boleh crash.
-  static void _logError(Object e, StackTrace s, String reason) {
+  void _logError(Object e, StackTrace s, String reason) {
+    // Galat Drift memuat isi barisnya.
+    final galat = tanpaIsi(e);
+    final catat = _recordError;
+    if (catat != null) return catat(galat, s);
     try {
-      FirebaseCrashlytics.instance.recordError(e, s, reason: reason);
+      FirebaseCrashlytics.instance.recordError(galat, s, reason: reason);
     } catch (_) {}
   }
 

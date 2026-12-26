@@ -42,6 +42,7 @@ void main() {
       networkInfo: network,
       outbox: penulis(db, auth, recordError: (e, _) => tercatat.add(e)),
       session: SessionGuard(db: db, auth: auth),
+      recordError: (e, _) => tercatat.add(e),
     );
   });
   tearDown(() => db.close());
@@ -263,5 +264,31 @@ void main() {
       final r = await repo.syncGoalsFromRemote();
       expect(r.fold((f) => f, (_) => null), isA<ServerFailure>());
     });
+  });
+
+  test('tarikan gagal ditulis → isi goal tidak ikut tercatat', () async {
+    await db.customStatement(
+      "CREATE TRIGGER gagal BEFORE INSERT ON goals "
+      "BEGIN SELECT RAISE(ABORT, 'penuh'); END",
+    );
+    when(() => remote.getGoals()).thenAnswer(
+      (_) async => [
+        GoalModel(
+          firestoreId: 'g1',
+          title: 'Rahasia',
+          targetAmount: 1,
+          targetDate: lama,
+          isCompleted: false,
+          createdAt: lama,
+          updatedAt: lama,
+        ),
+      ],
+    );
+
+    final r = await repo.syncGoalsFromRemote();
+
+    expect(r.fold((f) => f, (_) => null), isA<CacheFailure>());
+    expect(tercatat, hasLength(1));
+    expect('${tercatat.single}', isNot(contains('Rahasia')));
   });
 }

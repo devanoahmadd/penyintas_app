@@ -281,6 +281,9 @@ class StreakRepositoryImpl implements StreakRepository {
         buangAntrean: token == null || viaClockCorrection
             ? null
             : _path(token.uid, today),
+        ensureCurrent: token == null
+            ? null
+            : () => _session.ensureCurrent(token),
       );
       requestRecompute();
 

@@ -288,4 +288,29 @@ void main() {
       );
     },
   );
+
+  test('markToday yang bersaing dengan sapuan logout tidak menyisakan tanda '
+      'untuk akun berikutnya', () async {
+    final auth = _MockAuth();
+    final user = _MockUser();
+    final network = _MockNetwork();
+    when(() => user.uid).thenReturn('A');
+    when(() => auth.currentUser).thenReturn(user);
+    when(() => network.isConnected).thenAnswer((_) async => false);
+    final repo = StreakRepositoryImpl(
+      local: ds,
+      remote: _MockRemote(),
+      network: network,
+      clock: FixedClock(DateTime(2026, 9, 7, 9)),
+      session: SessionGuard(db: db, auth: auth),
+      requestFlush: () async {},
+    );
+
+    final menandai = repo.markToday();
+    await db.clearAllLocalData();
+
+    expect((await menandai).isRight(), isTrue);
+    expect(await db.select(db.streakDayMarks).get(), isEmpty);
+    expect(await db.select(db.syncQueue).get(), isEmpty);
+  });
 }

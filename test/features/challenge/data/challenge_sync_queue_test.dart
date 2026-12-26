@@ -457,5 +457,45 @@ void main() {
       await repo.pushPendingChallenges();
       expect((await local.pendingRows()).map((r) => r.weekKey), [20260824]);
     });
+
+    test('minggu yang diubah dan terkirim selagi baris lain dikirim → versi '
+        'lamanya tidak menyusul ke cloud', () async {
+      await _tulisBarisActive(db, 20260831);
+      await _tulisBarisActive(db, 20260907);
+      final cloud = <int, String?>{};
+      final tahan = Completer<void>();
+      when(() => remote.upsertChallenge(any(), any())).thenAnswer((i) async {
+        final m = i.positionalArguments[1] as ChallengeModel;
+        if (m.weekKey == 20260831) await tahan.future;
+        cloud[m.weekKey] = m.category;
+      });
+      final longgar = ChallengeRepositoryImpl(
+        requestFlush: () async {},
+        local: local,
+        remote: remote,
+        network: network,
+        session: SessionGuard(db: db, auth: auth),
+        clock: FixedClock(DateTime(2026, 9, 7, 9)),
+        getLimitable: _MockGetLimitable(),
+        settings: ChallengeSettingsDatasourceImpl(db),
+      );
+
+      final dorong = longgar.pushPendingChallenges();
+      await untilCalled(() => remote.upsertChallenge(any(), any()));
+      await longgar.changeCategory(
+        weekKey: 20260907,
+        category: 'transport',
+        targetAmount: 2,
+        baselineAmount: 3,
+      );
+      expect(cloud[20260907], 'transport');
+      tahan.complete();
+      await dorong;
+
+      expect(cloud[20260907], 'transport');
+      expect(cloud[20260831], 'food');
+      verify(() => remote.upsertChallenge(any(), any())).called(2);
+      expect(await local.pendingRows(), isEmpty);
+    });
   });
 }

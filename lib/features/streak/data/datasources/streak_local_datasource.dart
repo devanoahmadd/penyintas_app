@@ -37,12 +37,14 @@ abstract class StreakLocalDatasource {
   /// [buangAntrean]: path dokumen hari itu. Item lamanya (mis. delete dari
   /// pembatalan sebelumnya) dibuang dalam transaksi yang sama, supaya tidak
   /// ikut membuang delete dari pembatalan yang datang sesudah baris ini.
+  /// [ensureCurrent]: sesi yang sudah berganti membatalkan semuanya.
   Future<void> insertMark({
     required int dayKey,
     required DateTime markedAt,
     required String timezone,
     required bool viaClockCorrection,
     String? buangAntrean,
+    void Function()? ensureCurrent,
   });
 
   /// Baris apa adanya — dipakai `markToday()`/`unmarkToday()` untuk memutuskan
@@ -259,6 +261,7 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
     required String timezone,
     required bool viaClockCorrection,
     String? buangAntrean,
+    void Function()? ensureCurrent,
   }) => _db.transaction(() async {
     if (buangAntrean != null) await purgePendingSyncFor(buangAntrean);
     await _db
@@ -272,6 +275,7 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
           ),
           mode: InsertMode.insertOrIgnore,
         );
+    ensureCurrent?.call();
   });
 
   @override

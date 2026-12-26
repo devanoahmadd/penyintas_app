@@ -82,8 +82,10 @@ void main() {
   late _Remote remote;
   late _Network network;
   late BillRepositoryImpl repo;
+  late List<Object> tercatat;
 
   setUp(() {
+    tercatat = [];
     db = AppDatabase(NativeDatabase.memory());
     auth = authDengan('u1');
     local = _LokalMenyela(db);
@@ -97,6 +99,7 @@ void main() {
       networkInfo: network,
       outbox: penulis(db, auth),
       session: SessionGuard(db: db, auth: auth),
+      recordError: (e, _) => tercatat.add(e),
     );
   });
   tearDown(() => db.close());
@@ -296,5 +299,21 @@ void main() {
   test('watchActiveBills memancarkan Right(list)', () async {
     final b = await tagihan();
     expect((await repo.watchActiveBills().first).getOrElse(() => []), [b]);
+  });
+
+  test('tarikan gagal ditulis → isi tagihan tidak ikut tercatat', () async {
+    await db.customStatement(
+      "CREATE TRIGGER gagal BEFORE INSERT ON bills "
+      "BEGIN SELECT RAISE(ABORT, 'penuh'); END",
+    );
+    when(
+      () => remote.getBills(),
+    ).thenAnswer((_) async => [_billModel(cloudId: 'b1', name: 'Rahasia')]);
+
+    final r = await repo.syncBillsFromRemote();
+
+    expect(r.fold((f) => f, (_) => null), isA<CacheFailure>());
+    expect(tercatat, hasLength(1));
+    expect('${tercatat.single}', isNot(contains('Rahasia')));
   });
 }
