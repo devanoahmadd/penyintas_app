@@ -2,9 +2,22 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/sync/pending_docs.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
 import 'package:penyintas_app/features/streak/data/models/streak_mark_model.dart';
 import 'package:penyintas_app/features/streak/domain/entities/streak_meta_values.dart';
+
+/// Keadaan lokal SEBELUM server dibaca. Jawaban server hanya boleh mengubah
+/// baris yang tidak bergerak sejak potret ini.
+class StreakPullSnapshot {
+  const StreakPullSnapshot({required this.rows, required this.pending});
+
+  /// Semua baris lokal, kunci `dayKey`.
+  final Map<int, StreakDayMark> rows;
+
+  /// `dayKey` (sebagai id dokumen) yang masih punya item antrean.
+  final Set<String> pending;
+}
 
 abstract class StreakLocalDatasource {
   Stream<Set<int>> watchMarkedDays();
@@ -70,18 +83,24 @@ abstract class StreakLocalDatasource {
     required SyncOperation operation,
   });
 
+  /// Potret untuk [applyRemoteMarks], dibaca dalam satu transaksi.
+  Future<StreakPullSnapshot> snapshotForPull(String uid);
+
   /// Terapkan hasil tarikan dalam SATU transaksi:
   ///
   /// 1. Insert bila belum ada, JANGAN timpa baris lokal. Baris lokal bisa
   ///    memegang `viaClockCorrection`; menimpanya akan mencuci tanda itu —
   ///    persis kelas kesalahan yang aturan "tak pernah disinkronkan" dibuat
   ///    untuk mencegah.
-  /// 2. Hapus baris lokal yang SUDAH tersinkron namun TIDAK ADA lagi di hasil
-  ///    tarikan (D-14). Remote berwenang untuk baris yang PERNAH naik; baris
+  ///    Hari yang masih antre, atau dibatalkan sejak [before], dilewati.
+  /// 2. Hapus baris lokal yang SUDAH tersinkron sejak [before] namun TIDAK ADA
+  ///    lagi di hasil tarikan (D-14). Remote berwenang untuk baris yang PERNAH naik; baris
   ///    `isSynced == false` (belum sempat naik) TIDAK PERNAH disentuh.
   /// 3. [ensureCurrent]: sesi yang sudah berganti membatalkan keduanya.
   Future<void> applyRemoteMarks(
     List<StreakMarkModel> models, {
+    required String uid,
+    required StreakPullSnapshot before,
     required int sinceDayKey,
     required void Function() ensureCurrent,
   });
@@ -300,15 +319,45 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
         ),
       );
 
+  static String _koleksi(String uid) => 'users/$uid/streak_marks';
+
+  @override
+  Future<StreakPullSnapshot> snapshotForPull(String uid) =>
+      _db.transaction(() async {
+        final rows = await _db.select(_db.streakDayMarks).get();
+        return StreakPullSnapshot(
+          rows: {for (final r in rows) r.dayKey: r},
+          pending: await pendingDocIds(_db, _koleksi(uid)),
+        );
+      });
+
   @override
   Future<void> applyRemoteMarks(
     List<StreakMarkModel> models, {
+    required String uid,
+    required StreakPullSnapshot before,
     required int sinceDayKey,
     required void Function() ensureCurrent,
   }) => _db.transaction(() async {
-    await _insertMarks(models);
+    final antre = {
+      ...before.pending,
+      ...await pendingDocIds(_db, _koleksi(uid)),
+    };
+    final kini = {
+      for (final r in await _db.select(_db.streakDayMarks).get()) r.dayKey,
+    };
+    await _insertMarks([
+      for (final m in models)
+        if (!antre.contains(m.docId) &&
+            // Ada di potret tetapi kini hilang = dibatalkan selagi server
+            // menjawab; jawabannya belum tahu.
+            (kini.contains(m.dayKey) || !before.rows.containsKey(m.dayKey)))
+          m,
+    ]);
     await _deleteSyncedMarksAbsentFrom(
       models.map((m) => m.dayKey).toSet(),
+      before: before,
+      antre: antre,
       sinceDayKey: sinceDayKey,
     );
     ensureCurrent();
@@ -318,8 +367,14 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
   /// PERNAH naik) dan `viaClockCorrection` (baris itu tak pernah punya
   /// dokumen remote sama sekali — absennya dari tarikan tidak berarti apa
   /// pun, jadi tak boleh jadi alasan penghapusan).
+  ///
+  /// Lalu disaring terhadap potret [before]: hanya baris yang SUDAH terkirim
+  /// sebelum server dibaca dan tidak berubah sejak itu. Tanda yang baru naik
+  /// selagi server menjawab belum tentu termuat di jawabannya.
   Future<void> _deleteSyncedMarksAbsentFrom(
     Set<int> survivingDayKeys, {
+    required StreakPullSnapshot before,
+    required Set<String> antre,
     required int sinceDayKey,
   }) async {
     final kandidat =
@@ -331,7 +386,14 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
             ))
             .get();
     final dibuang = kandidat
-        .where((r) => !survivingDayKeys.contains(r.dayKey))
+        .where((r) {
+          final dulu = before.rows[r.dayKey];
+          return !survivingDayKeys.contains(r.dayKey) &&
+              !antre.contains('${r.dayKey}') &&
+              dulu != null &&
+              dulu.isSynced &&
+              dulu.markedAt == r.markedAt;
+        })
         .map((r) => r.dayKey)
         .toList();
     if (dibuang.isEmpty) return;

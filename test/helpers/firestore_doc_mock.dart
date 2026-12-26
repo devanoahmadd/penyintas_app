@@ -43,3 +43,32 @@ DocumentSnapshot<Map<String, dynamic>> cuplikan(Map<String, dynamic>? data) {
   when(() => snap.data()).thenReturn(data);
   return snap;
 }
+
+// ignore: subtype_of_sealed_class
+class _QuerySnap extends Mock implements QuerySnapshot<Map<String, dynamic>> {}
+
+/// Firestore tiruan berisi SATU koleksi kosong; `where()` kembali ke koleksi
+/// yang sama, jadi semua tarikan berakhir di [koleksi]`.get(...)`.
+class MockKoleksiFirestore {
+  MockKoleksiFirestore() {
+    registerFallbackValue(const GetOptions());
+    final doc = _Doc();
+    final snap = _QuerySnap();
+    when(() => snap.docs).thenReturn([]);
+    when(() => firestore.collection(any())).thenReturn(koleksi);
+    when(() => koleksi.doc(any())).thenReturn(doc);
+    when(() => doc.collection(any())).thenReturn(koleksi);
+    when(
+      () => koleksi.where(
+        any(),
+        isGreaterThanOrEqualTo: any(named: 'isGreaterThanOrEqualTo'),
+      ),
+    ).thenReturn(koleksi);
+    when(() => koleksi.get(any())).thenAnswer((_) async => snap);
+    // Pemanggilan tanpa opsi: dibedakan supaya test merah menunjuk sebabnya.
+    when(() => koleksi.get()).thenAnswer((_) async => snap);
+  }
+
+  final FirebaseFirestore firestore = _Firestore();
+  final CollectionReference<Map<String, dynamic>> koleksi = _Col();
+}

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/sync/pending_docs.dart';
 import 'package:penyintas_app/features/goal/data/models/goal_model.dart';
 import 'package:penyintas_app/features/goal/domain/entities/goal_entity.dart';
 import 'package:uuid/uuid.dart';
@@ -30,11 +31,21 @@ abstract class GoalLocalDatasource {
 
   Future<bool> hasAnyGoals();
 
+  /// Id cloud yang masih punya item antrean. Diambil SEBELUM membaca server,
+  /// lalu diserahkan ke [upsertFromRemote].
+  Future<Set<String>> pendingIds(String uid);
+
   /// Hydrate dari remote — idempoten by firestoreId (skip yang sudah ada).
   /// [ensureCurrent] dipanggil terakhir di DALAM transaksi: sesi yang sudah
   /// berganti membatalkan semuanya.
+  ///
+  /// Dokumen yang antre sebelum tarikan ([pendingBefore]) ATAU sekarang
+  /// dilewati: jawaban server belum memuat perubahan itu, jadi menulisnya
+  /// memunculkan lagi yang sudah dihapus.
   Future<void> upsertFromRemote(
     List<GoalModel> models, {
+    required String uid,
+    required Set<String> pendingBefore,
     required void Function() ensureCurrent,
   });
 
@@ -174,13 +185,23 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
     return row != null;
   }
 
+  static String _koleksi(String uid) => 'users/$uid/goals';
+
+  @override
+  Future<Set<String>> pendingIds(String uid) =>
+      pendingDocIds(_db, _koleksi(uid));
+
   @override
   Future<void> upsertFromRemote(
     List<GoalModel> models, {
+    required String uid,
+    required Set<String> pendingBefore,
     required void Function() ensureCurrent,
   }) async {
     await _db.transaction(() async {
+      final lewati = {...pendingBefore, ...await pendingIds(uid)};
       for (final model in models) {
+        if (lewati.contains(model.firestoreId)) continue;
         final existing =
             await (_db.select(_db.goals)
                   ..where((g) => g.firestoreId.equals(model.firestoreId)))

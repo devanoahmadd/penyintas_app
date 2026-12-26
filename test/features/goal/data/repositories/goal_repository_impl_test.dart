@@ -70,6 +70,7 @@ void main() {
       auth: auth,
       session: session,
     );
+    when(() => local.pendingIds(any())).thenAnswer((_) async => {});
   });
 
   Future<Either<Failure, void>> callCreate() => repo.createGoal(
@@ -372,6 +373,8 @@ void main() {
       when(
         () => local.upsertFromRemote(
           any(),
+          uid: any(named: 'uid'),
+          pendingBefore: any(named: 'pendingBefore'),
           ensureCurrent: any(named: 'ensureCurrent'),
         ),
       ).thenAnswer((_) async {});
@@ -380,9 +383,12 @@ void main() {
 
       expect(result, const Right<Failure, int>(1));
       verify(
-        () => local.upsertFromRemote([
-          tModel,
-        ], ensureCurrent: any(named: 'ensureCurrent')),
+        () => local.upsertFromRemote(
+          [tModel],
+          uid: any(named: 'uid'),
+          pendingBefore: any(named: 'pendingBefore'),
+          ensureCurrent: any(named: 'ensureCurrent'),
+        ),
       ).called(1);
     });
 
@@ -397,6 +403,8 @@ void main() {
       verifyNever(
         () => local.upsertFromRemote(
           any(),
+          uid: any(named: 'uid'),
+          pendingBefore: any(named: 'pendingBefore'),
           ensureCurrent: any(named: 'ensureCurrent'),
         ),
       );

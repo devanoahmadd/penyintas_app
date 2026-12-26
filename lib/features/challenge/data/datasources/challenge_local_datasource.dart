@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/sync/pending_docs.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
 import 'package:penyintas_app/features/challenge/data/challenge_merge_rules.dart';
 import 'package:penyintas_app/features/challenge/data/models/challenge_model.dart';
@@ -47,8 +48,13 @@ abstract class ChallengeLocalDatasource {
   /// Gabungkan hasil tarikan: baca, banding, tulis tiap dokumen dalam SATU
   /// transaksi, supaya perubahan pengguna tak bisa menyelip di antara baca dan
   /// tulis. [ensureCurrent] dipanggil terakhir di dalamnya.
+  ///
+  /// Pemenangnya ditegakkan di KEDUA sisi: cloud menang → item antrean lokal
+  /// untuk minggu itu dibuang; lokal menang ketat dan tidak antre → ditandai
+  /// belum terkirim. Seri tidak menulis apa pun.
   Future<void> mergeFromRemote(
     List<ChallengeModel> models, {
+    required String uid,
     required void Function() ensureCurrent,
   });
   Future<void> markSynced(int weekKey);
@@ -221,8 +227,11 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
   @override
   Future<void> mergeFromRemote(
     List<ChallengeModel> models, {
+    required String uid,
     required void Function() ensureCurrent,
   }) => _db.transaction(() async {
+    final koleksi = 'users/$uid/challenges';
+    final antre = await pendingDocIds(_db, koleksi);
     for (final m in models) {
       final lokal = await findWeek(m.weekKey);
       if (lokal != null &&
@@ -232,8 +241,24 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
             remoteStatus: m.status,
             remoteUpdatedAt: m.updatedAt,
           )) {
+        final lokalMenang = remoteMenang(
+          lokalStatus: m.status,
+          lokalUpdatedAt: m.updatedAt,
+          remoteStatus: lokal.status,
+          remoteUpdatedAt: lokal.updatedAt,
+        );
+        // Cloud memegang versi yang kalah dan tidak ada yang sedang menuju ke
+        // sana: tandai supaya `pushPendingChallenges` memperbaikinya.
+        if (lokalMenang && !antre.contains('${m.weekKey}')) {
+          await updateWeek(
+            m.weekKey,
+            const WeeklyChallengesCompanion(isSynced: Value(false)),
+          );
+        }
         continue;
       }
+      // Versi yang kalah tidak boleh menyusul dan menimpa cloud.
+      await purgePendingSyncFor('$koleksi/${m.weekKey}');
       // resultSeenAt lokal DIPERTAHANKAN — tanpa ini, tiap sinkron
       // memunculkan ulang kartu hasil yang sudah user tutup.
       await upsert(

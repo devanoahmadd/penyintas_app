@@ -109,6 +109,8 @@ void main() {
               timezone: 'WIB',
             ),
         ],
+        uid: 'u1',
+        before: await ds.snapshotForPull('u1'),
         sinceDayKey: 20260901,
         ensureCurrent: () {},
       );

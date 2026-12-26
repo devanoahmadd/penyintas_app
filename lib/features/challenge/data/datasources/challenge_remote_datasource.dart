@@ -22,9 +22,9 @@ class ChallengeRemoteDatasourceImpl implements ChallengeRemoteDatasource {
     String uid,
     int sinceWeekKey,
   ) async {
-    final snap = await _col(
-      uid,
-    ).where('weekKey', isGreaterThanOrEqualTo: sinceWeekKey).get();
+    final snap = await _col(uid)
+        .where('weekKey', isGreaterThanOrEqualTo: sinceWeekKey)
+        .get(const GetOptions(source: Source.server));
     return snap.docs
         .map(
           (d) => ChallengeModel.fromFirestore(

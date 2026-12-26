@@ -418,6 +418,7 @@ class StreakRepositoryImpl implements StreakRepository {
       // mengembalikan `CacheFailure`, TANPA menyentuh baris lokal apa pun —
       // gagal aman, bukan gagal diam-diam. Isolasi per-dokumen di luar
       // lingkup Task 8.
+      final sebelum = await _local.snapshotForPull(token.uid);
       final models = await _remote.getMarks(sinceDayKey: _epochDay);
 
       // D-13: remote berwenang untuk baris yang PERNAH naik. Undo yang
@@ -428,6 +429,8 @@ class StreakRepositoryImpl implements StreakRepository {
       // Tulis dan hapus berada di SATU transaksi, ditutup cek sesi.
       await _local.applyRemoteMarks(
         models,
+        uid: token.uid,
+        before: sebelum,
         sinceDayKey: _epochDay,
         ensureCurrent: () => _session.ensureCurrent(token),
       );

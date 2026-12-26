@@ -45,7 +45,7 @@ class GoalRemoteDatasourceImpl implements GoalRemoteDatasource {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return const [];
     try {
-      final snap = await _col(uid).get();
+      final snap = await _col(uid).get(const GetOptions(source: Source.server));
       return snap.docs
           .map((d) => GoalModel.fromFirestore(d.id, d.data()))
           .toList();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,8 @@ import 'package:penyintas_app/features/challenge/data/models/challenge_model.dar
 import 'package:penyintas_app/features/challenge/data/repositories/challenge_repository_impl.dart';
 import 'package:penyintas_app/features/challenge/domain/entities/challenge_status.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/get_limitable_categories_usecase.dart';
+
+import '../../../helpers/antrean.dart';
 
 class _Auth extends Mock implements FirebaseAuth {}
 
@@ -90,10 +93,11 @@ void main() {
 
   test('sesi berganti di tengah transaksi → semua dokumen rollback', () async {
     await expectLater(
-      local.mergeFromRemote([
-        _model(20260824),
-        _model(20260831),
-      ], ensureCurrent: () => throw const SessionChangedException()),
+      local.mergeFromRemote(
+        [_model(20260824), _model(20260831)],
+        uid: 'u1',
+        ensureCurrent: () => throw const SessionChangedException(),
+      ),
       throwsA(isA<SessionChangedException>()),
     );
     expect(await db.select(db.weeklyChallenges).get(), isEmpty);
@@ -102,9 +106,11 @@ void main() {
   test('sesi berganti sesudah penulisan dimulai → tetap ditolak', () async {
     // Cek sekali di luar transaksi akan lolos di sini (TOCTOU, lih. T10.18).
     final token = sesi.capture()!;
-    final f = local.mergeFromRemote([
-      _model(20260831),
-    ], ensureCurrent: () => sesi.ensureCurrent(token));
+    final f = local.mergeFromRemote(
+      [_model(20260831)],
+      uid: 'u1',
+      ensureCurrent: () => sesi.ensureCurrent(token),
+    );
     db.sessionEpoch++;
     await expectLater(f, throwsA(isA<SessionChangedException>()));
     expect(await db.select(db.weeklyChallenges).get(), isEmpty);
@@ -133,5 +139,53 @@ void main() {
     verify(() => remote.upsertChallenge(any(), any())).called(1);
     final baris = await db.select(db.weeklyChallenges).get();
     expect(baris.where((r) => r.isSynced), isEmpty);
+  });
+
+  String pathTantangan(int minggu) => 'users/u1/challenges/$minggu';
+  Future<void> barisLokal(DateTime updatedAt, {required bool isSynced}) =>
+      local.upsert(
+        _model(20260831)
+            .toCompanion(keepResultSeenAt: null, isSynced: isSynced)
+            .copyWith(updatedAt: Value(updatedAt)),
+      );
+  void stubTarikan(List<ChallengeModel> isi) => when(
+    () => remote.fetchChallenges(any(), any()),
+  ).thenAnswer((_) async => isi);
+
+  test('cloud menang → item antrean lama ikut dihapus', () async {
+    await barisLokal(DateTime.utc(2026, 8, 30), isSynced: false);
+    await sisipAntrean(db, pathTantangan(20260831), SyncOperation.create);
+    await sisipAntrean(db, pathTantangan(20260824), SyncOperation.create);
+    stubTarikan([_model(20260831)]);
+    await repo.syncChallengesFromRemote();
+    expect(
+      (await db.select(db.syncQueue).get()).single.collectionPath,
+      pathTantangan(20260824),
+    );
+  });
+
+  test('lokal lebih baru, tidak antre → isSynced false', () async {
+    await barisLokal(DateTime.utc(2026, 9, 1), isSynced: true);
+    stubTarikan([_model(20260831)]);
+    await repo.syncChallengesFromRemote();
+    expect(
+      (await db.select(db.weeklyChallenges).getSingle()).isSynced,
+      isFalse,
+    );
+  });
+
+  test('lokal lebih baru dan masih antre → antreannya dibiarkan', () async {
+    await barisLokal(DateTime.utc(2026, 9, 1), isSynced: false);
+    await sisipAntrean(db, pathTantangan(20260831), SyncOperation.create);
+    stubTarikan([_model(20260831)]);
+    await repo.syncChallengesFromRemote();
+    expect(await db.select(db.syncQueue).get(), hasLength(1));
+  });
+
+  test('isi seri → isSynced tidak berubah', () async {
+    await barisLokal(DateTime.utc(2026, 8, 31), isSynced: true);
+    stubTarikan([_model(20260831)]);
+    await repo.syncChallengesFromRemote();
+    expect((await db.select(db.weeklyChallenges).getSingle()).isSynced, isTrue);
   });
 }

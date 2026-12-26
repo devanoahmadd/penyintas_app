@@ -103,10 +103,15 @@ void main() {
 
   group('upsertFromRemote', () {
     test('hydrate list remote → row lokal lengkap', () async {
-      await ds.upsertFromRemote([
-        _remoteModel('fid-1', title: 'Goal 1'),
-        _remoteModel('fid-2', title: 'Goal 2'),
-      ], ensureCurrent: () {});
+      await ds.upsertFromRemote(
+        [
+          _remoteModel('fid-1', title: 'Goal 1'),
+          _remoteModel('fid-2', title: 'Goal 2'),
+        ],
+        uid: 'u1',
+        pendingBefore: const {},
+        ensureCurrent: () {},
+      );
       final rows = await db.select(db.goals).get();
       expect(rows, hasLength(2));
       expect(rows.map((r) => r.firestoreId), containsAll(['fid-1', 'fid-2']));
@@ -114,8 +119,18 @@ void main() {
     });
 
     test('idempoten: pull ganda tidak menduplikasi', () async {
-      await ds.upsertFromRemote([_remoteModel('fid-1')], ensureCurrent: () {});
-      await ds.upsertFromRemote([_remoteModel('fid-1')], ensureCurrent: () {});
+      await ds.upsertFromRemote(
+        [_remoteModel('fid-1')],
+        uid: 'u1',
+        pendingBefore: const {},
+        ensureCurrent: () {},
+      );
+      await ds.upsertFromRemote(
+        [_remoteModel('fid-1')],
+        uid: 'u1',
+        pendingBefore: const {},
+        ensureCurrent: () {},
+      );
       expect(await db.select(db.goals).get(), hasLength(1));
     });
   });

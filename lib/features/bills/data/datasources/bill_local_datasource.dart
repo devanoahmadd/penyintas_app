@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/sync/pending_docs.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:uuid/uuid.dart';
@@ -48,11 +49,21 @@ abstract class BillLocalDatasource {
     required BillStatus status,
   });
 
+  /// Id cloud yang masih punya item antrean. Diambil SEBELUM membaca server,
+  /// lalu diserahkan ke [upsertFromRemote].
+  Future<Set<String>> pendingIds(String uid);
+
   /// Hydrate dari remote — idempoten by cloudId (skip yang sudah ada).
   /// [ensureCurrent] dipanggil terakhir di DALAM transaksi: sesi yang sudah
   /// berganti membatalkan semuanya.
+  ///
+  /// Dokumen yang antre sebelum tarikan ([pendingBefore]) ATAU sekarang
+  /// dilewati: jawaban server belum memuat perubahan itu, jadi menulisnya
+  /// memunculkan lagi yang sudah dihapus.
   Future<void> upsertFromRemote(
     List<BillModel> models, {
+    required String uid,
+    required Set<String> pendingBefore,
     required void Function() ensureCurrent,
   });
 
@@ -170,14 +181,23 @@ class BillLocalDatasourceImpl implements BillLocalDatasource {
     ),
   );
 
+  static String _koleksi(String uid) => 'users/$uid/bills';
+
+  @override
+  Future<Set<String>> pendingIds(String uid) =>
+      pendingDocIds(_db, _koleksi(uid));
+
   @override
   Future<void> upsertFromRemote(
     List<BillModel> models, {
+    required String uid,
+    required Set<String> pendingBefore,
     required void Function() ensureCurrent,
   }) async {
     await _db.transaction(() async {
+      final lewati = {...pendingBefore, ...await pendingIds(uid)};
       for (final model in models) {
-        if (model.cloudId == null) continue;
+        if (model.cloudId == null || lewati.contains(model.cloudId)) continue;
         final existing = await (_db.select(
           _db.bills,
         )..where((b) => b.cloudId.equals(model.cloudId!))).getSingleOrNull();

@@ -328,6 +328,8 @@ void main() {
     await ds.markAllUnsynced();
     await ds.applyRemoteMarks(
       const [],
+      uid: 'u1',
+      before: await ds.snapshotForPull('u1'),
       sinceDayKey: epoch,
       ensureCurrent: () {},
     );
@@ -350,6 +352,8 @@ void main() {
 
       await ds.applyRemoteMarks(
         const [],
+        uid: 'u1',
+        before: await ds.snapshotForPull('u1'),
         sinceDayKey: epoch,
         ensureCurrent: () {},
       );
@@ -368,6 +372,8 @@ void main() {
 
       await ds.applyRemoteMarks(
         const [],
+        uid: 'u1',
+        before: await ds.snapshotForPull('u1'),
         sinceDayKey: epoch,
         ensureCurrent: () {},
       );
@@ -392,6 +398,8 @@ void main() {
 
       await ds.applyRemoteMarks(
         const [],
+        uid: 'u1',
+        before: await ds.snapshotForPull('u1'),
         sinceDayKey: epoch,
         ensureCurrent: () {},
       );
@@ -416,6 +424,8 @@ void main() {
             timezone: 'WIB',
           ),
         ],
+        uid: 'u1',
+        before: await ds.snapshotForPull('u1'),
         sinceDayKey: epoch,
         ensureCurrent: () {},
       );
@@ -539,6 +549,8 @@ void main() {
             timezone: 'Asia/Jakarta',
           ),
         ],
+        uid: 'u1',
+        before: await ds.snapshotForPull('u1'),
         sinceDayKey: epoch,
         ensureCurrent: () {},
       );
@@ -572,6 +584,8 @@ void main() {
             timezone: 'Asia/Jakarta',
           ),
         ],
+        uid: 'u1',
+        before: await ds.snapshotForPull('u1'),
         sinceDayKey: epoch,
         ensureCurrent: () {},
       );

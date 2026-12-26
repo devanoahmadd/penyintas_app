@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,8 @@ import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_remote_datasource.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+
+import '../../../../helpers/firestore_doc_mock.dart';
 
 class MockFirebaseAuth extends Mock implements FirebaseAuth {}
 
@@ -139,6 +142,32 @@ void main() {
       expect(
         () => datasource.deleteBill('bill-123'),
         throwsA(isA<AuthException>()),
+      );
+    });
+  });
+
+  // Query di-mock: fake_cloud_firestore mengabaikan `Source`.
+  group('tarikan dijawab server', () {
+    test('get dipanggil dengan Source.server', () async {
+      final k = MockKoleksiFirestore();
+      await BillRemoteDatasourceImpl(
+        auth: auth,
+        firestore: k.firestore,
+      ).getBills();
+      final opsi =
+          verify(() => k.koleksi.get(captureAny())).captured.single
+              as GetOptions?;
+      expect(opsi?.source, Source.server);
+    });
+
+    test('server tidak terjangkau → melempar, bukan daftar kosong', () async {
+      final k = MockKoleksiFirestore();
+      when(
+        () => k.koleksi.get(any()),
+      ).thenThrow(FirebaseException(plugin: 'x', code: 'unavailable'));
+      await expectLater(
+        BillRemoteDatasourceImpl(auth: auth, firestore: k.firestore).getBills(),
+        throwsA(anything),
       );
     });
   });

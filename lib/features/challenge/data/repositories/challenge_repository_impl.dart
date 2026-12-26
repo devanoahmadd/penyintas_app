@@ -84,6 +84,7 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
       final remoteRows = await _remote.fetchChallenges(token.uid, sejak);
       await _local.mergeFromRemote(
         remoteRows,
+        uid: token.uid,
         ensureCurrent: () => _session.ensureCurrent(token),
       );
       return const Right(null);

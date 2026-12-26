@@ -44,9 +44,12 @@ class StreakMarkRemoteDatasourceImpl implements StreakMarkRemoteDatasource {
     try {
       // Filter satu field — Firestore mengindeksnya otomatis, jadi
       // firestore.indexes.json TIDAK bertambah.
-      final snap = await _col(
-        uid,
-      ).where('dayKey', isGreaterThanOrEqualTo: sinceDayKey).get();
+      final snap = await _col(uid)
+          .where('dayKey', isGreaterThanOrEqualTo: sinceDayKey)
+          // `Source.server`: bawaan `get()` jatuh ke cache saat offline dan
+          // menjawab daftar KOSONG tanpa galat — `applyRemoteMarks` akan
+          // membacanya sebagai "semua penanda dihapus".
+          .get(const GetOptions(source: Source.server));
       return snap.docs
           .map((d) => StreakMarkModel.fromFirestore(d.id, d.data()))
           .toList();

@@ -190,11 +190,14 @@ class BillRepositoryImpl implements BillRepository {
       if (await _local.hasAnyBills()) return const Right(0);
       if (!await _network.isConnected) return const Right(0);
 
+      final antre = await _local.pendingIds(token.uid);
       final models = await _remote.getBills();
       if (models.isEmpty) return const Right(0);
 
       await _local.upsertFromRemote(
         models,
+        uid: token.uid,
+        pendingBefore: antre,
         ensureCurrent: () => _session.ensureCurrent(token),
       );
       return Right(models.length);

@@ -14,6 +14,8 @@ import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/data/repositories/bill_repository_impl.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 
+import '../../../../helpers/antrean.dart';
+
 class _Auth extends Mock implements FirebaseAuth {}
 
 class _User extends Mock implements User {}
@@ -35,6 +37,21 @@ void main() {
   final model = BillModel(
     cloudId: 'c1',
     name: 'Kos Bu Tini',
+    estimatedAmount: 750000,
+    category: 'kos',
+    isFixedNeed: true,
+    dueDate: DateTime(2026, 8, 5),
+    recurrence: Recurrence.monthly,
+    installmentsPaid: 0,
+    reminderEnabled: true,
+    status: BillStatus.active,
+    createdAt: DateTime(2026, 7),
+    updatedAt: DateTime(2026, 7),
+  );
+
+  BillModel buat(String id) => BillModel(
+    cloudId: id,
+    name: 'Tagihan $id',
     estimatedAmount: 750000,
     category: 'kos',
     isFixedNeed: true,
@@ -85,9 +102,12 @@ void main() {
   test('sesi berganti di tengah transaksi → rollback', () async {
     // Cek hanya di AWAL transaksi tidak cukup: penjaga harus langkah terakhir.
     await expectLater(
-      BillLocalDatasourceImpl(db).upsertFromRemote([
-        model,
-      ], ensureCurrent: () => throw const SessionChangedException()),
+      BillLocalDatasourceImpl(db).upsertFromRemote(
+        [model],
+        uid: 'u1',
+        pendingBefore: const {},
+        ensureCurrent: () => throw const SessionChangedException(),
+      ),
       throwsA(isA<SessionChangedException>()),
     );
     expect(await db.select(db.bills).get(), isEmpty);
@@ -96,9 +116,12 @@ void main() {
   test('sesi berganti sesudah penulisan dimulai → tetap ditolak', () async {
     // Cek sekali di luar transaksi akan lolos di sini (TOCTOU, lih. T10.18).
     final token = sesi.capture()!;
-    final f = BillLocalDatasourceImpl(
-      db,
-    ).upsertFromRemote([model], ensureCurrent: () => sesi.ensureCurrent(token));
+    final f = BillLocalDatasourceImpl(db).upsertFromRemote(
+      [model],
+      uid: 'u1',
+      pendingBefore: const {},
+      ensureCurrent: () => sesi.ensureCurrent(token),
+    );
     db.sessionEpoch++;
     await expectLater(f, throwsA(isA<SessionChangedException>()));
     expect(await db.select(db.bills).get(), isEmpty);
@@ -109,5 +132,40 @@ void main() {
     final hasil = await repo.syncBillsFromRemote();
     expect(hasil.fold((l) => l, (_) => null), isA<SessionChangedFailure>());
     verifyNever(() => remote.getBills());
+  });
+
+  test('dihapus, delete masih antre → tidak muncul lagi', () async {
+    await sisipAntrean(db, 'users/u1/bills/x1', SyncOperation.delete);
+    when(
+      () => remote.getBills(),
+    ).thenAnswer((_) async => [buat('x1'), buat('x2')]);
+
+    await repo.syncBillsFromRemote();
+
+    final baris = await db.select(db.bills).get();
+    expect(baris.map((r) => r.cloudId), ['x2']);
+  });
+
+  test('masuk antrean selagi server menjawab → dilewati', () async {
+    final jawaban = Completer<List<BillModel>>();
+    when(() => remote.getBills()).thenAnswer((_) => jawaban.future);
+    final f = repo.syncBillsFromRemote();
+    await pumpEventQueue();
+    await sisipAntrean(db, 'users/u1/bills/x1', SyncOperation.delete);
+    jawaban.complete([buat('x1')]);
+    await f;
+    expect(await db.select(db.bills).get(), isEmpty);
+  });
+
+  test('delete terkirim selagi server menjawab → tetap tidak muncul', () async {
+    await sisipAntrean(db, 'users/u1/bills/x1', SyncOperation.delete);
+    final jawaban = Completer<List<BillModel>>();
+    when(() => remote.getBills()).thenAnswer((_) => jawaban.future);
+    final f = repo.syncBillsFromRemote();
+    await pumpEventQueue();
+    await db.delete(db.syncQueue).go();
+    jawaban.complete([buat('x1')]);
+    await f;
+    expect(await db.select(db.bills).get(), isEmpty);
   });
 }

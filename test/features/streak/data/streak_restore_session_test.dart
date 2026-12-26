@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,8 @@ import 'package:penyintas_app/features/streak/data/datasources/streak_local_data
 import 'package:penyintas_app/features/streak/data/datasources/streak_mark_remote_datasource.dart';
 import 'package:penyintas_app/features/streak/data/models/streak_mark_model.dart';
 import 'package:penyintas_app/features/streak/data/repositories/streak_repository_impl.dart';
+
+import '../../../helpers/antrean.dart';
 
 class _Auth extends Mock implements FirebaseAuth {}
 
@@ -95,6 +98,8 @@ void main() {
     await expectLater(
       local.applyRemoteMarks(
         [mark(20260903)],
+        uid: 'u1',
+        before: await local.snapshotForPull('u1'),
         sinceDayKey: 20260901,
         ensureCurrent: () => throw const SessionChangedException(),
       ),
@@ -109,6 +114,8 @@ void main() {
     final token = sesi.capture()!;
     final f = local.applyRemoteMarks(
       [mark(20260903)],
+      uid: 'u1',
+      before: await local.snapshotForPull('u1'),
       sinceDayKey: 20260901,
       ensureCurrent: () => sesi.ensureCurrent(token),
     );
@@ -153,4 +160,120 @@ void main() {
       verifyNever(() => remote.deleteMark(any()));
     },
   );
+
+  Future<List<int>> hari() async =>
+      (await db.select(db.streakDayMarks).get()).map((r) => r.dayKey).toList();
+  Future<void> semuaTerkirim() => db
+      .update(db.streakDayMarks)
+      .write(const StreakDayMarksCompanion(isSynced: Value(true)));
+  void jawab(Completer<List<StreakMarkModel>> c) => when(
+    () => remote.getMarks(sinceDayKey: any(named: 'sinceDayKey')),
+  ).thenAnswer((_) => c.future);
+  const path = 'users/u1/streak_marks/20260903';
+
+  test(
+    'tanda terkirim lewat antrean selagi server menjawab → tidak terhapus',
+    () async {
+      await tandaiLokal(20260903);
+      await sisipAntrean(db, path, SyncOperation.create);
+      final jawaban = Completer<List<StreakMarkModel>>();
+      jawab(jawaban);
+      final f = repo.syncMarksFromRemote();
+      await pumpEventQueue();
+      await db.delete(db.syncQueue).go();
+      await semuaTerkirim();
+      jawaban.complete([]); // jawaban dari sebelum terkirim
+      await f;
+      expect(await hari(), [20260903]);
+    },
+  );
+
+  test(
+    'terkirim LANGSUNG (tanpa antrean) selagi server menjawab → tidak terhapus',
+    () async {
+      await tandaiLokal(20260903);
+      final jawaban = Completer<List<StreakMarkModel>>();
+      jawab(jawaban);
+      final f = repo.syncMarksFromRemote();
+      await pumpEventQueue();
+      await semuaTerkirim();
+      jawaban.complete([]);
+      await f;
+      expect(await hari(), [20260903]);
+    },
+  );
+
+  test(
+    'dibuat ulang dan terkirim selagi server menjawab → tidak terhapus',
+    () async {
+      await tandaiLokal(20260903);
+      await semuaTerkirim();
+      final jawaban = Completer<List<StreakMarkModel>>();
+      jawab(jawaban);
+      final f = repo.syncMarksFromRemote();
+      await pumpEventQueue();
+      await db
+          .update(db.streakDayMarks)
+          .write(
+            StreakDayMarksCompanion(
+              markedAt: Value(DateTime.utc(2026, 9, 3, 11)),
+            ),
+          );
+      jawaban.complete([]);
+      await f;
+      expect(await hari(), [20260903]);
+    },
+  );
+
+  test(
+    'dibatalkan dan delete-nya terkirim selagi server menjawab → tidak muncul lagi',
+    () async {
+      await tandaiLokal(20260903);
+      final jawaban = Completer<List<StreakMarkModel>>();
+      jawab(jawaban);
+      final f = repo.syncMarksFromRemote();
+      await pumpEventQueue();
+      await db.delete(db.streakDayMarks).go();
+      jawaban.complete([mark(20260903)]);
+      await f;
+      expect(await hari(), isEmpty);
+    },
+  );
+
+  test('delete masih antre → penanda tidak disisipkan', () async {
+    await sisipAntrean(db, path, SyncOperation.delete);
+    jawab(Completer()..complete([mark(20260903)]));
+    await repo.syncMarksFromRemote();
+    expect(await hari(), isEmpty);
+  });
+
+  test('tarikan gagal → penanda yang sudah terkirim tetap ada', () async {
+    await tandaiLokal(20260903);
+    await semuaTerkirim();
+    when(
+      () => remote.getMarks(sinceDayKey: any(named: 'sinceDayKey')),
+    ).thenThrow(Exception('putus'));
+    expect((await repo.syncMarksFromRemote()).isLeft(), isTrue);
+    expect(await hari(), [20260903]);
+  });
+
+  test(
+    'sudah terkirim sebelum tarikan, tidak ada di server → dihapus',
+    () async {
+      await tandaiLokal(20260903);
+      await semuaTerkirim();
+      jawab(Completer()..complete([]));
+      await repo.syncMarksFromRemote();
+      expect(await hari(), isEmpty);
+    },
+  );
+
+  test('bertanda terkirim tetapi masih antre → tidak dihapus', () async {
+    await tandaiLokal(20260903);
+    await semuaTerkirim();
+    await sisipAntrean(db, path, SyncOperation.create);
+    jawab(Completer()..complete([]));
+    await repo.syncMarksFromRemote();
+    expect(await hari(), [20260903]);
+  });
 }
