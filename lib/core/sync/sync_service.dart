@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
@@ -21,6 +22,18 @@ enum _Nasib {
 
   /// Tidak akan pernah bisa dikirim.
   buang,
+}
+
+/// Cara satu putaran berakhir; menentukan timer berikutnya.
+enum _Akhir {
+  /// Semua item sudah dapat giliran.
+  selesai,
+
+  /// Jaringan, server, atau database bermasalah.
+  terhenti,
+
+  /// Database tersegel atau akunnya ditahan.
+  terkunci,
 }
 
 /// Satu kiriman yang sedang dipegang Firestore.
@@ -45,6 +58,8 @@ class SyncService {
     Duration dispatchTimeout = const Duration(seconds: 30),
     // Akun yang menunggu kepastian hapus akun: antreannya tidak dikirim.
     bool Function(String uid)? isHeld,
+    // Jam monotonik untuk jeda; test menggantinya.
+    Duration Function()? elapsed,
   }) : _db = db,
        _networkInfo = networkInfo,
        _auth = auth,
@@ -52,7 +67,8 @@ class SyncService {
        _dispatchFn = dispatchFn ?? SyncDispatcher.dispatch,
        _recordError = recordError ?? _keCrashlytics,
        _dispatchTimeout = dispatchTimeout,
-       _isHeld = isHeld ?? ((_) => false);
+       _isHeld = isHeld ?? ((_) => false),
+       _elapsed = elapsed ?? _jamMonotonik();
 
   final AppDatabase _db;
   final NetworkInfo _networkInfo;
@@ -62,6 +78,15 @@ class SyncService {
   final void Function(Object, StackTrace) _recordError;
   final Duration _dispatchTimeout;
   final bool Function(String uid) _isHeld;
+
+  /// Semua jeda dihitung dari sini, bukan `DateTime.now()`: jam HP yang diubah
+  /// tidak boleh memanjangkannya.
+  final Duration Function() _elapsed;
+
+  static Duration Function() _jamMonotonik() {
+    final jam = Stopwatch()..start();
+    return () => jam.elapsed;
+  }
 
   StreamSubscription<bool>? _connectivitySub;
   StreamSubscription<User?>? _authSub;
@@ -81,25 +106,57 @@ class SyncService {
   /// mengirim salinan.
   final _berjalan = <int, _Kiriman>{};
 
+  /// Path yang ditolak server: berapa kali, dan kapan boleh dicoba lagi.
+  final _ditolak = <String, ({int kali, Duration lagi})>{};
+
+  /// Putaran berturut-turut yang gagal tanpa satu pun kiriman berhasil.
+  int _gagalBeruntun = 0;
+
+  /// Putaran ini sudah mengirim sesuatu.
+  bool _adaTerkirim = false;
+
+  /// Paling banyak satu.
+  Timer? _timer;
+
+  /// Hitungan timer yang lebih baru membatalkan yang masih membaca database.
+  int _hitungan = 0;
+
+  bool _disposed = false;
+
   static void _keCrashlytics(Object e, StackTrace s) {
     try {
       FirebaseCrashlytics.instance.recordError(e, s);
     } catch (_) {}
   }
 
+  /// 5 detik, lalu tiga kali lipatnya tiap kali gagal, paling lama 15 menit.
+  @visibleForTesting
+  static Duration retryDelay(int attempt) {
+    const maks = Duration(minutes: 15);
+    if (attempt >= 5) return maks; // 3^attempt bisa meluap
+    var detik = 5;
+    for (var i = 0; i < attempt; i++) {
+      detik *= 3;
+    }
+    return Duration(seconds: detik);
+  }
+
   void start() {
-    _networkInfo.isConnected.then((online) {
-      if (online) _jadwalkan();
-    });
+    unawaited(_picu());
     _connectivitySub = _networkInfo.onConnectivityChanged.listen((online) {
-      if (online) _jadwalkan();
+      if (online) unawaited(_picu());
     });
     _authSub = _auth.authStateChanges().listen((user) {
-      if (user != null) _jadwalkan();
+      if (user != null) unawaited(_picu(cobaYangDitolak: true));
     });
   }
 
+  /// App kembali ke depan. Timer Dart berhenti selama app dibekukan Android.
+  void onResumed() => unawaited(_picu());
+
   void dispose() {
+    _disposed = true;
+    _batalkanTimer();
     _connectivitySub?.cancel();
     _authSub?.cancel();
   }
@@ -112,18 +169,37 @@ class SyncService {
   /// konektivitas (mis. `checkConnectivity()` melempar) diperlakukan sebagai
   /// offline — selesai segera, galat dicatat lewat `_recordError`.
   ///
-  /// Pengecualian jaminan putaran susulan: bila `_prosesSekali` melempar galat
-  /// DB, putaran berakhir saat itu juga walau `_susulan` menyala. Galat tetap
-  /// dicatat dan peminta tetap selesai (tak melempar), tetapi TANPA jaminan
-  /// ada putaran yang dimulai sesudah permintaannya — item yang masuk di
-  /// tengah putaran itu menunggu pemicu berikutnya.
-  Future<void> requestFlush() async {
+  /// Pengecualian jaminan putaran susulan: galat DB mengakhiri putaran saat itu
+  /// juga. Peminta tetap selesai, dan itemnya menunggu timer.
+  ///
+  /// [manual] = diminta pengguna: path yang sedang ditahan karena ditolak
+  /// server ikut dicoba.
+  Future<void> requestFlush({bool manual = false}) =>
+      _picu(cobaYangDitolak: manual);
+
+  /// Satu-satunya pintu ke putaran baru. [langsung] = ada kejadian baru, bukan
+  /// timer, jadi jedanya mulai dari awal.
+  Future<void> _picu({
+    bool langsung = true,
+    bool cobaYangDitolak = false,
+  }) async {
+    if (_disposed) return;
+    if (langsung) _gagalBeruntun = 0;
+    if (cobaYangDitolak) _ditolak.clear();
     try {
-      if (!await _networkInfo.isConnected) return;
+      if (!await _networkInfo.isConnected) {
+        _batalkanTimer(); // sambungan yang kembali memicu sendiri
+        return;
+      }
     } catch (e, s) {
-      _recordError(tanpaIsi(e), s);
+      // Dicoba ulang terus, jadi cukup dicatat sekali. Id item mulai dari 1.
+      if (_sudahDicatat.add((0, '${e.runtimeType}'))) {
+        _recordError(tanpaIsi(e), s);
+      }
+      if (_putaran == null) await _aturTimer(_Akhir.terhenti);
       return;
     }
+    if (_disposed) return;
     await _jadwalkan();
   }
 
@@ -141,21 +217,70 @@ class SyncService {
   }
 
   Future<void> _jalankan() async {
+    _batalkanTimer();
+    var akhir = _Akhir.terhenti;
     try {
       do {
         _susulan = false;
-        await _prosesSekali();
+        _adaTerkirim = false;
+        akhir = await _prosesSekali();
       } while (_susulan);
     } catch (e, s) {
+      akhir = _Akhir.terhenti;
       _recordError(tanpaIsi(e), s);
     } finally {
+      // Dilepas SEBELUM menghitung timer: permintaan yang datang selama
+      // hitungan itu harus memulai putaran, bukan menumpang yang sudah usai.
       _putaran = null;
     }
+    await _aturTimer(akhir);
   }
 
-  Future<void> _prosesSekali() async {
+  void _batalkanTimer() {
+    _hitungan++;
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// Memasang timer untuk sisa antrean. [ulang] = keadaan yang sama dihitung
+  /// lagi, jadi jeda umumnya tidak naik.
+  Future<void> _aturTimer(_Akhir akhir, {bool ulang = false}) async {
+    _batalkanTimer();
+    final hitungan = _hitungan;
+    Duration? jeda;
+    try {
+      jeda = await _jedaBerikutnya(akhir, ulang: ulang);
+    } catch (_) {
+      // Database yang gagal dibaca sudah dicatat oleh putarannya.
+      jeda = retryDelay(_gagalBeruntun);
+    }
+    if (_disposed || hitungan != _hitungan || jeda == null) return;
+    _timer = Timer(jeda, () => unawaited(_picu(langsung: false)));
+  }
+
+  Future<Duration?> _jedaBerikutnya(_Akhir akhir, {required bool ulang}) async {
     final uid = _auth.currentUser?.uid;
-    if (uid == null || !_bolehKirim(uid)) return;
+    if (uid == null) return null;
+    final sisa = {
+      for (final i in await _db.select(_db.syncQueue).get())
+        if (i.collectionPath.startsWith('users/$uid/')) i.collectionPath,
+    };
+    if (sisa.isEmpty) return null;
+    if (akhir == _Akhir.selesai) {
+      final lagi = [for (final p in sisa) _ditolak[p]?.lagi].nonNulls;
+      // Ada yang belum pernah ditolak (masuk sesudah putaran membaca antrean):
+      // jangan menunggu jeda path lain.
+      if (lagi.length < sisa.length) return retryDelay(0);
+      final jeda = lagi.reduce((a, b) => a < b ? a : b) - _elapsed();
+      return jeda.isNegative ? Duration.zero : jeda;
+    }
+    if (ulang) return retryDelay(_gagalBeruntun == 0 ? 0 : _gagalBeruntun - 1);
+    return retryDelay(_adaTerkirim ? _gagalBeruntun : _gagalBeruntun++);
+  }
+
+  Future<_Akhir> _prosesSekali() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null || !_bolehKirim(uid)) return _Akhir.terkunci;
 
     // K2b — urut id autoincrement, BUKAN createdAt: jam device bisa
     // dimundurkan sehingga item baru terkirim duluan.
@@ -169,9 +294,11 @@ class SyncService {
     final tertahan = <String>{};
     for (final item in items) {
       // Sesi bisa berakhir di tengah putaran.
-      if (!_bolehKirim(uid)) return;
+      if (!_bolehKirim(uid)) return _Akhir.terkunci;
       final path = item.collectionPath;
       if (tertahan.contains(path)) continue;
+      final ditolak = _ditolak[path];
+      if (ditolak != null && ditolak.lagi > _elapsed()) continue;
       // Milik akun lain: bukan untuk dikirim, bukan untuk dibuang. Yang salah
       // bentuk diteruskan supaya dibuang di bawah.
       if (!path.startsWith('users/$uid/') && !isMalformedSyncPath(path)) {
@@ -181,13 +308,13 @@ class SyncService {
       // pembatalan streak yang ditarik lagi). Tidak boleh ada `await` di
       // antara pembacaan ini dan `_kirimItem`.
       if (!await _masihAda(item.id)) continue;
-      if (!_bolehKirim(uid)) return;
+      if (!_bolehKirim(uid)) return _Akhir.terkunci;
       try {
         await _kirimItem(item, uid);
       } catch (e, stack) {
         switch (_tanganiGagal(item, e, stack)) {
           case _Nasib.hentikan:
-            return;
+            return _Akhir.terhenti;
           case _Nasib.tahanPath:
             tertahan.add(path);
           case _Nasib.buang:
@@ -195,6 +322,7 @@ class SyncService {
         }
       }
     }
+    return _Akhir.selesai;
   }
 
   Future<bool> _masihAda(int id) async =>
@@ -225,17 +353,30 @@ class SyncService {
     final k = _Kiriman();
     k.selesai = Future.sync(() => _dispatchFn(item, _firestore))
         .then((_) async {
-          if (sah()) await _setelahTerkirim(item);
+          if (!sah()) return;
+          _adaTerkirim = true;
+          _gagalBeruntun = 0;
+          _ditolak.remove(item.collectionPath);
+          await _setelahTerkirim(item);
         })
         .whenComplete(() => _berjalan.remove(item.id));
     // Hasil yang datang sesudah batas waktu tidak punya penunggu lagi.
     unawaited(
       k.selesai.then(
         (_) {
-          if (!k.ditunggu && sah()) _jadwalkan();
+          if (!k.ditunggu && sah()) unawaited(_jadwalkan());
         },
         onError: (Object e, StackTrace s) {
-          if (!k.ditunggu && sah()) _tanganiGagal(item, e, s);
+          if (k.ditunggu || !sah()) return;
+          final nasib = _tanganiGagal(item, e, s);
+          // Putaran yang berjalan akan menghitung timernya sendiri.
+          if (_putaran != null) return;
+          unawaited(
+            _aturTimer(
+              nasib == _Nasib.hentikan ? _Akhir.terhenti : _Akhir.selesai,
+              ulang: true,
+            ),
+          );
         },
       ),
     );
@@ -267,7 +408,13 @@ class SyncService {
             }.contains(e.code);
     // `permission-denied` BUKAN permanen: App Check yang gagal memakai kode
     // yang sama dengan penolakan rules (E32).
-    return jaringan ? _Nasib.hentikan : _Nasib.tahanPath;
+    if (jaringan) return _Nasib.hentikan;
+    final kali = _ditolak[item.collectionPath]?.kali ?? 0;
+    _ditolak[item.collectionPath] = (
+      kali: kali + 1,
+      lagi: _elapsed() + retryDelay(kali),
+    );
+    return _Nasib.tahanPath;
   }
 
   bool _bolehKirim(String uid) =>

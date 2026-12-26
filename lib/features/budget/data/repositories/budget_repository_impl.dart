@@ -173,9 +173,8 @@ class BudgetRepositoryImpl implements BudgetRepository {
       final localData = await _local.getBudgetSettings();
       if (localData != null) return Right(localData);
 
-      // Token SEBELUM tarikan. Sengaja tanpa cek `isConnected`: ia bergantung
-      // pada dns.google, dan jaringan yang memblokirnya dulu terbaca sebagai
-      // "tidak ada budget".
+      // Token SEBELUM tarikan. Sengaja tanpa cek `isConnected`: ia hanya
+      // melihat sambungan HP, dan jawaban servernya yang menentukan.
       final token = _session.capture();
       if (token == null) return const Left(SessionChangedFailure());
       void ensureCurrent() => _session.ensureCurrent(token);

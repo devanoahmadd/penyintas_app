@@ -61,6 +61,7 @@ class _PenyintasAppState extends State<PenyintasApp>
       // transaksi. Penjaga `lastEnsuredWeekKey` di BLoC membuat resume di
       // minggu yang sama tidak berbiaya apa-apa.
       sl<ChallengeBloc>().add(const ChallengeAppResumed());
+      sl<SyncService>().onResumed();
       sl<PendingTokenRelease>().onResumed();
       sl<AccountDeletionResolver>().onResumed();
     }

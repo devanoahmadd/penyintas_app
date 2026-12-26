@@ -56,7 +56,6 @@ dependencies:
 
   # Network
   connectivity_plus: ^7.1.1
-  dio: ^5.0.0
 
   # Utilities
   uuid: ^4.0.0

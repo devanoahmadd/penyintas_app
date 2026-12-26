@@ -44,16 +44,21 @@ void main() {
     FirebaseFirestore? fs,
     bool Function(String uid)? isHeld,
     Duration? batas,
-  }) => SyncService(
-    db: db,
-    networkInfo: net,
-    auth: auth,
-    firestore: fs ?? _Fs(),
-    dispatchFn: dispatch,
-    recordError: (e, _) => dicatat.add(e),
-    dispatchTimeout: batas ?? const Duration(seconds: 30),
-    isHeld: isHeld,
-  );
+  }) {
+    final s = SyncService(
+      db: db,
+      networkInfo: net,
+      auth: auth,
+      firestore: fs ?? _Fs(),
+      dispatchFn: dispatch,
+      recordError: (e, _) => dicatat.add(e),
+      dispatchTimeout: batas ?? const Duration(seconds: 30),
+      isHeld: isHeld,
+    );
+    // Timer percobaan ulang tidak boleh menyala sesudah DB ditutup.
+    addTearDown(s.dispose);
+    return s;
+  }
 
   Future<void> antre(
     String itemId,
@@ -203,8 +208,10 @@ void main() {
           }
           await SyncDispatcher.dispatch(item, f);
         }, fs: fs);
-        await s.requestFlush(); // putaran 1: create gagal, delete tertahan
-        await s.requestFlush(); // putaran 2: create lalu delete
+        await s.requestFlush(
+          manual: true,
+        ); // putaran 1: create gagal, delete tertahan
+        await s.requestFlush(manual: true); // putaran 2: create lalu delete
         expect((await fs.doc(path).get()).exists, isFalse);
         expect(await sisa(), isEmpty);
       },
@@ -232,9 +239,9 @@ void main() {
     test('T8.11 · galat transien dicatat SEKALI per item per sesi', () async {
       await antre('a', 'users/u1/goals/a');
       final s = svc((_, _) async => throw Exception('putus'));
-      await s.requestFlush();
-      await s.requestFlush();
-      await s.requestFlush();
+      await s.requestFlush(manual: true);
+      await s.requestFlush(manual: true);
+      await s.requestFlush(manual: true);
       expect(dicatat, hasLength(1));
     });
   });
@@ -298,12 +305,12 @@ void main() {
           await antre('split_a', path, op: SyncOperation.update);
         });
 
-        await s.requestFlush();
+        await s.requestFlush(manual: true);
         expect(percobaan, ['create:split_a']);
         expect((await tx('split_a')).isSynced, isFalse);
         expect((await sisa()).map((e) => e.operation), [SyncOperation.update]);
 
-        await s.requestFlush();
+        await s.requestFlush(manual: true);
         expect(percobaan, ['create:split_a', 'update:split_a']);
         final r = await tx('split_a');
         expect(r.isSynced, isTrue);
@@ -357,8 +364,8 @@ void main() {
             );
           }
         });
-        await s.requestFlush();
-        await s.requestFlush();
+        await s.requestFlush(manual: true);
+        await s.requestFlush(manual: true);
         expect(percobaan, ['create:s', 'create:s']);
         expect((await sisa()).map((e) => e.operation), [
           SyncOperation.create,
@@ -386,8 +393,8 @@ void main() {
       );
       await antre('macet', 'users/u1/splits/macet');
       await antre('macet', 'users/u1/splits/macet', op: SyncOperation.delete);
-      await s.requestFlush();
-      await s.requestFlush();
+      await s.requestFlush(manual: true);
+      await s.requestFlush(manual: true);
       // Kiriman yang sama ditunggu ulang, bukan dikirim sebagai salinan.
       expect(percobaan, ['create:macet']);
       expect((await sisa()).map((e) => e.operation), [
@@ -549,10 +556,10 @@ void main() {
           kirim.add(i.itemId);
           if (i.itemId == 'a') throw galat(kode);
         });
-        await s.requestFlush();
+        await s.requestFlush(manual: true);
         expect(kirim, ['a', 'b']);
         expect(await sisa(), hasLength(2));
-        await s.requestFlush();
+        await s.requestFlush(manual: true);
         expect(dicatat, hasLength(1));
       });
     }
@@ -580,8 +587,8 @@ void main() {
         n++;
         return macet();
       }, batas: sesaat);
-      await s.requestFlush();
-      await s.requestFlush();
+      await s.requestFlush(manual: true);
+      await s.requestFlush(manual: true);
       expect(n, 1);
     });
 
@@ -661,14 +668,14 @@ void main() {
         (_, _) => n++ == 0 ? c.future : Future.value(),
         batas: sesaat,
       );
-      await s.requestFlush();
+      await s.requestFlush(manual: true);
       dicatat.clear();
       c.completeError(galat('permission-denied'));
       await pumpEventQueue();
       expect(n, 1);
       expect(dicatat, hasLength(1));
       expect(await sisa(), hasLength(1));
-      await s.requestFlush();
+      await s.requestFlush(manual: true);
       expect(n, 2);
       expect(await sisa(), isEmpty);
     });
@@ -688,8 +695,8 @@ void main() {
           );
         }
       });
-      await s.requestFlush();
-      await s.requestFlush();
+      await s.requestFlush(manual: true);
+      await s.requestFlush(manual: true);
       expect(tanda, [false, false]);
       expect((await tx('t1')).isSynced, isTrue);
     });

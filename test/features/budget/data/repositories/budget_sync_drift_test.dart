@@ -84,8 +84,7 @@ void main() {
     test(
       'isConnected false tetapi server menjawab → jawaban dipakai',
       () async {
-        // `isConnected` bergantung pada dns.google; jaringan yang memblokirnya
-        // dulu dilaporkan sebagai "tidak ada budget" → form onboarding terbuka.
+        // `isConnected` yang salah dulu dilaporkan sebagai "tidak ada budget" → form onboarding terbuka.
         when(() => network.isConnected).thenAnswer((_) async => false);
         await dok().set(budget().toFirestore());
 
