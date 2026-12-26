@@ -37,6 +37,7 @@ final _txSplit = TransactionEntity(
 void main() {
   setUpAll(() {
     registerFallbackValue(_FakeTx());
+    registerFallbackValue(UpdateTransactionParams(_txSplit));
     registerFallbackValue(const NoParams());
   });
 
@@ -97,8 +98,9 @@ void main() {
       ..add(const SubmitEdit()),
     verify: (_) {
       final e =
-          verify(() => update(captureAny())).captured.single
-              as TransactionEntity;
+          (verify(() => update(captureAny())).captured.single
+                  as UpdateTransactionParams)
+              .transaction;
       expect(e.sourceSplitId, 's1');
       expect(e.category, 'transport');
       expect(e.id, 'split_s1');
@@ -178,8 +180,9 @@ void main() {
       b.add(const SubmitEdit());
       await pumpEventQueue();
       final e =
-          verify(() => update(captureAny())).captured.single
-              as TransactionEntity;
+          (verify(() => update(captureAny())).captured.single
+                  as UpdateTransactionParams)
+              .transaction;
       expect(e.amount, 250000000);
       expect(e.category, 'transport');
     });

@@ -18,6 +18,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     required this.sourceBillId,
     required this.sourceSplitId,
     this.selectedGoalId,
+    this.goalChanged = false,
   });
 
   final String originalId;
@@ -32,19 +33,20 @@ final class EditTransactionInProgress extends EditTransactionState {
   final DateTime date;
   final int? selectedGoalId;
 
+  /// Pengguna memilih goal atau mengganti jenis di form ini. Selain itu tautan
+  /// goal di baris tidak ditulis, karena [selectedGoalId] bisa sudah basi.
+  final bool goalChanged;
+
   /// C1 — dibawa apa adanya dari entity awal, TIDAK pernah diturunkan ulang
   /// dari kategori dan TIDAK bisa diubah event apa pun. `isFixed` adalah
   /// pernyataan akuntansi ("sudah diwakili fixedExpenses di muka"), bukan
   /// label kategori; tidak ada UI untuk menyatakannya saat mengedit.
   final bool isFixed;
 
-  /// C1 — link balik ke tagihan asal (undo K1/K2). Hilang dari state berarti
-  /// hilang dari DB, karena updateTransaction menulis companion PENUH.
+  /// C1 — link balik ke tagihan asal (undo K1/K2).
   final int? sourceBillId;
 
-  /// A3 K3a — link balik ke split asal. Hilang dari state = hilang dari DB,
-  /// karena updateTransaction menulis companion PENUH. Sama seperti
-  /// [sourceBillId], sengaja tak punya parameter di `copyWith`.
+  /// A3 K3a — link balik ke split asal. Sama seperti [sourceBillId], sengaja tak punya parameter di `copyWith`.
   final String? sourceSplitId;
 
   /// #302 — total split sampai 1 miliar: transaksi patungan yang nominalnya
@@ -64,6 +66,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     String? note,
     DateTime? date,
     Object? selectedGoalId = _kEditSentinel,
+    bool? goalChanged,
   }) => EditTransactionInProgress(
     originalId: originalId,
     originalCreatedAt: originalCreatedAt,
@@ -77,6 +80,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     selectedGoalId: identical(selectedGoalId, _kEditSentinel)
         ? this.selectedGoalId
         : selectedGoalId as int?,
+    goalChanged: goalChanged ?? this.goalChanged,
     sourceBillId: sourceBillId,
     sourceSplitId: sourceSplitId,
   );
@@ -93,6 +97,7 @@ final class EditTransactionInProgress extends EditTransactionState {
     date,
     isFixed,
     selectedGoalId,
+    goalChanged,
     sourceBillId,
     sourceSplitId,
   ];

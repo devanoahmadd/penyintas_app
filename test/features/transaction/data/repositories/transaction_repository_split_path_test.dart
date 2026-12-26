@@ -75,6 +75,8 @@ TransactionEntity _tx(
   DateTime? updatedAt,
   int? goalId,
   int? sourceBillId,
+  String? goalCloudId,
+  String? sourceBillCloudId,
 }) => TransactionEntity(
   id: id,
   amount: amount,
@@ -89,6 +91,8 @@ TransactionEntity _tx(
   goalId: goalId,
   sourceBillId: sourceBillId,
   sourceSplitId: sourceSplitId,
+  goalCloudId: goalCloudId,
+  sourceBillCloudId: sourceBillCloudId,
 );
 
 void main() {
@@ -140,6 +144,19 @@ void main() {
   Future<Transaction?> baris(String id) => (db.select(
     db.transactions,
   )..where((t) => t.txId.equals(id))).getSingleOrNull();
+  Future<int> sisipGoal({int? id, String? firestoreId}) => db
+      .into(db.goals)
+      .insert(
+        GoalsCompanion.insert(
+          id: id == null ? const Value.absent() : Value(id),
+          title: 'Laptop',
+          targetAmount: 1000,
+          targetDate: DateTime(2027),
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+          firestoreId: Value(firestoreId),
+        ),
+      );
   Future<void> splitAda(String id, {int payloadState = 0}) => db
       .into(db.splits)
       .insert(
@@ -372,12 +389,15 @@ void main() {
           category: 'transport',
           isSynced: true,
           goalId: 7,
+          goalCloudId: 'g-7',
+          sourceBillCloudId: 'b-7',
           isFixed: true,
           sourceBillId: 99,
           createdAt: DateTime(2020),
           updatedAt: DateTime(2026, 9, 25, 9),
           sourceSplitId: 'lain',
         ),
+        goalChanged: true,
       );
       final r = (await baris('split_s1'))!;
       expect(r.category, 'transport');
@@ -386,13 +406,24 @@ void main() {
       expect(
         [
           r.goalId,
+          r.goalCloudId,
+          r.sourceBillCloudId,
           r.isFixed,
           r.sourceBillId,
           r.createdAt,
           r.sourceSplitId,
           r.syncedAt,
         ],
-        [null, false, null, sebelum.createdAt, 's1', sebelum.syncedAt],
+        [
+          null,
+          null,
+          null,
+          false,
+          null,
+          sebelum.createdAt,
+          's1',
+          sebelum.syncedAt,
+        ],
       );
     },
   );
@@ -400,6 +431,7 @@ void main() {
   test(
     'T12.13 · dangling (E11): kolom sheet tertulis; createdAt/isFixed/sourceBillId/sourceSplitId/syncedAt TIDAK; payload = baris',
     () async {
+      await sisipGoal(id: 7, firestoreId: 'g-7');
       await sisip(_tx('split_s1', sourceSplitId: 's1', isSynced: true));
       await tandaiTerkirim('split_s1');
       final sebelum = (await baris('split_s1'))!;
@@ -420,6 +452,7 @@ void main() {
           createdAt: DateTime(2020),
           sourceSplitId: 'lain',
         ),
+        goalChanged: true,
       );
       final r = (await baris('split_s1'))!;
       expect(
@@ -430,6 +463,7 @@ void main() {
           r.type,
           r.date,
           r.goalId,
+          r.goalCloudId,
           r.updatedAt,
           r.isSynced,
         ],
@@ -440,6 +474,7 @@ void main() {
           'income',
           DateTime(2026, 9, 1, 8),
           7,
+          'g-7',
           DateTime(2026, 9, 25, 9),
           false,
         ],
@@ -460,6 +495,51 @@ void main() {
       );
     },
   );
+
+  test('patungan tidak terkunci: catatan diubah → tautan goal utuh', () async {
+    final g = await sisipGoal(firestoreId: 'g-uuid');
+    await sisip(
+      _tx(
+        'split_s1',
+        sourceSplitId: 's1',
+        type: TransactionType.income,
+        goalId: g,
+        sourceBillCloudId: 'b-uuid',
+      ),
+    );
+    await repo.updateTransaction(
+      _tx(
+        'split_s1',
+        sourceSplitId: 's1',
+        type: TransactionType.income,
+        note: 'baru',
+      ),
+    );
+    final r = (await baris('split_s1'))!;
+    expect(
+      [r.goalId, r.goalCloudId, r.sourceBillCloudId],
+      [g, 'g-uuid', 'b-uuid'],
+    );
+  });
+
+  test('patungan tidak terkunci: jadi pengeluaran → tautan goal '
+      'lepas', () async {
+    final g = await sisipGoal(firestoreId: 'g-uuid');
+    await sisip(
+      _tx(
+        'split_s1',
+        sourceSplitId: 's1',
+        type: TransactionType.income,
+        goalId: g,
+      ),
+    );
+    await repo.updateTransaction(
+      _tx('split_s1', sourceSplitId: 's1'),
+      goalChanged: true,
+    );
+    final r = (await baris('split_s1'))!;
+    expect([r.goalId, r.goalCloudId], [null, null]);
+  });
 
   test(
     'T12.14 · penentu jalur = awalan txId: split_* TANPA sourceSplitId tetap antrean & tetap terkunci',

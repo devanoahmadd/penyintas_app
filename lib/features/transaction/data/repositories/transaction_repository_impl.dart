@@ -101,14 +101,16 @@ class TransactionRepositoryImpl implements TransactionRepository {
 
   @override
   Future<Either<Failure, void>> updateTransaction(
-    TransactionEntity transaction,
-  ) async {
+    TransactionEntity transaction, {
+    bool goalChanged = false,
+  }) async {
     final model = TransactionModel.fromEntity(transaction);
     // K1 — penentu jalur split = awalan txId.
     if (isSplitTxId(model.id)) {
       return _tulisSplit(
         (uid, ensure) => _local.updateSplitTxWithQueue(
           model,
+          goalChanged: goalChanged,
           uid: uid,
           ensureSession: ensure,
         ),
@@ -116,7 +118,8 @@ class TransactionRepositoryImpl implements TransactionRepository {
     }
     return _outbox.write((tx) async {
       // Nol baris = sudah dihapus; layar yang basi tidak menghidupkannya lagi.
-      if (await _local.updateTransaction(model) == 0) {
+      if (await _local.updateTransaction(model, goalChanged: goalChanged) ==
+          0) {
         tx.abort(const CacheFailure());
       }
       await _antreBaris(tx, model.id, SyncOperation.update);

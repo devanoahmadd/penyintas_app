@@ -70,7 +70,9 @@ class EditTransactionBloc
     if (state is EditTransactionInProgress) {
       final s = state as EditTransactionInProgress;
       if (s.type == event.type) return;
-      emit(s.copyWith(type: event.type, selectedGoalId: null));
+      emit(
+        s.copyWith(type: event.type, selectedGoalId: null, goalChanged: true),
+      );
     }
   }
 
@@ -100,6 +102,7 @@ class EditTransactionBloc
       emit(
         (state as EditTransactionInProgress).copyWith(
           selectedGoalId: event.goalId,
+          goalChanged: true,
         ),
       );
     }
@@ -131,7 +134,9 @@ class EditTransactionBloc
       sourceSplitId: s.sourceSplitId,
     );
 
-    final result = await _updateTransaction(entity);
+    final result = await _updateTransaction(
+      UpdateTransactionParams(entity, goalChanged: s.goalChanged),
+    );
     result.fold((failure) {
       // C9 — sesi berganti: pengguna sedang keluar, tanpa pesan galat.
       if (failure is! SessionChangedFailure) {

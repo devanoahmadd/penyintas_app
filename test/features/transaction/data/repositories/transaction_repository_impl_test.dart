@@ -184,6 +184,86 @@ void main() {
     expect(flush, 1);
   });
 
+  group('ubah: tautan goal hanya ditulis bila pengguna mengubahnya', () {
+    const income = TransactionType.income;
+
+    test('goal belum ada di HP ini, catatan diubah → identitas cloud '
+        'bertahan', () async {
+      await sisip(_tx('a', type: income, goalCloudId: 'g-lain'));
+      await repo.updateTransaction(_tx('a', type: income, note: 'baru'));
+      expect((await baris('a'))!.goalCloudId, 'g-lain');
+      expect((await isiAntrean('a'))['goalCloudId'], 'g-lain');
+    });
+
+    test('form basi: goal ditautkan sesudah form dibuka → tetap '
+        'tertaut', () async {
+      final g = await sisipGoal(firestoreId: 'g-uuid');
+      await sisip(_tx('a', type: income, goalId: g));
+      await repo.updateTransaction(_tx('a', type: income, note: 'baru'));
+      final r = (await baris('a'))!;
+      expect([r.goalId, r.goalCloudId, r.note], [g, 'g-uuid', 'baru']);
+    });
+
+    test('pengguna memilih "tanpa goal" → keduanya kosong', () async {
+      final g = await sisipGoal(firestoreId: 'g-uuid');
+      await sisip(_tx('a', type: income, goalId: g));
+      await repo.updateTransaction(_tx('a', type: income), goalChanged: true);
+      final r = (await baris('a'))!;
+      expect([r.goalId, r.goalCloudId], [null, null]);
+      expect(await isiAntrean('a'), containsPair('goalCloudId', null));
+    });
+
+    test('pengguna memilih goal lain → keduanya milik goal baru', () async {
+      final lama = await sisipGoal(firestoreId: 'g-lama');
+      final baru = await sisipGoal(firestoreId: 'g-baru');
+      await sisip(_tx('a', type: income, goalId: lama));
+      await repo.updateTransaction(
+        _tx('a', type: income, goalId: baru),
+        goalChanged: true,
+      );
+      final r = (await baris('a'))!;
+      expect([r.goalId, r.goalCloudId], [baru, 'g-baru']);
+    });
+
+    test('goal yang dipilih keburu dihapus → tersimpan tanpa tautan, bukan '
+        'dengan goal lama', () async {
+      final lama = await sisipGoal(firestoreId: 'g-lama');
+      await sisip(_tx('a', type: income, goalId: lama));
+      expect(
+        await repo.updateTransaction(
+          _tx('a', type: income, goalId: 99, goalCloudId: 'g-lama'),
+          goalChanged: true,
+        ),
+        const Right<Failure, void>(null),
+      );
+      final r = (await baris('a'))!;
+      expect([r.goalId, r.goalCloudId], [null, null]);
+    });
+
+    test('diubah menjadi pengeluaran → keduanya kosong, tautan tagihan '
+        'utuh', () async {
+      final g = await sisipGoal(firestoreId: 'g-uuid');
+      await sisip(
+        _tx('a', type: income, goalId: g, sourceBillCloudId: 'b-uuid'),
+      );
+      await repo.updateTransaction(_tx('a'), goalChanged: true);
+      final r = (await baris('a'))!;
+      expect(
+        [r.goalId, r.goalCloudId, r.sourceBillCloudId],
+        [null, null, 'b-uuid'],
+      );
+    });
+
+    test('pengeluaran yang masih bertaut goal → lepas walau goal tidak '
+        'disentuh', () async {
+      final g = await sisipGoal(firestoreId: 'g-uuid');
+      await sisip(_tx('a', goalId: g));
+      await repo.updateTransaction(_tx('a', goalId: g, note: 'baru'));
+      final r = (await baris('a'))!;
+      expect([r.goalId, r.goalCloudId], [null, null]);
+    });
+  });
+
   test('entity isSynced true → tetap tersimpan false', () async {
     await repo.addTransaction(_tx('a', isSynced: true));
     expect((await baris('a'))!.isSynced, isFalse);

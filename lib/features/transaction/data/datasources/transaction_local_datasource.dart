@@ -5,6 +5,7 @@ import 'package:penyintas_app/core/constants/split_link.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/transaction_links.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
+import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 
 abstract class TransactionLocalDataSource {
   /// Identitas cloud goal dan tagihannya diisi di sini ([withCloudLinks]), jadi
@@ -13,8 +14,11 @@ abstract class TransactionLocalDataSource {
 
   /// Jumlah baris yang berubah; 0 = transaksinya sudah tidak ada. Tidak pernah
   /// menulis `createdAt`, tautan split dan tagihan, atau `syncedAt`, dan selalu
-  /// menandai barisnya belum terkirim.
-  Future<int> updateTransaction(TransactionModel model);
+  /// menandai barisnya belum terkirim. Tautan goal: lihat [_kolomForm].
+  Future<int> updateTransaction(
+    TransactionModel model, {
+    bool goalChanged = false,
+  });
   Future<TransactionModel?> findById(String txId);
   Future<void> deleteTransaction(String txId);
   Future<List<TransactionModel>> getTodayTransactions();
@@ -44,6 +48,7 @@ abstract class TransactionLocalDataSource {
   /// [ensureSession] dipanggil TERAKHIR di dalam transaksi (K4).
   Future<bool> updateSplitTxWithQueue(
     TransactionModel edit, {
+    bool goalChanged = false,
     required String uid,
     required void Function() ensureSession,
   });
@@ -69,19 +74,50 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
   }
 
   @override
-  Future<int> updateTransaction(TransactionModel model) =>
-      (_db.update(
-        _db.transactions,
-      )..where((t) => t.txId.equals(model.id))).write(
-        model.toDriftCompanion().copyWith(
-          txId: const Value.absent(),
-          createdAt: const Value.absent(),
-          sourceSplitId: const Value.absent(),
-          sourceBillId: const Value.absent(),
-          syncedAt: const Value.absent(),
-          isSynced: const Value(false),
-        ),
-      );
+  Future<int> updateTransaction(
+    TransactionModel model, {
+    bool goalChanged = false,
+  }) async =>
+      (_db.update(_db.transactions)..where((t) => t.txId.equals(model.id)))
+          .write(await _kolomForm(model, goalChanged: goalChanged));
+
+  /// Kolom yang boleh ditulis dari form ubah; yang absen tidak pernah berasal
+  /// dari sana.
+  ///
+  /// Tautan goal: pengeluaran selalu dilepas; pemasukan hanya ditulis bila
+  /// pengguna mengubahnya. Form yang basi, atau goal yang belum ada di HP ini,
+  /// tidak boleh menghapus tautan yang tidak disentuh.
+  Future<TransactionsCompanion> _kolomForm(
+    TransactionModel model, {
+    required bool goalChanged,
+  }) async {
+    var goalId = const Value<int?>.absent();
+    var goalCloudId = const Value<String?>.absent();
+    if (model.type == TransactionType.expense || goalChanged) {
+      goalId = const Value(null);
+      goalCloudId = const Value(null);
+      final dipilih = model.goalId;
+      if (model.type == TransactionType.income && dipilih != null) {
+        final goal = await cloudIdOfGoal(_db, dipilih);
+        // Goal yang keburu dihapus = tanpa tautan, bukan kembali ke yang lama.
+        if (goal.exists) {
+          goalId = Value(dipilih);
+          goalCloudId = Value(goal.cloudId);
+        }
+      }
+    }
+    return model.toDriftCompanion().copyWith(
+      txId: const Value.absent(),
+      createdAt: const Value.absent(),
+      sourceSplitId: const Value.absent(),
+      sourceBillId: const Value.absent(),
+      sourceBillCloudId: const Value.absent(),
+      syncedAt: const Value.absent(),
+      isSynced: const Value(false),
+      goalId: goalId,
+      goalCloudId: goalCloudId,
+    );
+  }
 
   @override
   Future<TransactionModel?> findById(String txId) async {
@@ -174,6 +210,7 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
   @override
   Future<bool> updateSplitTxWithQueue(
     TransactionModel edit, {
+    bool goalChanged = false,
     required String uid,
     required void Function() ensureSession,
   }) => _db.transaction(() async {
@@ -198,16 +235,10 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
               updatedAt: Value(edit.updatedAt),
               isSynced: const Value(false),
             )
-          : edit.toDriftCompanion().copyWith(
-              // Kolom yang TAK PERNAH boleh ditulis dari sheet.
-              txId: const Value.absent(),
-              createdAt: const Value.absent(),
-              sourceSplitId: const Value.absent(),
-              isFixed: const Value.absent(),
-              sourceBillId: const Value.absent(),
-              syncedAt: const Value.absent(),
-              isSynced: const Value(false),
-            ),
+          : (await _kolomForm(
+              edit,
+              goalChanged: goalChanged,
+            )).copyWith(isFixed: const Value.absent()),
     );
     final hasil = TransactionModel.fromDrift((await baca())!);
     await _antreSplit(

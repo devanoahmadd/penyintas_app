@@ -15,7 +15,7 @@ import '../../../split/presentation/split_test_app.dart';
 
 class _Update extends Mock implements UpdateTransactionUseCase {}
 
-class _FakeTx extends Fake implements TransactionEntity {}
+class _FakeTx extends Fake implements UpdateTransactionParams {}
 
 final _tx = TransactionEntity(
   id: 'split_s1',
@@ -106,8 +106,11 @@ void main() {
       expect(find.byType(EditTransactionSheet), findsNothing);
       final kirim = verify(() => update(captureAny())).captured;
       expect(kirim, hasLength(2));
-      expect((kirim.last as TransactionEntity).note, 'Catatan baru');
-      expect((kirim.last as TransactionEntity).amount, 30000);
+      expect(
+        (kirim.last as UpdateTransactionParams).transaction.note,
+        'Catatan baru',
+      );
+      expect((kirim.last as UpdateTransactionParams).transaction.amount, 30000);
     },
   );
 

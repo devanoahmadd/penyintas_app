@@ -10,8 +10,6 @@ import 'package:penyintas_app/features/transaction/presentation/bloc/edit_transa
 class MockUpdateTransactionUseCase extends Mock
     implements UpdateTransactionUseCase {}
 
-class FakeTransactionEntity extends Fake implements TransactionEntity {}
-
 /// Helper lokal test (d): salinan entity dengan `isFixed=false`.
 /// `TransactionEntity` tidak punya `copyWith`, jadi dibangun ulang eksplisit.
 ///
@@ -51,7 +49,7 @@ void main() {
   );
 
   setUpAll(() {
-    registerFallbackValue(FakeTransactionEntity());
+    registerFallbackValue(UpdateTransactionParams(tTransaction));
   });
 
   setUp(() {
@@ -256,11 +254,86 @@ void main() {
       act: (b) => b.add(const SubmitEdit()),
       verify: (_) {
         final captured = verify(() => mockUpdate(captureAny())).captured;
-        final entity = captured.first as TransactionEntity;
+        final entity = (captured.first as UpdateTransactionParams).transaction;
         expect(entity.id, 'tx-001');
         expect(entity.createdAt, DateTime(2026, 5, 28));
       },
     );
+  });
+
+  group('goalChanged', () {
+    final pemasukan = TransactionEntity(
+      id: 'tx-in',
+      amount: 45000,
+      category: 'income',
+      type: TransactionType.income,
+      date: DateTime(2026, 5, 28),
+      isFixed: false,
+      isSynced: false,
+      createdAt: DateTime(2026, 5, 28),
+      updatedAt: DateTime(2026, 5, 28),
+      goalId: 3,
+    );
+
+    /// Jalankan [events] lalu simpan; kembalikan yang diterima use case.
+    Future<UpdateTransactionParams> kirim(
+      List<EditTransactionEvent> events,
+    ) async {
+      reset(mockUpdate);
+      when(() => mockUpdate(any())).thenAnswer((_) async => const Right(null));
+      final bloc = EditTransactionBloc(
+        updateTransaction: mockUpdate,
+        initial: pemasukan,
+      );
+      events.forEach(bloc.add);
+      bloc.add(const SubmitEdit());
+      await pumpEventQueue();
+      await bloc.close();
+      return verify(() => mockUpdate(captureAny())).captured.single
+          as UpdateTransactionParams;
+    }
+
+    test('simpan tanpa menyentuh goal → false', () async {
+      expect(
+        (await kirim([const EditNoteChanged('baru')])).goalChanged,
+        isFalse,
+      );
+    });
+
+    test('jenis yang sama dipilih lagi → false', () async {
+      final p = await kirim([const EditTypeSet(TransactionType.income)]);
+      expect([p.goalChanged, p.transaction.goalId], [false, 3]);
+    });
+
+    test('pilih goal → true; ganti jenis lalu kembali → true', () async {
+      final pilih = await kirim([const EditGoalSelected(5)]);
+      expect([pilih.goalChanged, pilih.transaction.goalId], [true, 5]);
+      final bolakBalik = await kirim([
+        const EditTypeSet(TransactionType.expense),
+        const EditTypeSet(TransactionType.income),
+      ]);
+      expect(
+        [bolakBalik.goalChanged, bolakBalik.transaction.goalId],
+        [true, null],
+      );
+    });
+
+    test('perubahan goal ikut props dan bertahan pada isian lain', () async {
+      final p = await kirim([
+        const EditGoalSelected(3), // nilai sama, tetap pilihan pengguna
+        const EditNoteChanged('baru'),
+      ]);
+      expect(p.goalChanged, isTrue);
+      final bloc = EditTransactionBloc(
+        updateTransaction: mockUpdate,
+        initial: pemasukan,
+      );
+      final awal = bloc.state;
+      bloc.add(const EditGoalSelected(3));
+      await pumpEventQueue();
+      expect(bloc.state, isNot(awal));
+      await bloc.close();
+    });
   });
 
   // ── C1: state adalah proyeksi lossy dari entity ────────────────────────
@@ -274,7 +347,7 @@ void main() {
   group('C1 — isFixed & sourceBillId bertahan lewat edit', () {
     TransactionEntity capturedEntity() {
       final captured = verify(() => mockUpdate(captureAny())).captured;
-      return captured.first as TransactionEntity;
+      return (captured.first as UpdateTransactionParams).transaction;
     }
 
     EditTransactionBloc buildFrom(TransactionEntity initial) =>
