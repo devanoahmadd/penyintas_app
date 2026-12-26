@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dartz/dartz.dart';
 import 'package:drift/drift.dart' show OrderingTerm, Value;
@@ -201,4 +202,42 @@ void main() {
       expect(await antrean(), isEmpty);
     },
   );
+
+  // App sungguhan membuka DB di isolate latar, dan galat dari sana tiba dengan
+  // tipe lain daripada `NativeDatabase.memory()`.
+  test('slug sudah ada di DB isolate latar → pesan lama, bukan galat '
+      'tercatat', () async {
+    final dir = await Directory.systemTemp.createTemp('kategori');
+    final latar = AppDatabase(
+      NativeDatabase.createInBackground(File('${dir.path}/uji.sqlite')),
+    );
+    addTearDown(() async {
+      await latar.close();
+      await dir.delete(recursive: true);
+    });
+    final auth = authDengan('u1');
+    final dicatat = <Object>[];
+    final repoLatar = CategoryRepositoryImpl(
+      local: CategoryLocalDatasourceImpl(latar),
+      remote: _Remote(),
+      networkInfo: _Network(),
+      outbox: penulis(latar, auth, recordError: (e, _) => dicatat.add(e)),
+      session: SessionGuard(db: latar, auth: auth),
+      guards: PullGuards(
+        db: latar,
+        sent: SentPaths(sessionEpoch: () => latar.sessionEpoch),
+      ),
+    );
+    expect(
+      (await repoLatar.createCategory(kategori('kursus'))).isRight(),
+      true,
+    );
+    expect(
+      await repoLatar.createCategory(kategori('kursus', label: 'Baru')),
+      const Left<Failure, CategoryEntity>(
+        CacheFailure('Kategori dengan nama serupa sudah ada.'),
+      ),
+    );
+    expect(dicatat, isEmpty);
+  });
 }

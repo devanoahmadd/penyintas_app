@@ -362,6 +362,32 @@ void main() {
       expect(s.limits, [_tLimit]);
     }, timeout: const Timeout(Duration(seconds: 5)));
 
+    test('limit masuk selagi ringkasan pertama dihitung → tetap '
+        'tampil', () async {
+      when(
+        () => mockGetSettings(any()),
+      ).thenAnswer((_) async => Right(_tSettings));
+      final jawaban = [
+        <BudgetLimitEntity>[],
+        [_tLimit],
+      ];
+      when(
+        () => mockGetLimits(any()),
+      ).thenAnswer((_) async => Right(jawaban.removeAt(0)));
+      final tahan = Completer<Either<Failure, List<CategoryEntity>>>();
+      when(
+        () => mockGetLimitableCategories(any()),
+      ).thenAnswer((_) => tahan.future);
+      bloc.add(const LoadBudgetLimits());
+      await pumpEventQueue();
+      limitChanges.add(null);
+      await pumpEventQueue();
+      expect(bloc.state, isA<BudgetLimitsLoading>());
+      tahan.complete(const Right([_foodCat]));
+      await pumpEventQueue();
+      expect((bloc.state as BudgetLimitsLoaded).limits, [_tLimit]);
+    });
+
     test('belum dimuat → perubahan diabaikan', () async {
       limitChanges.add(null);
       await pumpEventQueue();

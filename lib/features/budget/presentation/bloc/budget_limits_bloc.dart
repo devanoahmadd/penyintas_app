@@ -63,6 +63,9 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
   StreamSubscription<void>? _txChangeSub;
   StreamSubscription<void>? _limitChangeSub;
 
+  /// Data berubah selagi muat pertama berjalan; hasil muatnya bisa sudah basi.
+  bool _berubahSaatMemuat = false;
+
   final GetBudgetSettingsUseCase _getSettings;
   final GetBudgetLimitsUseCase _getLimits;
   final SaveBudgetLimitUseCase _save;
@@ -84,6 +87,7 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
       await _reloadAfterMutation(emit);
       return;
     }
+    _berubahSaatMemuat = false;
     emit(const BudgetLimitsLoading());
 
     final settingsResult = await _getSettings(const NoParams());
@@ -104,6 +108,7 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
 
     final overview = await _computeOverview(settings!, limits!);
     emit(BudgetLimitsLoaded(limits: limits!, overview: overview));
+    if (_berubahSaatMemuat) await _reloadAfterMutation(emit);
   }
 
   /// `SessionChangedFailure` = pengguna sedang keluar; layarnya dibiarkan.
@@ -169,6 +174,7 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
     _TransactionsChanged event,
     Emitter<BudgetLimitsState> emit,
   ) async {
+    if (state is BudgetLimitsLoading) _berubahSaatMemuat = true;
     if (state is! BudgetLimitsLoaded) return;
     await _reloadAfterMutation(emit);
   }

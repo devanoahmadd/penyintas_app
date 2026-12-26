@@ -1031,6 +1031,25 @@ void main() {
       tarikanKategori().called(3); // lama, baru, ulang
     });
 
+    // Sapuan logout yang gagal menaikkan epoch, tetapi pengguna tetap login dan
+    // reset() tidak dipanggil.
+    test('epoch berganti tanpa reset() → tarikan berikutnya tidak '
+        'macet', () async {
+      final lama = Completer<Either<Failure, int>>();
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) => lama.future);
+      final c = build(stepTimeout: const Duration(milliseconds: 10));
+      await c.ensure();
+      await c.settled;
+      token = const SessionToken('u1', 1);
+      lama.complete(const Right(1));
+      await pumpEventQueue();
+      c.onResumed();
+      await pumpEventQueue();
+      tarikanKategori().called(2);
+    });
+
     test('sesi baru menarik lagi walau sesi lama sudah berhasil', () async {
       final c = build();
       await c.ensure();

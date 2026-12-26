@@ -187,7 +187,12 @@ class BootstrapCoordinator {
   Future<void> _pulihkan(_Pemulihan p) async {
     final token = _session.capture();
     if (!_terikat || token == null || p.berhasil) return;
-    await (p.berjalan ??= _jalankan(p, token));
+    // Tarikan sesi lain tidak ditunggu: hasilnya akan dibuang.
+    if (p.berjalan == null || p.token != token) {
+      p.token = token;
+      p.berjalan = _jalankan(p, token);
+    }
+    await p.berjalan;
   }
 
   /// Hasilnya dibaca dari Future tarikannya sendiri, bukan dari [_aman] yang
@@ -320,8 +325,12 @@ class _Pemulihan {
   bool berhasil = false;
   Future<void>? berjalan;
 
+  /// Sesi milik [berjalan].
+  SessionToken? token;
+
   void reset() {
     berhasil = false;
     berjalan = null;
+    token = null;
   }
 }

@@ -29,6 +29,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/app.dart';
+import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/app_lock/domain/entities/app_lock_config.dart';
 import 'package:penyintas_app/features/app_lock/domain/repositories/app_lock_repository.dart';
@@ -72,6 +73,8 @@ class _FakeChallengeBloc extends MockBloc<ChallengeEvent, ChallengeState>
     implements ChallengeBloc {}
 
 class _FakeResolver extends Mock implements AccountDeletionResolver {}
+
+class _FakeBootstrap extends Mock implements BootstrapCoordinator {}
 
 class _FakePendingTokenRelease extends Mock implements PendingTokenRelease {}
 
@@ -136,6 +139,8 @@ void main() {
     sl.registerLazySingleton<ChallengeBloc>(() => _FakeChallengeBloc());
     final pelepasToken = _FakePendingTokenRelease();
     sl.registerLazySingleton<PendingTokenRelease>(() => pelepasToken);
+    final bootstrap = _FakeBootstrap();
+    sl.registerLazySingleton<BootstrapCoordinator>(() => bootstrap);
     addTearDown(sl.reset);
 
     await tester.pumpWidget(const PenyintasApp());
@@ -192,6 +197,8 @@ void main() {
     await tester.pump();
     verify(() => pelepasToken.onResumed()).called(1);
     verify(() => penentu.onResumed()).called(1);
+    // Tarikan kategori dan limit yang belum berhasil dicoba lagi.
+    verify(() => bootstrap.onResumed()).called(1);
     clearInteractions(repo);
 
     // --- Fase 2: dorong cubit yang PERSIS sama (via sl singleton, tanpa
