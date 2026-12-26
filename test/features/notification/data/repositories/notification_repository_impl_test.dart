@@ -1,13 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dartz/dartz.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_local_datasource.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_remote_datasource.dart';
+import 'package:penyintas_app/features/notification/data/datasources/push_preference_local_datasource.dart';
 import 'package:penyintas_app/features/notification/data/repositories/notification_repository_impl.dart';
 import 'package:penyintas_app/features/notification/domain/repositories/token_owner_store.dart';
+
+import '../../../../helpers/penulis.dart';
 
 class MockLocal extends Mock implements NotificationLocalDatasource {}
 
@@ -41,6 +48,7 @@ class _Pemilik implements TokenOwnerStore {
 void main() {
   setUpAll(() => registerFallbackValue(() => true));
 
+  late AppDatabase db;
   late MockLocal local;
   late MockRemote remote;
   late NotificationRepositoryImpl repo;
@@ -52,6 +60,8 @@ void main() {
   const tToken = 'tok-1';
 
   setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    final auth = authDengan(tUid);
     local = MockLocal();
     remote = MockRemote();
     pemilik = _Pemilik();
@@ -64,8 +74,13 @@ void main() {
       currentUid: () => uidAktif,
       isHeld: (uid) => ditahan.contains(uid),
       waitLimit: const Duration(milliseconds: 200),
+      push: PushPreferenceLocalDatasourceImpl(db),
+      outbox: penulis(db, auth),
+      session: SessionGuard(db: db, auth: auth),
+      pushReadLimit: const Duration(milliseconds: 200),
     );
   });
+  tearDown(() => db.close());
 
   group('registerToken', () {
     test('token ada → remote.registerToken dipanggil, Right(null)', () async {
@@ -137,27 +152,108 @@ void main() {
     );
   });
 
-  group('getPushEnabled', () {
-    test('pass-through Right(bool)', () async {
-      when(() => remote.getPushEnabled(tUid)).thenAnswer((_) async => false);
+  group('sakelar notifikasi', () {
+    Future<List<SyncQueueData>> antrean() => db.select(db.syncQueue).get();
+    Future<bool?> tersimpan() => PushPreferenceLocalDatasourceImpl(db).read();
+    Future<void> kosongkanAntrean() => db.delete(db.syncQueue).go();
+    void server(Future<bool> Function() jawab) =>
+        when(() => remote.getPushEnabled(tUid)).thenAnswer((_) => jawab());
+
+    test('matikan → Right tanpa menunggu server, lokal false, item antrean '
+        'ada', () async {
+      expect(await repo.setPushEnabled(tUid, false), const Right(null));
+      expect(await tersimpan(), isFalse);
+      final q = (await antrean()).single;
+      expect(
+        (q.operation, q.collectionPath),
+        (SyncOperation.update, 'users/$tUid/settings/notifications'),
+      );
+      final isi = jsonDecode(q.data) as Map<String, dynamic>;
+      expect(isi['pushEnabled'], isFalse);
+      expect(isi['updatedAt'], isA<int>());
+      verifyZeroInteractions(remote);
+    });
+
+    test('baca selagi masih antre, server true → false', () async {
+      server(() async => true);
+      await repo.setPushEnabled(tUid, false);
       expect(
         await repo.getPushEnabled(tUid),
         const Right<Failure, bool>(false),
       );
+      expect(await tersimpan(), isFalse);
     });
-  });
 
-  group('setPushEnabled', () {
-    test('error → Left(ServerFailure)', () async {
-      when(
-        () => remote.setPushEnabled(tUid, true),
-      ).thenThrow(Exception('boom'));
-      final result = await repo.setPushEnabled(tUid, true);
-      expect(result.isLeft(), isTrue);
-      result.fold(
-        (failure) => expect(failure, isA<ServerFailure>()),
-        (_) => fail('harus Left(ServerFailure)'),
+    test('baca tanpa antrean, server false → false dan tersalin ke '
+        'lokal', () async {
+      server(() async => false);
+      expect(
+        await repo.getPushEnabled(tUid),
+        const Right<Failure, bool>(false),
       );
+      expect(await tersimpan(), isFalse);
+    });
+
+    test('server gagal atau macet → nilai lokal; belum pernah ada → '
+        'true', () async {
+      for (final jawab in <Future<bool> Function()>[
+        () async => throw StateError('offline'),
+        () => Completer<bool>().future,
+      ]) {
+        server(jawab);
+        await db.delete(db.localMeta).go();
+        expect(
+          await repo.getPushEnabled(tUid),
+          const Right<Failure, bool>(true),
+        );
+        await PushPreferenceLocalDatasourceImpl(db).write(false);
+        expect(
+          await repo.getPushEnabled(tUid),
+          const Right<Failure, bool>(false),
+        );
+      }
+    });
+
+    for (final (nama, terkirim) in [
+      ('diubah selagi server menjawab', false),
+      ('diubah DAN terkirim selagi server menjawab (antrean kosong)', true),
+    ]) {
+      test('$nama → lokal tidak tertimpa, yang dikembalikan nilai '
+          'baru', () async {
+        final jawaban = Completer<bool>();
+        server(() => jawaban.future);
+        final baca = repo.getPushEnabled(tUid);
+        await pumpEventQueue();
+        await repo.setPushEnabled(tUid, false);
+        if (terkirim) await kosongkanAntrean();
+        jawaban.complete(true);
+        expect(await baca, const Right<Failure, bool>(false));
+        expect(await tersimpan(), isFalse);
+      });
+    }
+
+    test('sesi berganti selagi server menjawab → tidak disalin', () async {
+      final jawaban = Completer<bool>();
+      server(() => jawaban.future);
+      final baca = repo.getPushEnabled(tUid);
+      await pumpEventQueue();
+      await db.clearAllLocalData();
+      jawaban.complete(false);
+      expect(await baca, const Right<Failure, bool>(true));
+      expect(await tersimpan(), isNull);
+    });
+
+    test('uid bukan yang sedang login → tidak ada yang tersimpan', () async {
+      final hasil = await repo.setPushEnabled('uid-lain', false);
+      expect(hasil.fold((l) => l, (_) => null), isA<SessionChangedFailure>());
+      expect(await tersimpan(), isNull);
+      expect(await antrean(), isEmpty);
+    });
+
+    test('logout menghapus nilai lokal', () async {
+      await repo.setPushEnabled(tUid, false);
+      await db.clearAllLocalData();
+      expect(await tersimpan(), isNull);
     });
   });
 

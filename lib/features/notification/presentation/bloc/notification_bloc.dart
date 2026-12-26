@@ -6,6 +6,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/notification/notification_launch_holder.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_local_datasource.dart';
 import 'package:penyintas_app/features/notification/data/services/daily_reminder_scheduler.dart';
@@ -256,7 +257,11 @@ class NotificationBloc extends Bloc<NotificationEvent, NotificationState> {
     if (uid == null) return;
     final result = await _setPushPreference(uid, event.enabled);
     result.fold(
-      (failure) => emit(NotificationError(failure.message)),
+      (failure) {
+        // Pengguna sedang keluar dari akunnya: tidak perlu pesan.
+        if (failure is SessionChangedFailure) return;
+        emit(NotificationError(failure.message));
+      },
       (_) {}, // sukses: nilai sudah optimistik di widget
     );
   }

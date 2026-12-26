@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_remote_datasource.dart';
 
+import '../../../../helpers/firestore_doc_mock.dart';
+
 class MockFirebaseMessaging extends Mock implements FirebaseMessaging {}
 
 void main() {
@@ -125,19 +127,16 @@ void main() {
           .set({'pushEnabled': false});
       expect(await ds.getPushEnabled(tUid), isFalse);
     });
-  });
-
-  group('setPushEnabled', () {
-    test('menulis pushEnabled + updatedAt', () async {
-      await ds.setPushEnabled(tUid, false);
-      final snap = await firestore
-          .collection('users')
-          .doc(tUid)
-          .collection('settings')
-          .doc('notifications')
-          .get();
-      expect(snap.data()!['pushEnabled'], isFalse);
-      expect(snap.data()!['updatedAt'], isNotNull);
+    // Jawaban cache bisa milik perubahan lama dan akan disalin ke lokal.
+    test('membaca dari server, bukan cache', () async {
+      final m = dokumenTunggal(cuplikan(null));
+      await NotificationRemoteDatasourceImpl(
+        messaging: messaging,
+        firestore: m.firestore,
+      ).getPushEnabled(tUid);
+      final opsi =
+          verify(() => m.doc.get(captureAny())).captured.single as GetOptions?;
+      expect(opsi?.source, Source.server);
     });
   });
 }

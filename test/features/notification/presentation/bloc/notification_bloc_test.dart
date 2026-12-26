@@ -202,6 +202,21 @@ void main() {
       act: (bloc) => bloc.add(const SetPushPreference(true)),
       expect: () => [const NotificationError('Gagal menyimpan.')],
     );
+
+    blocTest<NotificationBloc, NotificationState>(
+      'sesi berganti → tanpa pesan galat',
+      build: buildBloc,
+      setUp: () {
+        final user = MockUser();
+        when(() => user.uid).thenReturn(tUid);
+        when(() => mockAuth.currentUser).thenReturn(user);
+        when(
+          () => mockSetPushPreference(tUid, true),
+        ).thenAnswer((_) async => const Left(SessionChangedFailure()));
+      },
+      act: (bloc) => bloc.add(const SetPushPreference(true)),
+      expect: () => const <NotificationState>[],
+    );
   });
 
   group('CheckInitialMessage', () {

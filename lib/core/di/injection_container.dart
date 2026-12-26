@@ -38,6 +38,7 @@ import 'package:penyintas_app/features/report/domain/usecases/get_ai_insight_use
 import 'package:penyintas_app/features/report/domain/usecases/get_monthly_report_usecase.dart';
 import 'package:penyintas_app/features/report/presentation/bloc/report_bloc.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_remote_datasource.dart';
+import 'package:penyintas_app/features/notification/data/datasources/push_preference_local_datasource.dart';
 import 'package:penyintas_app/features/notification/data/repositories/notification_repository_impl.dart';
 import 'package:penyintas_app/features/notification/domain/repositories/notification_repository.dart';
 import 'package:penyintas_app/features/notification/domain/usecases/cancel_daily_reminder_usecase.dart';
@@ -730,7 +731,13 @@ void _initNotification() {
       owner: sl(),
       currentUid: _uidSekarang,
       isHeld: sl<AccountDeletionMarker>().isHeld,
+      push: sl(),
+      outbox: sl(),
+      session: sl(),
     ),
+  );
+  sl.registerLazySingleton<PushPreferenceLocalDatasource>(
+    () => PushPreferenceLocalDatasourceImpl(sl()),
   );
   sl.registerLazySingleton(
     () => PendingTokenRelease(

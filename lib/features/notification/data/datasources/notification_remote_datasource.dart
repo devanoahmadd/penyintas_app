@@ -15,8 +15,9 @@ abstract class NotificationRemoteDatasource {
   });
   Future<void> unregisterToken(String uid, String token);
   Future<void> deleteToken();
+
+  /// Dijawab SERVER, bukan cache: jawabannya disalin ke HP.
   Future<bool> getPushEnabled(String uid);
-  Future<void> setPushEnabled(String uid, bool enabled);
 }
 
 class NotificationRemoteDatasourceImpl implements NotificationRemoteDatasource {
@@ -86,19 +87,8 @@ class NotificationRemoteDatasourceImpl implements NotificationRemoteDatasource {
         .doc(uid)
         .collection('settings')
         .doc('notifications')
-        .get();
+        .get(const GetOptions(source: Source.server));
     final v = snap.data()?['pushEnabled'];
     return v is bool ? v : true; // default aktif (opt-out)
   }
-
-  @override
-  Future<void> setPushEnabled(String uid, bool enabled) => _firestore
-      .collection('users')
-      .doc(uid)
-      .collection('settings')
-      .doc('notifications')
-      .set({
-        'pushEnabled': enabled,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
 }

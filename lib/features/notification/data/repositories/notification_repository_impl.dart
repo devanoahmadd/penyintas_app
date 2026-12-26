@@ -1,8 +1,13 @@
 import 'package:dartz/dartz.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/sync/outbox_writer.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_local_datasource.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_remote_datasource.dart';
+import 'package:penyintas_app/features/notification/data/datasources/push_preference_local_datasource.dart';
 import 'package:penyintas_app/features/notification/domain/repositories/notification_repository.dart';
 import 'package:penyintas_app/features/notification/domain/repositories/token_owner_store.dart';
 
@@ -12,14 +17,22 @@ class NotificationRepositoryImpl implements NotificationRepository {
     required NotificationRemoteDatasource remote,
     required TokenOwnerStore owner,
     required String? Function() currentUid,
+    required PushPreferenceLocalDatasource push,
+    required OutboxWriter outbox,
+    required SessionGuard session,
     bool Function(String uid)? isHeld,
     Duration waitLimit = const Duration(seconds: 10),
+    Duration pushReadLimit = const Duration(seconds: 5),
   }) : _local = local,
        _remote = remote,
        _owner = owner,
        _currentUid = currentUid,
        _isHeld = isHeld ?? ((_) => false),
-       _waitLimit = waitLimit;
+       _push = push,
+       _outbox = outbox,
+       _session = session,
+       _waitLimit = waitLimit,
+       _pushReadLimit = pushReadLimit;
 
   final NotificationLocalDatasource _local;
   final NotificationRemoteDatasource _remote;
@@ -28,7 +41,11 @@ class NotificationRepositoryImpl implements NotificationRepository {
 
   /// Akun yang sedang menunggu kepastian hapus akun tidak boleh didaftarkan.
   final bool Function(String uid) _isHeld;
+  final PushPreferenceLocalDatasource _push;
+  final OutboxWriter _outbox;
+  final SessionGuard _session;
   final Duration _waitLimit;
+  final Duration _pushReadLimit;
 
   /// Catat error ke Crashlytics, aman saat Firebase belum siap (mis. di test).
   static void _logError(Object e, StackTrace stack) {
@@ -215,24 +232,55 @@ class NotificationRepositoryImpl implements NotificationRepository {
     }
   }
 
+  /// Naik di awal tiap [setPushEnabled]. Cek antrean saja tidak cukup:
+  /// perubahannya bisa sudah terkirim sebelum jawaban server yang lama tiba.
+  int _pushWrites = 0;
+
+  /// Perubahan pengguna selalu menang atas jawaban server yang diminta lebih
+  /// dulu; yang dikembalikan adalah nilai yang tersimpan di HP.
   @override
   Future<Either<Failure, bool>> getPushEnabled(String uid) async {
+    final tulisan = _pushWrites;
+    final token = _session.capture();
     try {
-      return Right(await _remote.getPushEnabled(uid));
+      if (token != null && token.uid == uid && !await _push.hasPending(uid)) {
+        try {
+          final server = await _remote
+              .getPushEnabled(uid)
+              .timeout(_pushReadLimit);
+          await _push.adopt(
+            server,
+            uid: uid,
+            unchanged: () => _pushWrites == tulisan,
+            ensureCurrent: () => _session.ensureCurrent(token),
+          );
+        } on SessionChangedException {
+          // Jawaban akun lama; tidak disalin.
+        } catch (e, s) {
+          _logError(tanpaIsi(e), s);
+        }
+      }
+      return Right(await _push.read() ?? true); // bawaan aktif
     } catch (e, s) {
-      _logError(e, s);
-      return Left(ServerFailure(e.toString()));
+      _logError(tanpaIsi(e), s);
+      return const Left(CacheFailure());
     }
   }
 
   @override
-  Future<Either<Failure, void>> setPushEnabled(String uid, bool enabled) async {
-    try {
-      await _remote.setPushEnabled(uid, enabled);
-      return const Right(null);
-    } catch (e, s) {
-      _logError(e, s);
-      return Left(ServerFailure(e.toString()));
-    }
+  Future<Either<Failure, void>> setPushEnabled(String uid, bool enabled) {
+    _pushWrites++; // sebelum await pertama
+    return _outbox.write((tx) async {
+      if (tx.uid != uid) tx.abort(const SessionChangedFailure());
+      await _push.write(enabled);
+      await tx.enqueue(
+        path: 'settings/notifications',
+        operation: SyncOperation.update,
+        data: {
+          'pushEnabled': enabled,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      );
+    }, onError: const UnknownFailure());
   }
 }

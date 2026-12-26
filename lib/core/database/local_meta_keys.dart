@@ -11,3 +11,6 @@ const kLocalMetaSignOutPendingUid = 'sign_out_pending_uid';
 
 /// V5 — watermark restore split: epoch ms `serverUpdatedAt` terbesar (Task 14).
 const kLocalMetaSplitRestoreMark = 'split_restore_mark';
+
+/// Sakelar notifikasi (`true`/`false`), salinan `settings/notifications`.
+const kLocalMetaPushEnabled = 'push_enabled';

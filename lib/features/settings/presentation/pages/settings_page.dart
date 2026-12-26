@@ -50,6 +50,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _pushEnabled = true;
   bool _prevPushEnabled = true;
+
+  /// Naik tiap sakelar digeser: nilai yang mulai dimuat sebelum itu sudah basi.
+  int _pushTouch = 0;
+
   // Diskriminator: toggle mana yang terakhir diubah (untuk revert yang tepat).
   _ToggleKind? _lastToggle;
 
@@ -76,8 +80,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _loadPushPref() async {
     final uid = sl<FirebaseAuth>().currentUser?.uid;
     if (uid == null) return;
+    final sentuhan = _pushTouch;
     final result = await sl<NotificationRepository>().getPushEnabled(uid);
-    if (!mounted) return;
+    if (!mounted || sentuhan != _pushTouch) return;
     result.fold(
       (_) {}, // gagal baca → biarkan default true
       (enabled) => setState(() => _pushEnabled = enabled),
@@ -98,6 +103,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _onTogglePush(bool value) {
+    _pushTouch++;
     _lastToggle = _ToggleKind.push;
     _prevPushEnabled = _pushEnabled;
     setState(() => _pushEnabled = value);
@@ -193,6 +199,8 @@ class _SettingsPageState extends State<SettingsPage> {
               _reminderEnabled = _prevReminderEnabled;
             }
           });
+          // Nilai sebelumnya di layar belum tentu yang tersimpan.
+          if (isPush) _loadPushPref();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
