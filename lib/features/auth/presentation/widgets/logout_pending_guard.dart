@@ -3,18 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 
-/// Satu pintu keluar akun: periksa antrean, lalu minta `AuthBloc` keluar.
+/// Satu pintu keluar akun: periksa perubahan yang belum terkirim, lalu minta `AuthBloc` keluar.
 /// Dialog konfirmasi biasa tetap urusan layar pemanggil.
 Future<void> mintaKeluar(
   BuildContext context, {
-  required SyncService sync,
+  required UnsentChanges changes,
 }) async {
-  if (!await confirmLogoutWithPendingSync(context, sync: sync)) return;
+  if (!await confirmLogoutWithPendingSync(context, changes: changes)) return;
   if (!context.mounted) return;
   context.read<AuthBloc>().add(const SignOutRequested());
 }
@@ -26,12 +26,12 @@ enum _PilihanLogout { tunggu, cobaLagi, keluar }
 /// perubahan yang belum naik hilang tanpa jejak — di SEMUA fitur. `true` =
 /// lanjutkan logout. Hapus akun TIDAK memakai ini (data cloud ikut terhapus).
 ///
-/// Selama flush berjalan (sampai [batas]) tampil dialog progres modal agar
+/// Selama pengiriman berjalan (sampai [batas]) tampil dialog progres modal agar
 /// pengguna tak melihat layar diam atau mengetuk ulang. Dialog peringatan dan
 /// progres memakai navigator root yang sama dengan `showDialog` bawaan.
 Future<bool> confirmLogoutWithPendingSync(
   BuildContext context, {
-  required SyncService sync,
+  required UnsentChanges changes,
   Duration batas = const Duration(seconds: 5),
 }) async {
   final nav = Navigator.of(context, rootNavigator: true);
@@ -51,13 +51,13 @@ Future<bool> confirmLogoutWithPendingSync(
     }
     try {
       try {
-        await sync.requestFlush().timeout(batas);
+        await changes.trySend().timeout(batas);
       } catch (_) {
         // Offline / timeout / galat apa pun: jangan jebak pengguna — tetap
-        // periksa antrean, yang belum terkirim akan dilaporkan jujur.
+        // periksa lagi, yang belum terkirim akan dilaporkan jujur.
       }
       try {
-        return await sync.hasPendingItems();
+        return await changes.hasAny();
       } catch (_) {
         return true; // tak bisa memastikan → anggap masih ada, tampilkan dialog
       }
@@ -120,7 +120,7 @@ Future<bool> confirmLogoutWithPendingSync(
       case _PilihanLogout.keluar:
         return true;
       case _PilihanLogout.cobaLagi:
-        continue; // flush ulang + periksa ulang
+        continue; // kirim ulang + periksa ulang
       case _PilihanLogout.tunggu:
       case null:
         return false;

@@ -12,7 +12,7 @@
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:penyintas_app/core/error/failures.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
@@ -37,7 +37,7 @@ import 'package:penyintas_app/features/preferences/domain/repositories/preferenc
 // Mock & Fake
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _MockSync extends Mock implements SyncService {}
+class _Perubahan extends Mock implements UnsentChanges {}
 
 class _MockAuthBloc extends MockBloc<AuthEvent, AuthState>
     implements AuthBloc {}
@@ -410,11 +410,11 @@ void main() {
   testWidgets('galat profil → "Keluar akun" mengirim SignOutRequested', (
     t,
   ) async {
-    final sync = _MockSync();
-    when(() => sync.requestFlush()).thenAnswer((_) async {});
-    when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
-    GetIt.instance.registerSingleton<SyncService>(sync);
-    addTearDown(() => GetIt.instance.unregister<SyncService>());
+    final perubahan = _Perubahan();
+    when(() => perubahan.trySend()).thenAnswer((_) async {});
+    when(() => perubahan.hasAny()).thenAnswer((_) async => false);
+    GetIt.instance.registerSingleton<UnsentChanges>(perubahan);
+    addTearDown(() => GetIt.instance.unregister<UnsentChanges>());
     final auth = _MockAuthBloc();
     whenListen(
       auth,

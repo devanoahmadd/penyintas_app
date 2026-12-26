@@ -137,6 +137,11 @@ import 'package:penyintas_app/features/transaction/domain/usecases/watch_today_t
 import 'package:penyintas_app/features/transaction/presentation/bloc/add_transaction_bloc.dart';
 import 'package:penyintas_app/core/sync/outbox_writer.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
+import 'package:penyintas_app/features/challenge/data/challenge_unsent_source.dart';
+import 'package:penyintas_app/features/preferences/data/profile_unsent_source.dart';
+import 'package:penyintas_app/features/streak/data/streak_unsent_source.dart';
+import 'package:penyintas_app/features/transaction/data/transaction_unsent_source.dart';
 import 'package:penyintas_app/features/dashboard/data/repositories/dashboard_repository_impl.dart';
 import 'package:penyintas_app/features/dashboard/domain/repositories/dashboard_repository.dart';
 import 'package:penyintas_app/features/dashboard/domain/usecases/calculate_days_to_live_usecase.dart';
@@ -566,6 +571,17 @@ void _initSync() {
       auth: sl(),
       firestore: sl(),
       isHeld: sl<AccountDeletionMarker>().isHeld,
+    ),
+  );
+  sl.registerLazySingleton(
+    () => UnsentChanges(
+      sync: sl(),
+      sources: [
+        transactionUnsentSource(sl(), sl()),
+        streakUnsentSource(sl(), sl()),
+        challengeUnsentSource(sl(), sl()),
+        ProfileUnsentSource(local: sl(), remote: sl(), session: sl()),
+      ],
     ),
   );
 }

@@ -7,27 +7,27 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 
 import '../../split/presentation/split_test_app.dart';
 
-class _Sync extends Mock implements SyncService {}
+class _Perubahan extends Mock implements UnsentChanges {}
 
 class _Auth extends MockBloc<AuthEvent, AuthState> implements AuthBloc {}
 
 void main() {
   late AppLocalizations l10n;
-  late _Sync sync;
+  late _Perubahan perubahan;
   bool? hasil;
 
   setUpAll(() async => l10n = await muatL10n());
   setUp(() {
-    sync = _Sync();
+    perubahan = _Perubahan();
     hasil = null;
-    when(() => sync.requestFlush()).thenAnswer((_) async {});
+    when(() => perubahan.trySend()).thenAnswer((_) async {});
   });
 
   /// Memasang tombol pemicu lalu menekannya; TIDAK menunggu dialog ditutup.
@@ -44,7 +44,7 @@ void main() {
           builder: (c) => TextButton(
             onPressed: () async => hasil = await confirmLogoutWithPendingSync(
               c,
-              sync: sync,
+              changes: perubahan,
               batas: batas,
             ),
             child: const Text('keluar'),
@@ -67,17 +67,17 @@ void main() {
   testWidgets('T25.1 · antrean kosong setelah flush → lanjut tanpa dialog', (
     tester,
   ) async {
-    when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+    when(() => perubahan.hasAny()).thenAnswer((_) async => false);
     await picu(tester);
     expect(hasil, isTrue);
     expect(find.text(l10n.logoutPendingTitle), findsNothing);
-    verify(() => sync.requestFlush()).called(1);
+    verify(() => perubahan.trySend()).called(1);
   });
 
   testWidgets('T25.2 · antrean berisi → dialog; "Tunggu dulu" → batal logout', (
     tester,
   ) async {
-    when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+    when(() => perubahan.hasAny()).thenAnswer((_) async => true);
     await picu(tester);
     expect(find.text(l10n.logoutPendingBody), findsOneWidget);
     await tester.tap(find.text(l10n.logoutPendingWait));
@@ -86,7 +86,7 @@ void main() {
   });
 
   testWidgets('T25.3 · "Keluar saja" → lanjut logout', (tester) async {
-    when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+    when(() => perubahan.hasAny()).thenAnswer((_) async => true);
     await picu(tester);
     await tester.tap(find.text(l10n.logoutPendingLeave));
     await tester.pumpAndSettle();
@@ -97,9 +97,9 @@ void main() {
     'T25.4 · flush tak kunjung selesai → batas waktu, lalu tetap cek antrean',
     (tester) async {
       when(
-        () => sync.requestFlush(),
+        () => perubahan.trySend(),
       ).thenAnswer((_) => Completer<void>().future);
-      when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+      when(() => perubahan.hasAny()).thenAnswer((_) async => false);
       await pasang(tester, batas: const Duration(milliseconds: 50));
       await tester.tap(find.text('keluar'));
       await tester.pump(const Duration(milliseconds: 60));
@@ -108,12 +108,29 @@ void main() {
     },
   );
 
+  testWidgets('trySend macet → dialog tampil sesudah 5 detik, "Keluar saja" '
+      'tetap bisa', (tester) async {
+    when(() => perubahan.trySend()).thenAnswer((_) => Completer<void>().future);
+    when(() => perubahan.hasAny()).thenAnswer((_) async => true);
+    await pasang(tester);
+    await tester.tap(find.text('keluar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 4900));
+    expect(find.text(l10n.logoutPendingTitle), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.logoutPendingTitle), findsOneWidget);
+    await tester.tap(find.text(l10n.logoutPendingLeave));
+    await tester.pumpAndSettle();
+    expect(hasil, isTrue);
+  });
+
   testWidgets(
     'T25.8 · V14: "Coba kirim lagi" → flush ulang; antrean kosong → lanjut TANPA dialog kedua',
     (tester) async {
       var cek = 0;
       when(
-        () => sync.hasPendingItems(),
+        () => perubahan.hasAny(),
       ).thenAnswer((_) async => ++cek == 1); // berisi, lalu kosong
       await picu(tester);
       expect(find.text(l10n.logoutPendingTitle), findsOneWidget);
@@ -121,7 +138,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(hasil, isTrue);
       expect(find.text(l10n.logoutPendingTitle), findsNothing);
-      verify(() => sync.requestFlush()).called(2);
+      verify(() => perubahan.trySend()).called(2);
     },
   );
 
@@ -155,7 +172,7 @@ void main() {
             l10n: l10n,
             home: Builder(
               builder: (c) => TextButton(
-                onPressed: () => mintaKeluar(c, sync: sync),
+                onPressed: () => mintaKeluar(c, changes: perubahan),
                 child: const Text('keluar'),
               ),
             ),
@@ -169,7 +186,7 @@ void main() {
     testWidgets('"Tunggu dulu" → SignOutRequested tidak dikirim', (
       tester,
     ) async {
-      when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+      when(() => perubahan.hasAny()).thenAnswer((_) async => true);
       await minta(tester);
       await tester.tap(find.text(l10n.logoutPendingWait));
       await tester.pumpAndSettle();
@@ -177,7 +194,7 @@ void main() {
     });
 
     testWidgets('antrean kosong → SignOutRequested sekali', (tester) async {
-      when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+      when(() => perubahan.hasAny()).thenAnswer((_) async => false);
       await minta(tester);
       verify(() => auth.add(const SignOutRequested())).called(1);
     });
@@ -188,8 +205,8 @@ void main() {
     'back tak menutup; selesai → indikator hilang, rute bawah tetap',
     (tester) async {
       final tahan = Completer<void>();
-      when(() => sync.requestFlush()).thenAnswer((_) => tahan.future);
-      when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+      when(() => perubahan.trySend()).thenAnswer((_) => tahan.future);
+      when(() => perubahan.hasAny()).thenAnswer((_) async => false);
       await pasang(tester);
       await tester.tap(find.text('keluar'));
       await tester.pump();
@@ -202,7 +219,7 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      verify(() => sync.requestFlush()).called(1);
+      verify(() => perubahan.trySend()).called(1);
       // Ketukan luar (barrier) tidak menutup indikator.
       await tester.tapAt(const Offset(2, 2));
       for (var i = 0; i < 10; i++) {
@@ -227,24 +244,24 @@ void main() {
   );
 
   testWidgets(
-    'T25.10a · requestFlush melempar galat apa pun → ditelan, antrean tetap diperiksa',
+    'T25.10a · trySend melempar galat apa pun → ditelan, antrean tetap diperiksa',
     (tester) async {
       when(
-        () => sync.requestFlush(),
+        () => perubahan.trySend(),
       ).thenAnswer((_) async => throw StateError('x'));
-      when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
+      when(() => perubahan.hasAny()).thenAnswer((_) async => false);
       await picu(tester);
       expect(hasil, isTrue);
-      verify(() => sync.hasPendingItems()).called(1);
+      verify(() => perubahan.hasAny()).called(1);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     },
   );
 
   testWidgets(
-    'T25.10b · hasPendingItems melempar galat → dianggap masih ada: dialog tampil, ada jalan keluar',
+    'T25.10b · hasAny melempar galat → dianggap masih ada: dialog tampil, ada jalan keluar',
     (tester) async {
       when(
-        () => sync.hasPendingItems(),
+        () => perubahan.hasAny(),
       ).thenAnswer((_) async => throw StateError('x'));
       await picu(tester);
       expect(find.text(l10n.logoutPendingTitle), findsOneWidget);
@@ -259,7 +276,7 @@ void main() {
     testWidgets(
       'T25.11 · ${dark ? "gelap" : "terang"}: kontras label tombol ≥ 4,5; 320x568 skala 2,0 tanpa overflow, tombol bisa diketuk',
       (tester) async {
-        when(() => sync.hasPendingItems()).thenAnswer((_) async => true);
+        when(() => perubahan.hasAny()).thenAnswer((_) async => true);
         layarSempit(tester, tinggi: 568);
         tester.platformDispatcher.textScaleFactorTestValue = 2.0;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);

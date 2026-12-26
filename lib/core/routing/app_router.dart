@@ -10,7 +10,7 @@ import 'package:penyintas_app/core/routing/onboarding_gate.dart';
 import 'package:penyintas_app/core/routing/onboarding_guard.dart';
 import 'package:penyintas_app/core/routing/onboarding_status.dart';
 import 'package:penyintas_app/core/routing/go_router_refresh_stream.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/delete_account_sheet.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 import 'package:penyintas_app/features/onboarding/presentation/pages/data_pending_page.dart';
@@ -306,7 +306,7 @@ const deletionPendingRoute = '/hapus-akun-belum-pasti';
 /// Alur sama dengan "Keluar" di halaman Saya: antrean yang belum terkirim
 /// tidak disapu diam-diam.
 Future<void> _keluarDariLayarTunggu(BuildContext context) =>
-    mintaKeluar(context, sync: sl<SyncService>());
+    mintaKeluar(context, changes: sl<UnsentChanges>());
 
 /// Rute publik (tanpa auth). Top-level (T-3) agar dipakai bersama `_redirect`
 /// dan `redirectForAuthedUser`.

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dartz/dartz.dart' hide State;
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -13,10 +14,14 @@ import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/pending_exit.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/features/auth/data/services/account_deletion_resolver.dart';
 import 'package:penyintas_app/features/auth/domain/repositories/account_deletion_marker.dart';
+import 'package:penyintas_app/features/challenge/domain/entities/challenge_status.dart';
 import 'package:penyintas_app/features/notification/data/datasources/notification_remote_datasource.dart';
 import 'package:penyintas_app/features/notification/domain/repositories/notification_repository.dart';
+import 'package:penyintas_app/features/preferences/data/datasources/preferences_local_datasource.dart';
+import 'package:penyintas_app/features/preferences/domain/entities/preferences_entity.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/types.dart';
 
@@ -118,6 +123,60 @@ void main() {
       ),
     );
     expect(await db.select(db.syncQueue).get(), hasLength(1));
+  });
+
+  test('dialog logout menghitung keempat sumber', () async {
+    await db.delete(db.syncQueue).go();
+    final perubahan = sl<UnsentChanges>();
+    expect(await perubahan.hasAny(), isFalse);
+
+    final waktu = DateTime.utc(2026, 12, 21);
+    final isi = <Future<void> Function()>[
+      () => db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              txId: 't1',
+              amount: 1,
+              category: 'food',
+              type: 'expense',
+              date: waktu,
+              createdAt: waktu,
+              updatedAt: waktu,
+            ),
+          ),
+      () => db
+          .into(db.streakDayMarks)
+          .insert(
+            StreakDayMarksCompanion.insert(
+              dayKey: const Value(20261221),
+              markedAt: waktu,
+              timezone: 'WIB',
+            ),
+          ),
+      () => db
+          .into(db.weeklyChallenges)
+          .insert(
+            WeeklyChallengesCompanion.insert(
+              weekKey: const Value(20261221),
+              status: ChallengeStatus.held,
+              timezone: 'WIB',
+              createdAt: waktu,
+              updatedAt: waktu,
+            ),
+          ),
+      () => sl<PreferencesLocalDatasource>().write(
+        PreferencesEntity.defaults.copyWith(profileCompleted: true),
+      ),
+    ];
+    for (final (i, tulis) in isi.indexed) {
+      await tulis();
+      expect(await perubahan.hasAny(), isTrue, reason: 'sumber ke-$i');
+      await db.delete(db.transactions).go();
+      await db.delete(db.streakDayMarks).go();
+      await db.delete(db.weeklyChallenges).go();
+      expect(await perubahan.hasAny(), i == 3, reason: 'sesudah dihapus');
+    }
   });
 
   test('tanpa penanda: keduanya mengirim', () async {

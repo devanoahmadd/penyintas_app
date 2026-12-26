@@ -4,7 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/goal/domain/entities/goal_entity.dart';
 import 'package:penyintas_app/features/goal/domain/usecases/load_goals_usecase.dart';
@@ -619,7 +619,7 @@ class _AccountSection extends StatelessWidget {
     if (!context.mounted) return;
     if (confirmed != true) return;
     // §6.4f (A3, P3) — jangan sapu antrean yang belum terkirim diam-diam.
-    await mintaKeluar(context, sync: sl<SyncService>());
+    await mintaKeluar(context, changes: sl<UnsentChanges>());
   }
 
   @override

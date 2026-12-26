@@ -31,7 +31,7 @@ import 'package:penyintas_app/features/onboarding/presentation/cubit/profile_set
 import 'package:penyintas_app/features/onboarding/presentation/widgets/onboarding_ruas_progress.dart';
 import 'package:penyintas_app/features/profile/presentation/widgets/city_picker.dart';
 import 'package:penyintas_app/features/profile/presentation/widgets/country_picker.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/features/auth/presentation/widgets/logout_pending_guard.dart';
 
 class ProfileLegPage extends StatelessWidget {
@@ -965,7 +965,8 @@ class _ErrorState extends StatelessWidget {
             const SizedBox(height: AppSpacing.md),
             // Escape hatch: sign-out — agar user tidak terjebak loop needsProfile
             TextButton(
-              onPressed: () => mintaKeluar(context, sync: sl<SyncService>()),
+              onPressed: () =>
+                  mintaKeluar(context, changes: sl<UnsentChanges>()),
               child: Text(
                 loc.profileErrorSignout,
                 style: AppTextStyles.label.copyWith(color: textMain),

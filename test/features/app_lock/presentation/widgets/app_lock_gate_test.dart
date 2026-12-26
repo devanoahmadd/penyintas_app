@@ -8,7 +8,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/features/app_lock/domain/entities/app_lock_config.dart';
 import 'package:penyintas_app/features/app_lock/domain/repositories/app_lock_repository.dart';
 import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubit.dart';
@@ -20,7 +20,7 @@ import 'package:penyintas_app/features/auth/presentation/bloc/auth_bloc.dart';
 
 class _MockRepo extends Mock implements AppLockRepository {}
 
-class _Sync extends Mock implements SyncService {}
+class _Perubahan extends Mock implements UnsentChanges {}
 
 class _MockAuthBloc extends MockBloc<AuthEvent, AuthState>
     implements AuthBloc {}
@@ -41,7 +41,7 @@ void main() {
   late _MockRepo repo;
   late StreamController<String?> uidCtrl;
   late _MockAuthBloc authBloc;
-  late _Sync sync;
+  late _Perubahan perubahan;
 
   /// Router yang dibangun [pumpRouterWiring] — dipakai test tombol Back untuk
   /// mendorong/membaca lokasi rute di BAWAH gate.
@@ -60,10 +60,10 @@ void main() {
       const Stream<AuthState>.empty(),
       initialState: const AuthInitial(),
     );
-    sync = _Sync();
-    when(() => sync.requestFlush()).thenAnswer((_) async {});
-    when(() => sync.hasPendingItems()).thenAnswer((_) async => false);
-    GetIt.instance.registerSingleton<SyncService>(sync);
+    perubahan = _Perubahan();
+    when(() => perubahan.trySend()).thenAnswer((_) async {});
+    when(() => perubahan.hasAny()).thenAnswer((_) async => false);
+    GetIt.instance.registerSingleton<UnsentChanges>(perubahan);
     uidCtrl = StreamController<String?>.broadcast();
     when(() => repo.isBiometricAvailable()).thenAnswer((_) async => false);
     when(() => repo.getFailedAttempts()).thenAnswer((_) async => 0);
@@ -74,7 +74,7 @@ void main() {
 
   tearDown(() {
     uidCtrl.close();
-    GetIt.instance.unregister<SyncService>();
+    GetIt.instance.unregister<UnsentChanges>();
   });
 
   Widget app(AppLockCubit cubit) => MultiBlocProvider(

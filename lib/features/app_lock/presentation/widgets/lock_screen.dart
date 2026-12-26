@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
-import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
 import 'package:penyintas_app/core/theme/app_spacing.dart';
 import 'package:penyintas_app/core/theme/app_text_styles.dart';
@@ -125,7 +125,10 @@ class _LockScreenState extends State<LockScreen> {
     // P18 — WAJIB sebelum logout diminta: bila dialog ini muncul sesudah kunci
     // mati dan pengguna memilih "Tunggu dulu", ia tetap login tanpa PIN (kunci
     // terlewati). Semua jalan batal = PIN utuh, tetap terkunci.
-    if (!await confirmLogoutWithPendingSync(context, sync: sl<SyncService>()) ||
+    if (!await confirmLogoutWithPendingSync(
+          context,
+          changes: sl<UnsentChanges>(),
+        ) ||
         !mounted) {
       return;
     }
