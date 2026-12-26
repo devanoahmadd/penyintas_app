@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:penyintas_app/app.dart';
 import 'package:penyintas_app/core/config/firebase_lokal.dart';
+import 'package:penyintas_app/core/config/firestore_settings.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/di/injection_container.dart' as di;
 import 'package:penyintas_app/core/session/pending_exit.dart';
@@ -42,6 +44,7 @@ void main() async {
     nilai: const String.fromEnvironment('FIREBASE_LOKAL'),
   );
   if (hostLokal != null) await sambungkanFirebaseLokal(hostLokal);
+  matikanCacheFirestore(FirebaseFirestore.instance);
 
   // FCM background handler — harus didaftarkan sebelum runApp
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
