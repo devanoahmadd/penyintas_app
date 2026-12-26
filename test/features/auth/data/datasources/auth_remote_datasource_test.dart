@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:penyintas_app/features/auth/data/models/user_model.dart';
 import 'package:penyintas_app/features/auth/data/services/google_sign_in_service.dart';
 import 'package:penyintas_app/features/auth/domain/entities/account_status.dart';
 
@@ -81,6 +82,9 @@ void main() {
     when(() => user.photoURL).thenReturn(null);
     when(() => user.emailVerified).thenReturn(false);
     when(() => user.providerData).thenReturn(const []);
+    final metadata = _Metadata();
+    when(() => metadata.creationTime).thenReturn(DateTime(2025, 3, 4));
+    when(() => user.metadata).thenReturn(metadata);
     when(() => user.updateDisplayName(any())).thenAnswer((_) async {});
     when(() => user.sendEmailVerification()).thenAnswer((_) async {});
     when(() => auth.setLanguageCode(any())).thenAnswer((_) async {});
@@ -696,6 +700,122 @@ void main() {
       when(() => auth.currentUser).thenReturn(null);
       await jalankan();
       expect((await dok.get()).exists, isFalse);
+    });
+  });
+
+  group('profil saat startup tidak menunggu tanpa batas', () {
+    AuthRemoteDataSourceImpl buat(FirebaseFirestore fs) =>
+        AuthRemoteDataSourceImpl(
+          auth: auth,
+          firestore: fs,
+          functions: functions,
+          googleSignInService: googleService,
+          startupProfileTimeout: const Duration(milliseconds: 20),
+          signUpWriteTimeout: const Duration(milliseconds: 20),
+        );
+    final cara =
+        <String, Future<UserModel?> Function(AuthRemoteDataSourceImpl)>{
+          'getCurrentUser': (d) => d.getCurrentUser(),
+          'authStateChanges': (d) => d.authStateChanges.first,
+          'reloadCurrentUser': (d) => d.reloadCurrentUser(),
+        };
+    setUp(() {
+      when(() => auth.currentUser).thenReturn(user);
+      when(() => auth.authStateChanges()).thenAnswer((_) => Stream.value(user));
+      when(() => user.reload()).thenAnswer((_) async {});
+    });
+
+    for (final MapEntry(key: nama, value: panggil) in cara.entries) {
+      for (final (sebab, baca) in _bacaanGagal) {
+        test('$nama: Firestore $sebab → user dari Auth, createdAt = '
+            'creationTime', () async {
+          final m = dokumenTunggal(cuplikan(null));
+          when(() => m.doc.get(any())).thenAnswer((_) => baca());
+          when(() => m.doc.get()).thenAnswer((_) => baca());
+          final model = await panggil(
+            buat(m.firestore),
+          ).timeout(const Duration(seconds: 2));
+          expect(model!.displayName, 'Andi');
+          expect(model.email, 'a@b.com');
+          expect(model.createdAt, DateTime(2025, 3, 4));
+        });
+      }
+
+      test('$nama: dokumen hanya berisi fcmToken → nama dan email dari '
+          'Auth', () async {
+        await firestore.doc('users/uid-1').set({'fcmToken': 't'});
+        final model = await panggil(buat(firestore));
+        expect(model!.displayName, 'Andi');
+        expect(model.email, 'a@b.com');
+      });
+
+      test('$nama: profil lengkap → isi dokumen yang dipakai', () async {
+        await firestore.doc('users/uid-1').set({
+          'email': 'a@b.com',
+          'displayName': 'Nama Pilihan',
+          'createdAt': DateTime(2024),
+        });
+        final model = await panggil(buat(firestore));
+        expect(model!.displayName, 'Nama Pilihan');
+        expect(model.createdAt.year, 2024);
+      });
+    }
+
+    test('batas bawaan startup lebih pendek dari jeda splash', () {
+      expect(
+        datasource.startupProfileTimeout,
+        lessThan(const Duration(milliseconds: 2500)),
+      );
+    });
+  });
+
+  group('signUp — tulisan profil', () {
+    setUp(
+      () => when(
+        () => auth.createUserWithEmailAndPassword(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      ).thenAnswer((_) async => credential),
+    );
+    AuthRemoteDataSourceImpl buat(FirebaseFirestore fs) =>
+        AuthRemoteDataSourceImpl(
+          auth: auth,
+          firestore: fs,
+          functions: functions,
+          googleSignInService: googleService,
+          signUpWriteTimeout: const Duration(milliseconds: 20),
+        );
+    Future<UserModel> daftar(FirebaseFirestore fs) => buat(fs)
+        .signUp(email: 'a@b.com', password: 'rahasia123', name: 'Andi')
+        .timeout(const Duration(seconds: 2));
+
+    for (final (nama, tulis) in <(String, Future<void> Function())>[
+      ('macet', () => Completer<void>().future),
+      (
+        'galat',
+        () async => throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+        ),
+      ),
+    ]) {
+      test('tulis profil $nama → tetap mengembalikan user', () async {
+        registerFallbackValue(<String, dynamic>{});
+        registerFallbackValue(SetOptions(merge: true));
+        final m = dokumenTunggal(cuplikan(null));
+        when(() => m.doc.set(any(), any())).thenAnswer((_) => tulis());
+        when(() => m.doc.set(any())).thenAnswer((_) => tulis());
+        expect((await daftar(m.firestore)).uid, 'uid-1');
+      });
+    }
+
+    test('field lain di users/{uid} tidak terhapus', () async {
+      await firestore.doc('users/uid-1').set({'fcmToken': 't'});
+      await daftar(firestore);
+      final isi = (await firestore.doc('users/uid-1').get()).data()!;
+      expect(isi['fcmToken'], 't');
+      expect(isi['displayName'], 'Andi');
     });
   });
 }

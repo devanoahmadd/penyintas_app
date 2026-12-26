@@ -14,9 +14,13 @@ class ReportRemoteDatasourceImpl implements ReportRemoteDatasource {
     required FirebaseFunctions functions,
     required FirebaseFirestore firestore,
     required FirebaseAuth auth,
+    this.cacheTimeout = const Duration(seconds: 3),
   }) : _functions = functions,
        _firestore = firestore,
        _auth = auth;
+
+  /// Batas membaca Insight tersimpan sebelum meminta yang baru.
+  final Duration cacheTimeout;
 
   final FirebaseFunctions _functions;
   final FirebaseFirestore _firestore;
@@ -31,19 +35,8 @@ class ReportRemoteDatasourceImpl implements ReportRemoteDatasource {
     if (uid == null) throw Exception('User tidak login.');
 
     final month = reportData['month'] as String;
-    final cacheRef = _firestore.doc('users/$uid/insights/$month');
-    final cached = await cacheRef.get();
-
-    if (cached.exists) {
-      final data = cached.data()!;
-      final cachedAt =
-          (data['cachedAt'] as Timestamp?)?.toDate() ?? DateTime(2000);
-      if (DateTime.now().difference(cachedAt).inHours < 24) {
-        final insights = (data['insights'] as List).cast<String>();
-        final savingTip = data['savingTip'] as String?;
-        return (insights, savingTip);
-      }
-    }
+    final tersimpan = await _tersimpan('users/$uid/insights/$month');
+    if (tersimpan != null) return tersimpan;
 
     final callable = _functions.httpsCallable('generateInsight');
     final result = await callable.call({
@@ -53,13 +46,27 @@ class ReportRemoteDatasourceImpl implements ReportRemoteDatasource {
     final insights = (result.data['insights'] as List).cast<String>();
     final savingTip = result.data['savingTip'] as String?;
 
-    // Update cache with savingTip
-    await cacheRef.set({
-      'insights': insights,
-      'savingTip': savingTip,
-      'cachedAt': Timestamp.now(),
-    });
-
+    // Tidak disimpan dari sini: rules melarang klien menulis `insights/`, dan
+    // `generateInsight` sudah menyimpannya.
     return (insights, savingTip);
+  }
+
+  /// Insight berumur kurang dari 24 jam. `null` bila tidak ada, basi, atau
+  /// tidak terbaca — tak satu pun menghalangi permintaan ke server.
+  Future<(List<String>, String?)?> _tersimpan(String path) async {
+    try {
+      final cached = await _firestore.doc(path).get().timeout(cacheTimeout);
+      final data = cached.data();
+      if (data == null) return null;
+      final cachedAt =
+          (data['cachedAt'] as Timestamp?)?.toDate() ?? DateTime(2000);
+      if (DateTime.now().difference(cachedAt).inHours >= 24) return null;
+      return (
+        (data['insights'] as List).cast<String>(),
+        data['savingTip'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 }

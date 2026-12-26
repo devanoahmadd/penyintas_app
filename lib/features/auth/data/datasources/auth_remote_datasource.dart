@@ -49,6 +49,8 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     required this.functions,
     required this.googleSignInService,
     this.profileTimeout = const Duration(seconds: 3),
+    this.startupProfileTimeout = const Duration(seconds: 2),
+    this.signUpWriteTimeout = const Duration(seconds: 5),
   });
 
   final FirebaseAuth auth;
@@ -58,6 +60,13 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
 
   /// Batas menunggu dokumen `users/{uid}` sesudah Auth berhasil.
   final Duration profileTimeout;
+
+  /// Batas yang sama saat app dibuka. Harus lebih pendek dari jeda splash (2,5
+  /// detik): splash yang pindah lebih dulu menghilangkan tujuan notifikasi.
+  final Duration startupProfileTimeout;
+
+  /// Batas tulisan profil sesudah akun dibuat.
+  final Duration signUpWriteTimeout;
 
   @override
   Future<UserModel> signIn({
@@ -113,10 +122,20 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         hasPasswordProvider: true, // jalur ini selalu email/password
       );
 
-      await firestore
-          .collection('users')
-          .doc(model.uid)
-          .set(model.toFirestore());
+      // `merge`: tulisan yang terlambat tidak menghapus field lain (token
+      // notifikasi). Gagal tidak membatalkan pendaftaran; [ensureProfile]
+      // melengkapinya.
+      try {
+        await firestore
+            .collection('users')
+            .doc(model.uid)
+            .set(model.toFirestore(), SetOptions(merge: true))
+            .timeout(signUpWriteTimeout);
+      } catch (e, s) {
+        try {
+          FirebaseCrashlytics.instance.recordError(e, s, fatal: false);
+        } catch (_) {}
+      }
 
       return model;
     } on FirebaseAuthException catch (e) {
@@ -145,56 +164,15 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   Future<UserModel?> getCurrentUser() async {
     final user = auth.currentUser;
     if (user == null) return null;
-    try {
-      final doc = await firestore.collection('users').doc(user.uid).get();
-      if (doc.exists) {
-        return UserModel.fromFirestore(
-          doc,
-          emailVerified: user.emailVerified,
-          hasPasswordProvider: _hasPasswordProvider(user),
-        );
-      }
-      return UserModel(
-        uid: user.uid,
-        email: user.email ?? '',
-        displayName: user.displayName ?? '',
-        photoUrl: user.photoURL,
-        createdAt: DateTime.now(),
-        emailVerified: user.emailVerified,
-        hasPasswordProvider: _hasPasswordProvider(user),
-      );
-    } catch (e, s) {
-      try {
-        FirebaseCrashlytics.instance.recordError(e, s);
-      } catch (_) {}
-      throw const ServerException();
-    }
+    return _bacaProfil(user, startupProfileTimeout);
   }
 
   @override
   Stream<UserModel?> get authStateChanges {
-    return auth.authStateChanges().asyncMap((user) async {
-      if (user == null) return null;
-      try {
-        final doc = await firestore.collection('users').doc(user.uid).get();
-        if (doc.exists) {
-          return UserModel.fromFirestore(
-            doc,
-            emailVerified: user.emailVerified,
-            hasPasswordProvider: _hasPasswordProvider(user),
-          );
-        }
-      } catch (_) {}
-      return UserModel(
-        uid: user.uid,
-        email: user.email ?? '',
-        displayName: user.displayName ?? '',
-        photoUrl: user.photoURL,
-        createdAt: DateTime.now(),
-        emailVerified: user.emailVerified,
-        hasPasswordProvider: _hasPasswordProvider(user),
-      );
-    });
+    return auth.authStateChanges().asyncMap(
+      (user) async =>
+          user == null ? null : await _bacaProfil(user, startupProfileTimeout),
+    );
   }
 
   @override
@@ -341,25 +319,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     }
     final fresh = auth.currentUser;
     if (fresh == null) return null;
-    try {
-      final doc = await firestore.collection('users').doc(fresh.uid).get();
-      if (doc.exists) {
-        return UserModel.fromFirestore(
-          doc,
-          emailVerified: fresh.emailVerified,
-          hasPasswordProvider: _hasPasswordProvider(fresh),
-        );
-      }
-    } catch (_) {}
-    return UserModel(
-      uid: fresh.uid,
-      email: fresh.email ?? '',
-      displayName: fresh.displayName ?? '',
-      photoUrl: fresh.photoURL,
-      createdAt: DateTime.now(),
-      emailVerified: fresh.emailVerified,
-      hasPasswordProvider: _hasPasswordProvider(fresh),
-    );
+    return _bacaProfil(fresh, startupProfileTimeout);
   }
 
   @override
@@ -389,16 +349,23 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     }
   }
 
+  Future<UserModel> _profilSesudahLogin(User user, {String email = ''}) =>
+      _bacaProfil(user, profileTimeout, email: email);
+
   /// Auth sudah berhasil: Firestore yang macet atau galat tidak boleh mengubah
-  /// login sukses menjadi pesan gagal. Tidak pernah menulis; profil yang belum
-  /// lengkap diurus [ensureProfile].
-  Future<UserModel> _profilSesudahLogin(User user, {String email = ''}) async {
+  /// login sukses menjadi pesan gagal, atau menahan app yang baru dibuka. Tidak
+  /// pernah menulis; profil yang belum lengkap diurus [ensureProfile].
+  Future<UserModel> _bacaProfil(
+    User user,
+    Duration batas, {
+    String email = '',
+  }) async {
     try {
       final doc = await firestore
           .collection('users')
           .doc(user.uid)
           .get()
-          .timeout(profileTimeout);
+          .timeout(batas);
       if (_profilLengkap(doc)) {
         return UserModel.fromFirestore(
           doc,
@@ -411,16 +378,18 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         FirebaseCrashlytics.instance.recordError(e, s, fatal: false);
       } catch (_) {}
     }
-    return UserModel(
-      uid: user.uid,
-      email: user.email ?? email,
-      displayName: user.displayName ?? '',
-      photoUrl: user.photoURL,
-      createdAt: DateTime.now(),
-      emailVerified: user.emailVerified,
-      hasPasswordProvider: _hasPasswordProvider(user),
-    );
+    return _modelDariAuth(user, email: email);
   }
+
+  static UserModel _modelDariAuth(User user, {String email = ''}) => UserModel(
+    uid: user.uid,
+    email: user.email ?? email,
+    displayName: user.displayName ?? '',
+    photoUrl: user.photoURL,
+    createdAt: user.metadata.creationTime ?? DateTime.now(),
+    emailVerified: user.emailVerified,
+    hasPasswordProvider: _hasPasswordProvider(user),
+  );
 
   /// Dokumen bisa ada tanpa profil: token FCM menulisnya lebih dulu.
   static bool _profilLengkap(DocumentSnapshot<Map<String, dynamic>> doc) =>
