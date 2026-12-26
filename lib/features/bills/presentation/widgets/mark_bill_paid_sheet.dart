@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/l10n/app_localizations_ext.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
@@ -11,6 +12,7 @@ import 'package:penyintas_app/core/utils/category_metadata.dart';
 import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/core/utils/date_helper.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/represented_by_fixed_expenses.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/widgets/common/fixed_need_help_sheet.dart';
@@ -32,7 +34,7 @@ class MarkBillPaidSheet extends StatefulWidget {
   /// Total kebutuhan tetap dari BudgetSettings saat sheet dibuka.
   /// `null` = fetch gagal → FAIL-OPEN, tapi HANYA pada paruh anggaran: bentuk
   /// tagihan dan flag-nya tetap ditegakkan karena keduanya diketahui tanpa
-  /// fetch. Kalau anggaran ternyata nol, gerbang M1 di `AddTransactionUseCase`
+  /// fetch. Kalau anggaran ternyata nol, gerbang M1 di `FixedExpenseGate`
   /// tetap jadi jaring terakhir.
   final int? fixedExpenses;
 
@@ -73,6 +75,10 @@ class _MarkBillPaidSheetState extends State<MarkBillPaidSheet> {
   /// kegagalan yang sudah menggantung sebelum sheet ini mengirim apa pun
   /// (mis. gagal hapus di daftar) bukan milik kiriman ini.
   int? _seqGalatTerakhir;
+
+  /// Galat kiriman terakhir, tampil di atas tombol. Bukan SnackBar: SnackBar
+  /// digambar di balik sheet ini.
+  Failure? _galat;
 
   /// Sheet ini hanya bertanggung jawab atas tandai-lunas. Kegagalan hapus
   /// atau simpan milik permukaan lain.
@@ -215,12 +221,14 @@ class _MarkBillPaidSheetState extends State<MarkBillPaidSheet> {
     setState(() {
       _showErrors = false;
       _isSubmitting = true;
+      _galat = null;
     });
     final bloc = context.read<BillsBloc>();
     _seqGalatTerakhir = bloc.state.actionFailure?.seq;
     bloc.add(
       BillMarkedPaid(
         billId: widget.bill.id,
+        seen: BillProgress.of(widget.bill),
         actualAmount: _amount,
         paidDate: _paidDate,
         includeAsFixed: _includeAsFixed,
@@ -277,10 +285,10 @@ class _MarkBillPaidSheetState extends State<MarkBillPaidSheet> {
             gagal.seq != _seqGalatTerakhir &&
             _aksiMilikku.contains(gagal.aksi)) {
           _seqGalatTerakhir = gagal.seq;
-          setState(() => _isSubmitting = false);
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(l10n.billsPaidFailed)));
+          setState(() {
+            _isSubmitting = false;
+            _galat = gagal.failure;
+          });
           return;
         }
 
@@ -490,6 +498,14 @@ class _MarkBillPaidSheetState extends State<MarkBillPaidSheet> {
                   ),
                 ),
               ),
+              // Pengguna yang sedang keluar dari akunnya tidak perlu pesan.
+              if (_galat != null && _galat is! SessionChangedFailure)
+                _GalatBayar(
+                  pesan: _galat is BillChangedFailure
+                      ? l10n.billsChanged
+                      : l10n.billsPaidFailed,
+                  textColor: textColor,
+                ),
               // ── Tombol konfirmasi ─────────────────────────────────────────
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
@@ -805,6 +821,44 @@ class _ErrorText extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Galat pembayaran di atas tombol. Teksnya memakai warna teks biasa: `warn`
+/// di atas latar terang hanya ±2,9:1, di bawah batas 4,5:1.
+class _GalatBayar extends StatelessWidget {
+  const _GalatBayar({required this.pesan, required this.textColor});
+  final String pesan;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      AppSpacing.lg,
+      0,
+      AppSpacing.lg,
+      AppSpacing.md,
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(
+          Icons.error_outline_rounded,
+          size: 20,
+          color: AppColors.warn,
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              pesan,
+              style: AppTextStyles.bodySmall.copyWith(color: textColor),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _DateField extends StatelessWidget {

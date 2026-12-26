@@ -16,6 +16,7 @@ import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/data/repositories/bill_repository_impl.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/transaction_local_datasource.dart';
 
 import '../../../../helpers/penulis.dart';
 
@@ -91,6 +92,7 @@ void main() {
     when(() => network.isConnected).thenAnswer((_) async => true);
     repo = BillRepositoryImpl(
       local: local,
+      transactions: TransactionLocalDataSourceImpl(db),
       remote: remote,
       networkInfo: network,
       outbox: penulis(db, auth),

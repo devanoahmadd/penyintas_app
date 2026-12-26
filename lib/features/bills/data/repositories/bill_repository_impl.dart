@@ -12,23 +12,30 @@ import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/domain/repositories/bill_repository.dart';
+import 'package:penyintas_app/features/bills/domain/usecases/mark_bill_paid_usecase.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/transaction_local_datasource.dart';
+import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
+import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 
 /// Simpan lokal = operasi sukses. Tiap perubahan ditulis bersama item antreannya
 /// lewat [OutboxWriter]; `SyncService` yang mengirim.
 class BillRepositoryImpl implements BillRepository {
   BillRepositoryImpl({
     required BillLocalDatasource local,
+    required TransactionLocalDataSource transactions,
     required BillRemoteDatasource remote,
     required NetworkInfo networkInfo,
     required OutboxWriter outbox,
     required SessionGuard session,
   }) : _local = local,
+       _transactions = transactions,
        _remote = remote,
        _network = networkInfo,
        _outbox = outbox,
        _session = session;
 
   final BillLocalDatasource _local;
+  final TransactionLocalDataSource _transactions;
   final BillRemoteDatasource _remote;
   final NetworkInfo _network;
   final OutboxWriter _outbox;
@@ -61,10 +68,7 @@ class BillRepositoryImpl implements BillRepository {
     required BillProgress seen,
     required BillModel model,
   }) => _outbox.write((tx) async {
-    final kini = await _local.findEntityById(id);
-    if (kini == null || BillProgress.of(kini) != seen) {
-      tx.abort(const BillChangedFailure());
-    }
+    await _masihSama(tx, id, seen);
     await _local.updateBill(id, model);
     await _antre(tx, id, SyncOperation.update);
   }, onError: const CacheFailure('Gagal memperbarui tagihan.'));
@@ -100,47 +104,64 @@ class BillRepositoryImpl implements BillRepository {
     }
   }
 
-  @override
-  Future<Either<Failure, void>> applyBillPayment({
-    required int id,
-    required DateTime newDueDate,
-    required int newInstallmentsPaid,
-    required BillStatus newStatus,
-  }) async {
-    try {
-      await _local.applyPayment(
-        id: id,
-        newDueDate: newDueDate,
-        newInstallmentsPaid: newInstallmentsPaid,
-        newStatus: newStatus,
-      );
-      return const Right(null);
-    } catch (e, s) {
-      _logError(e, s, 'applyBillPayment');
-      return Left(CacheFailure('Gagal memperbarui tagihan.'));
+  /// Tagihan [id] selama masih seperti [seen]; selain itu operasinya batal.
+  Future<BillEntity> _masihSama(OutboxTx tx, int id, BillProgress seen) async {
+    final kini = await _local.findEntityById(id);
+    if (kini == null || BillProgress.of(kini) != seen) {
+      tx.abort(const BillChangedFailure());
     }
+    return kini;
   }
 
   @override
-  Future<Either<Failure, void>> restoreBillPayment({
-    required int id,
-    required DateTime dueDate,
-    required int installmentsPaid,
-    required BillStatus status,
-  }) async {
-    try {
-      await _local.restorePayment(
-        id: id,
-        dueDate: dueDate,
-        installmentsPaid: installmentsPaid,
-        status: status,
+  Future<Either<Failure, BillProgress>> payBill({
+    required int billId,
+    required BillProgress seen,
+    TransactionEntity? transaction,
+  }) => _outbox.write((tx) async {
+    final maju = markBillPaid(bill: await _masihSama(tx, billId, seen));
+    if (transaction != null) {
+      final model = TransactionModel.fromEntity(
+        transaction,
+      ).copyWith(isSynced: false);
+      await _transactions.saveTransaction(model);
+      await tx.enqueue(
+        path: 'transactions/${model.id}',
+        operation: SyncOperation.create,
+        data: (await _transactions.findById(model.id))!.toFirestore(),
       );
-      return const Right(null);
-    } catch (e, s) {
-      _logError(e, s, 'restoreBillPayment');
-      return Left(CacheFailure('Gagal membatalkan pembayaran tagihan.'));
     }
-  }
+    await _local.setProgress(
+      billId,
+      BillProgress(
+        dueDate: maju.newDueDate,
+        installmentsPaid: maju.newInstallmentsPaid,
+        status: maju.newStatus,
+      ),
+    );
+    await _antre(tx, billId, SyncOperation.update);
+    return BillProgress.of((await _local.findEntityById(billId))!);
+  }, onError: const CacheFailure('Gagal memperbarui tagihan.'));
+
+  @override
+  Future<Either<Failure, void>> undoBillPayment({
+    required int billId,
+    required BillProgress expected,
+    required BillProgress restoreTo,
+    String? txId,
+  }) => _outbox.write((tx) async {
+    await _masihSama(tx, billId, expected);
+    await _local.setProgress(billId, restoreTo);
+    if (txId != null) {
+      // Sudah dihapus pengguna = nol baris, bukan kegagalan.
+      await _transactions.deleteTransaction(txId);
+      await tx.enqueue(
+        path: 'transactions/$txId',
+        operation: SyncOperation.delete,
+      );
+    }
+    await _antre(tx, billId, SyncOperation.update);
+  }, onError: const CacheFailure('Gagal membatalkan pembayaran tagihan.'));
 
   @override
   Future<Either<Failure, int>> syncBillsFromRemote() async {

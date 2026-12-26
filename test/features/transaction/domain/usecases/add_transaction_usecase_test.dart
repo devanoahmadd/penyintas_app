@@ -7,6 +7,7 @@ import 'package:penyintas_app/features/budget/domain/repositories/budget_reposit
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/repositories/transaction_repository.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/add_transaction_usecase.dart';
+import 'package:penyintas_app/features/transaction/domain/usecases/fixed_expense_gate.dart';
 
 class MockTransactionRepository extends Mock implements TransactionRepository {}
 
@@ -26,7 +27,7 @@ void main() {
   setUp(() {
     mockRepo = MockTransactionRepository();
     mockBudget = MockBudgetRepository();
-    useCase = AddTransactionUseCase(mockRepo, mockBudget);
+    useCase = AddTransactionUseCase(mockRepo, FixedExpenseGate(mockBudget));
     when(
       () => mockRepo.addTransaction(any()),
     ).thenAnswer((_) async => const Right(null));

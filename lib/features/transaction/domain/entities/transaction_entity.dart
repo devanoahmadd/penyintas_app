@@ -45,7 +45,7 @@ class TransactionEntity extends Equatable {
   /// Sengaja HANYA `isFixed` yang bisa diubah — entity domain ini tidak butuh
   /// `copyWith` umum, dan menambah parameter lain membuka jalan mutasi yang
   /// tak ada pemakainya (YAGNI). Satu-satunya pemakai: gerbang invariant M1
-  /// di `AddTransactionUseCase`.
+  /// di `FixedExpenseGate`.
   TransactionEntity copyWith({bool? isFixed}) => TransactionEntity(
     id: id,
     amount: amount,

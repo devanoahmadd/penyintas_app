@@ -3,6 +3,7 @@ import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
+import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 
 abstract class BillRepository {
   /// Stream bill aktif, terurut jatuh tempo terdekat dulu.
@@ -23,25 +24,25 @@ abstract class BillRepository {
   Future<Either<Failure, void>> deleteBill(int id);
 
   /// Ambil satu bill sebagai entity by id lokal (null bila tak dikenal).
-  /// Dipakai orkestrasi "tandai lunas" untuk snapshot state SEBELUM payment.
+  /// Dipakai "tandai lunas" untuk kategori dan bentuk tagihannya.
   Future<Either<Failure, BillEntity?>> getBillById(int id);
 
-  /// Persist mutasi pasca pembayaran (roll-forward): dueDate + progres
-  /// cicilan + status sekaligus. Lokal-first (tak push remote di sini).
-  Future<Either<Failure, void>> applyBillPayment({
-    required int id,
-    required DateTime newDueDate,
-    required int newInstallmentsPaid,
-    required BillStatus newStatus,
+  /// Majukan tagihan dan catat [transaction] dalam satu operasi. Mengembalikan
+  /// keadaan SESUDAH bayar, dibaca ulang dari baris. Tagihan sudah tidak seperti
+  /// [seen] (mis. dibayar dua kali) → `BillChangedFailure`, tanpa menulis.
+  Future<Either<Failure, BillProgress>> payBill({
+    required int billId,
+    required BillProgress seen,
+    TransactionEntity? transaction,
   });
 
-  /// Undo pembayaran (§6.5): tulis balik nilai PERSIS dari snapshot (BUKAN
-  /// recompute/hitung mundur). Mirror [applyBillPayment], lokal-first.
-  Future<Either<Failure, void>> restoreBillPayment({
-    required int id,
-    required DateTime dueDate,
-    required int installmentsPaid,
-    required BillStatus status,
+  /// Pulihkan tagihan ke [restoreTo] dan hapus transaksi [txId]. Ditolak dengan
+  /// `BillChangedFailure` bila tagihan sudah tidak seperti [expected].
+  Future<Either<Failure, void>> undoBillPayment({
+    required int billId,
+    required BillProgress expected,
+    required BillProgress restoreTo,
+    String? txId,
   });
 
   /// Hydrate bill dari Firestore SEKALI saat tabel lokal kosong

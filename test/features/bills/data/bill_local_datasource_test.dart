@@ -5,6 +5,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_local_datasource.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 
 final _uuidV4 = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
@@ -177,50 +178,29 @@ void main() {
     });
   });
 
-  group('applyPayment / restorePayment', () {
-    test(
-      '(d) applyPayment mengubah 3 field; restorePayment mengembalikan persis',
-      () async {
-        final id = await ds.createBill(
-          _billModel(
-            dueDate: DateTime(2026, 8, 5),
-            installmentsPaid: 2,
-            status: BillStatus.active,
-          ),
-        );
+  test(
+    'setProgress menulis tiga kolom itu saja, lalu bisa dipulihkan',
+    () async {
+      final id = await ds.createBill(_billModel(installmentsPaid: 2));
+      final awal = (await ds.findEntityById(id))!;
+      final maju = BillProgress(
+        dueDate: DateTime(2026, 9, 5),
+        installmentsPaid: 3,
+        status: BillStatus.completed,
+      );
 
-        // Simpan nilai SEBELUM payment untuk dibandingkan setelah restore.
-        final before = await ds.findById(id);
-        final dueDateBefore = before!.dueDate;
-        final installmentsPaidBefore = before.installmentsPaid;
-        final statusBefore = before.status;
+      await ds.setProgress(id, maju);
+      final kini = (await ds.findEntityById(id))!;
+      expect(BillProgress.of(kini), maju);
+      expect(kini.name, awal.name);
 
-        await ds.applyPayment(
-          id: id,
-          newDueDate: DateTime(2026, 9, 5),
-          newInstallmentsPaid: 3,
-          newStatus: BillStatus.completed,
-        );
-
-        final afterPayment = await ds.findById(id);
-        expect(afterPayment!.dueDate, DateTime(2026, 9, 5));
-        expect(afterPayment.installmentsPaid, 3);
-        expect(afterPayment.status, BillStatus.completed);
-
-        await ds.restorePayment(
-          id: id,
-          dueDate: dueDateBefore,
-          installmentsPaid: installmentsPaidBefore,
-          status: statusBefore,
-        );
-
-        final afterRestore = await ds.findById(id);
-        expect(afterRestore!.dueDate, dueDateBefore);
-        expect(afterRestore.installmentsPaid, installmentsPaidBefore);
-        expect(afterRestore.status, statusBefore);
-      },
-    );
-  });
+      await ds.setProgress(id, BillProgress.of(awal));
+      expect(
+        BillProgress.of((await ds.findEntityById(id))!),
+        BillProgress.of(awal),
+      );
+    },
+  );
 
   group('upsertFromRemote', () {
     test('hydrate list remote → row lokal lengkap', () async {

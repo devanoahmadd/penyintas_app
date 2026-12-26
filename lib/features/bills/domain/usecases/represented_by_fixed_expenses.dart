@@ -28,6 +28,6 @@ bool representedByFixedExpenses(BillEntity bill) =>
 /// Dipakai di titik yang PUNYA akses ke `fixedExpenses` (sisi baca, prefill
 /// sheet). Titik yang tidak punya — mis. `BillsBloc` — memakai
 /// [representedByFixedExpenses] saja dan menyerahkan paruh anggaran ke gerbang
-/// M1 di `AddTransactionUseCase`, yang memang membaca `BudgetSettings`.
+/// M1 di `FixedExpenseGate`, yang memang membaca `BudgetSettings`.
 bool coveredUpfront(BillEntity bill, int fixedExpenses) =>
     representedByFixedExpenses(bill) && fixedExpenses > 0;

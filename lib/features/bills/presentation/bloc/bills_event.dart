@@ -49,11 +49,12 @@ final class BillDeleted extends BillsEvent {
   List<Object?> get props => [id];
 }
 
-/// "Tandai lunas" (spec §5): snapshot → transaksi (kecuali opt-out) →
-/// advance progres + roll-forward dueDate + stop-check → persist → UndoSnapshot.
+/// "Tandai lunas" (spec §5): transaksi (kecuali opt-out) dan majunya tagihan
+/// tersimpan sekaligus, lalu UndoSnapshot.
 final class BillMarkedPaid extends BillsEvent {
   const BillMarkedPaid({
     required this.billId,
+    required this.seen,
     required this.actualAmount,
     required this.paidDate,
     required this.includeAsFixed,
@@ -62,6 +63,9 @@ final class BillMarkedPaid extends BillsEvent {
 
   /// PK lokal bill yang dibayar.
   final int billId;
+
+  /// Keadaan tagihan yang tampil di sheet. Pembayaran ditolak bila sudah beda.
+  final BillProgress seen;
 
   /// Nominal aktual yang dibayar (bisa beda dari estimasi bill).
   final int actualAmount;
@@ -79,6 +83,7 @@ final class BillMarkedPaid extends BillsEvent {
   @override
   List<Object?> get props => [
     billId,
+    seen,
     actualAmount,
     paidDate,
     includeAsFixed,

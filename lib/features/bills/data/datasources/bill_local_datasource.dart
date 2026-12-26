@@ -3,6 +3,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/sync/pending_docs.dart';
 import 'package:penyintas_app/features/bills/data/models/bill_model.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:uuid/uuid.dart';
 
 abstract class BillLocalDatasource {
@@ -32,22 +33,8 @@ abstract class BillLocalDatasource {
 
   Future<void> deleteBill(int id);
 
-  /// Mutasi pasca pembayaran (roll-forward): update dueDate + progres
-  /// cicilan + status sekaligus.
-  Future<void> applyPayment({
-    required int id,
-    required DateTime newDueDate,
-    required int newInstallmentsPaid,
-    required BillStatus newStatus,
-  });
-
-  /// Undo applyPayment — tulis balik nilai persis sebelum payment.
-  Future<void> restorePayment({
-    required int id,
-    required DateTime dueDate,
-    required int installmentsPaid,
-    required BillStatus status,
-  });
+  /// Tulis tiga kolom milik pembayaran: saat bayar maupun diurungkan.
+  Future<void> setProgress(int id, BillProgress progress);
 
   /// Id cloud yang masih punya item antrean. Diambil SEBELUM membaca server,
   /// lalu diserahkan ke [upsertFromRemote].
@@ -162,34 +149,15 @@ class BillLocalDatasourceImpl implements BillLocalDatasource {
       (_db.delete(_db.bills)..where((b) => b.id.equals(id))).go();
 
   @override
-  Future<void> applyPayment({
-    required int id,
-    required DateTime newDueDate,
-    required int newInstallmentsPaid,
-    required BillStatus newStatus,
-  }) => (_db.update(_db.bills)..where((b) => b.id.equals(id))).write(
-    BillsCompanion(
-      dueDate: Value(newDueDate),
-      installmentsPaid: Value(newInstallmentsPaid),
-      status: Value(newStatus.name),
-      updatedAt: Value(DateTime.now()),
-    ),
-  );
-
-  @override
-  Future<void> restorePayment({
-    required int id,
-    required DateTime dueDate,
-    required int installmentsPaid,
-    required BillStatus status,
-  }) => (_db.update(_db.bills)..where((b) => b.id.equals(id))).write(
-    BillsCompanion(
-      dueDate: Value(dueDate),
-      installmentsPaid: Value(installmentsPaid),
-      status: Value(status.name),
-      updatedAt: Value(DateTime.now()),
-    ),
-  );
+  Future<void> setProgress(int id, BillProgress progress) =>
+      (_db.update(_db.bills)..where((b) => b.id.equals(id))).write(
+        BillsCompanion(
+          dueDate: Value(progress.dueDate),
+          installmentsPaid: Value(progress.installmentsPaid),
+          status: Value(progress.status.name),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
 
   static String _koleksi(String uid) => 'users/$uid/bills';
 

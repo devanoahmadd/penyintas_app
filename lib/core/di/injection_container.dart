@@ -128,6 +128,7 @@ import 'package:penyintas_app/features/transaction/data/datasources/transaction_
 import 'package:penyintas_app/features/transaction/data/repositories/transaction_repository_impl.dart';
 import 'package:penyintas_app/features/transaction/domain/repositories/transaction_repository.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/add_transaction_usecase.dart';
+import 'package:penyintas_app/features/transaction/domain/usecases/fixed_expense_gate.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/delete_transaction_usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/get_transactions_usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/update_transaction_usecase.dart';
@@ -169,6 +170,7 @@ import 'package:penyintas_app/features/bills/domain/usecases/create_bill_usecase
 import 'package:penyintas_app/features/bills/domain/usecases/delete_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/get_bill_reminder_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/sync_bills_from_remote_usecase.dart';
+import 'package:penyintas_app/features/bills/domain/usecases/pay_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/update_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/watch_active_bills_usecase.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
@@ -529,6 +531,7 @@ void _initTransaction() {
     ),
   );
 
+  sl.registerLazySingleton(() => FixedExpenseGate(sl()));
   sl.registerLazySingleton(() => AddTransactionUseCase(sl(), sl()));
   sl.registerLazySingleton(() => GetTransactionsUseCase(sl()));
   sl.registerLazySingleton(() => WatchTodayTransactionsUseCase(sl()));
@@ -801,8 +804,7 @@ void _initBills() {
       updateBill: sl(),
       deleteBill: sl(),
       billRepository: sl(),
-      addTransaction: sl(),
-      deleteTransaction: sl(),
+      payBill: sl(),
       reminderScheduler: sl(),
       reminderSettings: sl(),
     ),
@@ -810,6 +812,7 @@ void _initBills() {
 
   sl.registerLazySingleton(() => CreateBillUseCase(sl()));
   sl.registerLazySingleton(() => UpdateBillUseCase(sl()));
+  sl.registerLazySingleton(() => PayBillUseCase(sl(), sl()));
   sl.registerLazySingleton(() => DeleteBillUseCase(sl()));
   sl.registerLazySingleton(() => WatchActiveBillsUseCase(sl()));
   sl.registerLazySingleton(() => SyncBillsFromRemoteUseCase(sl()));
@@ -820,6 +823,7 @@ void _initBills() {
   sl.registerLazySingleton<BillRepository>(
     () => BillRepositoryImpl(
       local: sl(),
+      transactions: sl(),
       remote: sl(),
       networkInfo: sl(),
       outbox: sl(),

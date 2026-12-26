@@ -17,6 +17,7 @@ import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/core/utils/currency_formatter.dart';
 import 'package:penyintas_app/features/bills/data/datasources/bill_reminder_settings_datasource.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/get_bill_reminder_settings_usecase.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/features/bills/presentation/pages/bill_form_page.dart';
@@ -63,15 +64,16 @@ void main() {
   // test yang sulit terlihat.
   final snapshotUndo = UndoSnapshot(
     billId: 7,
-    dueDate: todayStart.subtract(const Duration(days: 30)),
-    installmentsPaid: 3,
-    status: BillStatus.active,
-    // Keadaan pasca-bayar — dipakai bloc memeriksa apakah tagihannya sudah
-    // berubah lagi sejak snapshot ini diambil. Halaman tak pernah
-    // membacanya; ia ada di sini supaya fixture-nya utuh.
-    expectedDueDate: todayStart,
-    expectedInstallmentsPaid: 4,
-    expectedStatus: BillStatus.active,
+    before: BillProgress(
+      dueDate: todayStart.subtract(const Duration(days: 30)),
+      installmentsPaid: 3,
+      status: BillStatus.active,
+    ),
+    after: BillProgress(
+      dueDate: todayStart,
+      installmentsPaid: 4,
+      status: BillStatus.active,
+    ),
     txId: 'tx-abc',
   );
 
@@ -1341,9 +1343,7 @@ void main() {
             ],
             actionFailure: const BillActionFailure(
               aksi: BillWriteAction.undoPayment,
-              failure: ValidationFailure(
-                'Tagihan sudah berubah sejak dibayar.',
-              ),
+              failure: BillChangedFailure(),
               seq: 1,
               billId: 7,
             ),

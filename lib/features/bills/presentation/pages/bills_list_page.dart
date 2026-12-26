@@ -349,14 +349,14 @@ class _BillsListPageState extends State<BillsListPage> {
                 final snapshot = state.lastUndo;
                 // Undo yang DITOLAK karena tagihannya sudah berubah bukan
                 // kegagalan yang bisa dicoba lagi — bloc menandainya dengan
-                // `ValidationFailure`, bukan `CacheFailure`. Mengajaknya
+                // `BillChangedFailure`, bukan `CacheFailure`. Mengajaknya
                 // "coba lagi" hanya memancing ketukan yang takkan pernah
                 // berhasil.
                 //
                 // Tombol "Coba lagi" itu sendiri hilang tanpa cabang
                 // tambahan: bloc ikut mencabut `lastUndo` saat menolak, dan
                 // `onRetry` di bawah sudah bergerbang pada `snapshot == null`.
-                final basi = gagal.failure is ValidationFailure;
+                final basi = gagal.failure is BillChangedFailure;
                 _showGagalTulisSnackBar(
                   context,
                   pesan: basi
@@ -415,7 +415,7 @@ class _BillsListPageState extends State<BillsListPage> {
                         : context.l10n.billsFormSaveFailed,
                   );
                 }
-              // Tandai-lunas TETAP `break`: sheet-nya punya snackbar sendiri
+              // Tandai-lunas TETAP `break`: sheet-nya menampilkan galatnya sendiri
               // dan tak pernah ditinggalkan di tengah aksi — tak ada watchdog
               // yang membuka pintu keluarnya.
               case BillWriteAction.markPaid:

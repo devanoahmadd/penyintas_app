@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/features/bills/domain/entities/bill_entity.dart';
+import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart';
 import 'package:penyintas_app/features/bills/presentation/bloc/bills_bloc.dart';
 import 'package:penyintas_app/features/bills/presentation/widgets/mark_bill_paid_sheet.dart';
 import 'package:penyintas_app/widgets/common/milestone_toast.dart';
@@ -467,6 +468,7 @@ void main() {
 
     final event = captureMarkedPaid(tester);
     expect(event.billId, bill.id);
+    expect(event.seen, BillProgress.of(bill));
     expect(event.actualAmount, 750000);
     expect(
       tanggalSaja(event.paidDate),
@@ -731,72 +733,88 @@ void main() {
 
   // ── Umpan balik submit ────────────────────────────────────────────────────
 
-  testWidgets('gagal → SnackBar tampil & tombol konfirmasi aktif lagi', (
-    tester,
-  ) async {
-    await pumpSheet(tester, bill: billBerjalan());
-    await tapSubmit(tester);
+  BillsState gagalBayar(Failure failure, {int seq = 1}) => BillsState(
+    status: BillsStatus.success,
+    actionFailure: BillActionFailure(
+      aksi: BillWriteAction.markPaid,
+      failure: failure,
+      seq: seq,
+      billId: 7,
+    ),
+  );
 
-    // Kanal galat tulis (Task 1-3): `status` TIDAK menyentuh kegagalan aksi
-    // lagi — sheet harus membaca `actionFailure`, bukan `status.failure`.
-    stateController.add(
-      const BillsState(
-        status: BillsStatus.success,
-        actionFailure: BillActionFailure(
-          aksi: BillWriteAction.markPaid,
-          failure: CacheFailure('db mati'),
-          seq: 1,
-          billId: 1,
-        ),
-      ),
-    );
+  Future<void> jawab(
+    WidgetTester tester,
+    Failure failure, {
+    int seq = 1,
+  }) async {
+    stateController.add(gagalBayar(failure, seq: seq));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+  }
 
-    expect(find.text(l10n.billsPaidFailed), findsOneWidget);
-    expect(find.byType(MarkBillPaidSheet), findsOneWidget);
-    // 'buka' milik rute DI BAWAH sheet — offstage selama sheet menindihnya
-    // sebagai rute opaque, dan onstage SEKETIKA begitu pop dimulai. Tak
-    // bergantung durasi transisi seperti `find.byType(MarkBillPaidSheet)`.
+  // SnackBar tertutup sheet, jadi galatnya tampil di dalam sheet.
+  Finder diSheet(String teks) => find.descendant(
+    of: find.byType(MarkBillPaidSheet),
+    matching: find.text(teks),
+  );
+
+  /// Sheet masih terbuka dan bisa dicoba lagi. 'buka' milik rute di bawahnya:
+  /// onstage seketika begitu pop dimulai.
+  void sheetMasihBisaDipakai(WidgetTester tester) {
     expect(find.text('buka'), findsNothing);
-    // Tombol WAJIB aktif lagi — kalau `_isSubmitting` tak di-reset, pengguna
-    // terkunci di sheet tanpa bisa mencoba ulang.
-    final submit = tester.widget<ElevatedButton>(
-      find.byKey(const ValueKey('bill_paid_submit')),
-    );
     expect(
-      submit.onPressed,
+      tester
+          .widget<ElevatedButton>(
+            find.byKey(const ValueKey('bill_paid_submit')),
+          )
+          .onPressed,
       isNotNull,
-      reason: 'setelah gagal, konfirmasi harus bisa ditekan ulang',
     );
+  }
+
+  testWidgets('BillChangedFailure → teks billsChanged di dalam sheet, tanpa '
+      'SnackBar, sheet tetap terbuka', (tester) async {
+    await pumpSheet(tester, bill: billBerjalan());
+    await tapSubmit(tester);
+    await jawab(tester, const BillChangedFailure());
+
+    expect(diSheet(l10n.billsChanged), findsOneWidget);
+    expect(find.text(l10n.billsPaidFailed), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    sheetMasihBisaDipakai(tester);
   });
 
-  testWidgets('gagal tandai lunas → snackbar tampil DAN sheet tidak menutup', (
+  testWidgets('galat lain → teks billsPaidFailed di dalam sheet, diumumkan; '
+      'hilang saat dicoba lagi', (tester) async {
+    final semantik = tester.ensureSemantics();
+    await pumpSheet(tester, bill: billBerjalan());
+    await tapSubmit(tester);
+    await jawab(tester, const CacheFailure('db mati'));
+
+    expect(diSheet(l10n.billsPaidFailed), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(
+      tester.getSemantics(find.text(l10n.billsPaidFailed)),
+      isSemantics(isLiveRegion: true),
+    );
+    sheetMasihBisaDipakai(tester);
+
+    await tapSubmit(tester);
+    expect(find.text(l10n.billsPaidFailed), findsNothing);
+    semantik.dispose();
+  });
+
+  testWidgets('sesi berganti → tanpa teks galat, tombol hidup lagi', (
     tester,
   ) async {
     await pumpSheet(tester, bill: billBerjalan());
     await tapSubmit(tester);
+    await jawab(tester, const SessionChangedFailure());
 
-    stateController.add(
-      const BillsState(
-        status: BillsStatus.success,
-        actionFailure: BillActionFailure(
-          aksi: BillWriteAction.markPaid,
-          failure: CacheFailure('db mati'),
-          seq: 1,
-          billId: 1,
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(find.text(l10n.billsPaidFailed), findsOneWidget);
-    expect(find.byType(MarkBillPaidSheet), findsOneWidget);
-    // 'buka' milik rute DI BAWAH sheet — sheet TIDAK boleh ter-pop atas
-    // kegagalan. Pegangan ini onstage SEKETIKA begitu pop dimulai, jadi
-    // ia menangkap pop tanpa bergantung durasi transisi sama sekali.
-    expect(find.text('buka'), findsNothing);
+    expect(find.text(l10n.billsPaidFailed), findsNothing);
+    expect(find.text(l10n.billsChanged), findsNothing);
+    sheetMasihBisaDipakai(tester);
   });
 
   // Regresi layar-hitam (laporan device 2026-08-31): menandai lunas membuat

@@ -13,13 +13,11 @@ import 'package:penyintas_app/features/bills/domain/entities/bill_progress.dart'
 import 'package:penyintas_app/features/bills/domain/repositories/bill_repository.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/create_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/delete_bill_usecase.dart';
-import 'package:penyintas_app/features/bills/domain/usecases/mark_bill_paid_usecase.dart';
+import 'package:penyintas_app/features/bills/domain/usecases/pay_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/represented_by_fixed_expenses.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/update_bill_usecase.dart';
 import 'package:penyintas_app/features/bills/domain/usecases/watch_active_bills_usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
-import 'package:penyintas_app/features/transaction/domain/usecases/add_transaction_usecase.dart';
-import 'package:penyintas_app/features/transaction/domain/usecases/delete_transaction_usecase.dart';
 import 'package:uuid/uuid.dart';
 
 part 'bills_event.dart';
@@ -32,8 +30,7 @@ class BillsBloc extends Bloc<BillsEvent, BillsState> {
     required UpdateBillUseCase updateBill,
     required DeleteBillUseCase deleteBill,
     required BillRepository billRepository,
-    required AddTransactionUseCase addTransaction,
-    required DeleteTransactionUseCase deleteTransaction,
+    required PayBillUseCase payBill,
     required BillReminderScheduler reminderScheduler,
     required BillReminderSettingsDatasource reminderSettings,
   }) : _watchActiveBills = watchActiveBills,
@@ -41,8 +38,7 @@ class BillsBloc extends Bloc<BillsEvent, BillsState> {
        _updateBill = updateBill,
        _deleteBill = deleteBill,
        _billRepository = billRepository,
-       _addTransaction = addTransaction,
-       _deleteTransaction = deleteTransaction,
+       _payBill = payBill,
        _reminderScheduler = reminderScheduler,
        _reminderSettings = reminderSettings,
        super(const BillsState()) {
@@ -59,8 +55,7 @@ class BillsBloc extends Bloc<BillsEvent, BillsState> {
   final UpdateBillUseCase _updateBill;
   final DeleteBillUseCase _deleteBill;
   final BillRepository _billRepository;
-  final AddTransactionUseCase _addTransaction;
-  final DeleteTransactionUseCase _deleteTransaction;
+  final PayBillUseCase _payBill;
   final BillReminderScheduler _reminderScheduler;
   final BillReminderSettingsDatasource _reminderSettings;
 
@@ -183,63 +178,36 @@ class BillsBloc extends Bloc<BillsEvent, BillsState> {
     );
   }
 
-  /// Orkestrasi "tandai lunas" (spec §5). Urutan WAJIB:
-  /// 1. snapshot bill SEBELUM payment (untuk undo);
-  /// 2. buat transaksi (kecuali opt-out) — id uuid = txId snapshot (F9);
-  /// 3-5. hitung next-state (MURNI via `markBillPaid`);
-  /// 6. persist mutasi bill;
-  /// 6b. reschedule notif (Task 6.2) — lihat langkah di bawah;
-  /// 7. simpan UndoSnapshot = state lama.
+  /// "Tandai lunas" (spec §5). Transaksi dan majunya tagihan tersimpan sekaligus
+  /// atau tidak sama sekali; pengingat baru disentuh sesudah itu berhasil.
   Future<void> _onMarkedPaid(
     BillMarkedPaid event,
     Emitter<BillsState> emit,
   ) async {
-    // 1. SNAPSHOT bill SEBELUM payment (untuk undo). Bedakan error baca DB
-    // (forward Failure asli) dari kasus bill memang tak ada (Right(null)).
-    final billResult = await _billRepository.getBillById(event.billId);
-    if (billResult.isLeft()) {
-      emit(
-        _gagalAksi(
-          BillWriteAction.markPaid,
-          billResult.swap().getOrElse(
-            () => const CacheFailure('Gagal memuat tagihan.'),
-          ),
-          billId: event.billId,
-        ),
-      );
-      return;
-    }
-    final bill = billResult.fold((_) => null, (b) => b);
-    if (bill == null) {
-      emit(
-        _gagalAksi(
-          BillWriteAction.markPaid,
-          const CacheFailure('Tagihan tak ditemukan.'),
-          billId: event.billId,
-        ),
-      );
-      return;
-    }
+    void gagal(Failure f) =>
+        emit(_gagalAksi(BillWriteAction.markPaid, f, billId: event.billId));
 
-    // 2. Buat transaksi KECUALI opt-out. F9: AddTransactionUseCase return void →
-    // generate uuid SENDIRI; id yang sama dipakai sebagai txId snapshot.
-    String? txId;
+    // Hanya untuk kategori dan bentuk tagihan; yang diperiksa saat membayar
+    // tetap `event.seen`.
+    final bacaan = await _billRepository.getBillById(event.billId);
+    final galat = bacaan.fold<Failure?>((f) => f, (_) => null);
+    if (galat != null) return gagal(galat);
+    final bill = bacaan.getOrElse(() => null);
+    if (bill == null) return gagal(const BillChangedFailure());
+
+    TransactionEntity? transaksi;
     if (!event.optOutTransaction) {
-      final id = _uuid.v4();
       final now = DateTime.now();
-      final txn = TransactionEntity(
-        id: id,
+      transaksi = TransactionEntity(
+        id: _uuid.v4(),
         amount: event.actualAmount,
         // decoupling §4.2: category dari bill.
         category: bill.category,
         type: TransactionType.expense,
         date: event.paidDate,
-        // decoupling: isFixed dari EVENT, BUKAN derive category=='fixed' —
-        // lalu DISEMPITKAN oleh bentuk tagihan.
-        // Monoton menurun: hanya bisa MEMATIKAN, tak pernah menyalakan.
-        // Paruh `fixedExpenses > 0` sengaja TIDAK diulang di sini — itu milik
-        // gerbang M1 di AddTransactionUseCase, yang punya akses BudgetSettings.
-        // Menuliskannya lagi di sini = salinan kedua aturan M1.
+        // decoupling: isFixed dari EVENT, BUKAN derive category=='fixed', lalu
+        // disempitkan oleh bentuk tagihan. Paruh `fixedExpenses > 0` milik
+        // `FixedExpenseGate`; jangan disalin ke sini.
         isFixed: event.includeAsFixed && representedByFixedExpenses(bill),
         isSynced: false,
         createdAt: now,
@@ -247,195 +215,69 @@ class BillsBloc extends Bloc<BillsEvent, BillsState> {
         // link untuk undo (K1/K2).
         sourceBillId: event.billId,
       );
-      final txnResult = await _addTransaction(txn);
-      if (txnResult.isLeft()) {
-        emit(
-          _gagalAksi(
-            BillWriteAction.markPaid,
-            txnResult.swap().getOrElse(
-              () => const CacheFailure('Gagal mencatat transaksi.'),
-            ),
-            billId: event.billId,
-          ),
-        );
-        return; // JANGAN advance tanpa transaksi tersimpan.
-      }
-      txId = id;
     }
 
-    // 3-5. Hitung next-state (MURNI).
-    final advance = markBillPaid(bill: bill);
-
-    // 6. Persist mutasi bill.
-    final applyResult = await _billRepository.applyBillPayment(
-      id: event.billId,
-      newDueDate: advance.newDueDate,
-      newInstallmentsPaid: advance.newInstallmentsPaid,
-      newStatus: advance.newStatus,
+    final hasil = await _payBill(
+      billId: event.billId,
+      seen: event.seen,
+      transaction: transaksi,
     );
-    if (applyResult.isLeft()) {
-      // KOMPENSASI. Transaksinya sudah masuk DB di langkah 2, dan tagihannya
-      // gagal maju di langkah 6 — tanpa baris ini pengeluarannya tercatat
-      // untuk pembayaran yang TIDAK PERNAH terjadi. Dan karena snackbarnya
-      // mengundang "Coba lagi", ketukan berikutnya menulis transaksi KEDUA:
-      // satu tagihan, dua kali uang keluar, tanpa satu pun tanda di layar.
-      //
-      // Best-effort, persis pola `_reschedule`/`_cancelReminder`: kegagalan
-      // kompensasi TIDAK boleh menggantikan galat aslinya. Yang perlu
-      // diketahui pengguna adalah pembayarannya tak tercatat — bukan detail
-      // pembersihan yang ia tak pernah minta.
-      if (txId != null) {
-        try {
-          final bersih = await _deleteTransaction(txId);
-          bersih.fold(
-            (f) => _log(
-              StateError(
-                'Kompensasi transaksi yatim gagal: $f '
-                '(txId: $txId, billId: ${event.billId})',
-              ),
-              StackTrace.current,
-            ),
-            (_) {},
-          );
-        } catch (e, st) {
-          _log(e, st);
-        }
+    await hasil.fold((f) async => gagal(f), (sesudah) async {
+      await _reschedule();
+      // F3: tagihan yang tamat keluar dari activeBills, jadi [_reschedule] tak
+      // bisa membatalkan notif lamanya.
+      if (sesudah.status == BillStatus.completed) {
+        await _cancelReminder(event.billId);
       }
       emit(
-        _gagalAksi(
-          BillWriteAction.markPaid,
-          applyResult.swap().getOrElse(
-            () => const CacheFailure('Gagal memperbarui tagihan.'),
+        state.copyWith(
+          status: BillsStatus.success,
+          lastUndo: UndoSnapshot(
+            billId: event.billId,
+            before: event.seen,
+            after: sesudah,
+            txId: transaksi?.id,
           ),
-          billId: event.billId,
+          clearActionFailure: true,
         ),
       );
-      return;
-    }
-
-    // 6b. Reschedule notif (Task 6.2) dgn daftar bill aktif TERKINI (dueDate
-    // sudah roll-forward pasca applyBillPayment di atas). F3: bila bill ini
-    // JADI completed, ia keluar dari activeBills sehingga _reschedule TAK
-    // BISA membatalkan notif lamanya sendiri → cancelFor EKSPLISIT di
-    // SAMPING reschedule, simetris dgn BillDeleted.
-    await _reschedule();
-    if (advance.newStatus == BillStatus.completed) {
-      await _cancelReminder(event.billId);
-    }
-
-    // 7. UndoSnapshot = state SEBELUM payment (nilai bill yang di-snapshot di
-    // langkah 1). Daftar aktif refresh otomatis via stream watchActive.
-    emit(
-      state.copyWith(
-        status: BillsStatus.success,
-        lastUndo: UndoSnapshot(
-          billId: event.billId,
-          dueDate: bill.dueDate,
-          installmentsPaid: bill.installmentsPaid,
-          status: bill.status,
-          // Keadaan yang BARU SAJA ditulis langkah 6 — dipakai `_onPaymentUndone`
-          // memastikan tagihannya belum berubah lagi saat "Urungkan" ditekan.
-          expectedDueDate: advance.newDueDate,
-          expectedInstallmentsPaid: advance.newInstallmentsPaid,
-          expectedStatus: advance.newStatus,
-          txId: txId,
-        ),
-        clearActionFailure: true,
-      ),
-    );
+    });
   }
 
-  /// "Batal lunas" / undo (spec §6.5). Restore state bill PERSIS dari snapshot
-  /// (BUKAN recompute/hitung mundur — anchor akhir-bulan tak boleh geser), lalu
-  /// hapus transaksi yang dibuat saat lunas (bila ada; opt-out → txId null →
-  /// skip), lalu reschedule notif (Task 6.2).
+  /// "Batal lunas" / undo (spec §6.5): tagihan kembali PERSIS seperti sebelum
+  /// dibayar (bukan hitung mundur, supaya anchor akhir bulan tidak bergeser) dan
+  /// transaksinya dihapus, dalam satu operasi.
   Future<void> _onPaymentUndone(
     BillPaymentUndone event,
     Emitter<BillsState> emit,
   ) async {
     final snap = event.snapshot;
-
-    // 0. PENJAGA SNAPSHOT BASI. `restoreBillPayment` di langkah 1 menulis
-    // balik tanpa membaca apa pun, jadi tanpa gerbang ini ia menimpa
-    // perubahan yang lebih baru dan pengguna tak diberi tahu apa-apa.
-    //
-    // Jendelanya nyata: tawaran "Urungkan" hidup beberapa detik, dan jalur
-    // SUKSES form simpan tidak memunculkan snackbar — jadi menyunting
-    // tagihan tidak menggusur tawaran undo yang lama.
-    final kiniResult = await _billRepository.getBillById(snap.billId);
-    final tolak = kiniResult.fold(
-      // Tidak tahu BUKAN basi. Bacaan yang gagal diperlakukan sebagai galat
-      // biasa yang bisa dicoba lagi — menghukumnya sebagai basi mencabut
-      // satu-satunya jalan pulih pengguna atas tagihan yang mungkin tak
-      // berubah sama sekali.
-      (f) => _gagalAksi(BillWriteAction.undoPayment, f, billId: snap.billId),
-      (kini) => kini != null && snap.cocokDengan(kini)
-          ? null
-          // Tagihan sudah dihapus, atau sudah tak seperti yang ditinggalkan
-          // pembayaran ini. `clearUndo` DI SINI bukan kerapian: selama
-          // `lastUndo` hidup, daftar menawarkan "Coba lagi" untuk aksi yang
-          // takkan pernah berhasil.
-          : _gagalAksi(
-              BillWriteAction.undoPayment,
-              const ValidationFailure('Tagihan sudah berubah sejak dibayar.'),
-              billId: snap.billId,
-            ).copyWith(clearUndo: true),
+    final hasil = await _billRepository.undoBillPayment(
+      billId: snap.billId,
+      expected: snap.after,
+      restoreTo: snap.before,
+      txId: snap.txId,
     );
-    if (tolak != null) {
-      emit(tolak);
-      return;
-    }
-
-    // 1. RESTORE state bill PERSIS dari snapshot (bukan recompute).
-    final restoreResult = await _billRepository.restoreBillPayment(
-      id: snap.billId,
-      dueDate: snap.dueDate,
-      installmentsPaid: snap.installmentsPaid,
-      status: snap.status,
-    );
-    if (restoreResult.isLeft()) {
-      emit(
+    await hasil.fold(
+      (f) async => emit(
         _gagalAksi(
           BillWriteAction.undoPayment,
-          restoreResult.swap().getOrElse(
-            () => const CacheFailure('Gagal membatalkan pembayaran.'),
-          ),
+          f,
           billId: snap.billId,
-        ),
-      );
-      return;
-    }
-
-    // 2. Hapus transaksi bila ada (opt-out → txId null → skip).
-    final txId = snap.txId;
-    if (txId != null) {
-      final delResult = await _deleteTransaction(txId);
-      if (delResult.isLeft()) {
+          // Tawaran yang takkan pernah berhasil dicabut; galat lain masih bisa
+          // dicoba lagi.
+        ).copyWith(clearUndo: f is BillChangedFailure),
+      ),
+      (_) async {
+        await _reschedule();
         emit(
-          _gagalAksi(
-            BillWriteAction.undoPayment,
-            delResult.swap().getOrElse(
-              () => const CacheFailure('Gagal menghapus transaksi.'),
-            ),
-            billId: snap.billId,
+          state.copyWith(
+            status: BillsStatus.success,
+            clearUndo: true,
+            clearActionFailure: true,
           ),
         );
-        return;
-      }
-    }
-
-    // 3. Reschedule notif (Task 6.2): bill kembali ke activeBills (undo
-    // completed→active ATAU restore bulanan biasa) → cukup andalkan
-    // _reschedule, TIDAK perlu cancelFor (tak ada bill yang keluar aktif).
-    await _reschedule();
-
-    // 4. Clear lastUndo + success. Daftar aktif refresh via stream watchActive.
-    emit(
-      state.copyWith(
-        status: BillsStatus.success,
-        clearUndo: true,
-        clearActionFailure: true,
-      ),
+      },
     );
   }
 }
