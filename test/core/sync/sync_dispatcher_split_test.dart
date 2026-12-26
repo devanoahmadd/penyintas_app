@@ -16,7 +16,7 @@ SyncQueueData _item(String path, SyncOperation op) => SyncQueueData(
 
 void main() {
   test(
-    'T8.18 · V5: set dokumen split mendapat serverUpdatedAt (Timestamp server); transaksi tidak; toFirestoreOp tetap murni',
+    'T8.18 · V5: set dokumen split mendapat serverUpdatedAt (Timestamp server), begitu juga transaksi; toFirestoreOp tetap murni',
     () async {
       final fs = FakeFirebaseFirestore();
       await SyncDispatcher.dispatch(
@@ -33,15 +33,21 @@ void main() {
       );
       expect(
         (await fs.doc('users/u1/transactions/split_s1').get())
-            .data()!
-            .containsKey('serverUpdatedAt'),
-        isFalse,
+            .data()!['serverUpdatedAt'],
+        isA<Timestamp>(),
       );
       // Sentinel tak masuk ke operasi murni (antrean tetap JSON polos).
-      final op =
-          toFirestoreOp(_item('users/u1/splits/s1', SyncOperation.create))
-              as SetOp;
-      expect(op.data.containsKey('serverUpdatedAt'), isFalse);
+      for (final path in [
+        'users/u1/splits/s1',
+        'users/u1/transactions/split_s1',
+      ]) {
+        final op = toFirestoreOp(_item(path, SyncOperation.create)) as SetOp;
+        expect(op.data.containsKey('serverUpdatedAt'), isFalse);
+        expect(
+          toFirestoreOp(_item(path, SyncOperation.delete)),
+          isA<DeleteOp>(),
+        );
+      }
     },
   );
 }

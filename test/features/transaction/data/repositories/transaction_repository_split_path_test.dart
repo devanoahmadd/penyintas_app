@@ -241,7 +241,7 @@ void main() {
   );
 
   test(
-    'T12.6 · zombie (§6.4c a): create mengantre → hapus dari halaman Transaksi → flush → dokumen TIDAK ada',
+    'T12.6 · zombie (§6.4c a): create mengantre → hapus dari halaman Transaksi → flush → tersisa penanda hapus saja',
     () async {
       final fs = FakeFirebaseFirestore();
       final m = TransactionModel.fromEntity(_tx('split_x', sourceSplitId: 'x'));
@@ -260,8 +260,11 @@ void main() {
         firestore: fs,
       ).requestFlush();
       expect(
-        (await fs.doc('users/u1/transactions/split_x').get()).exists,
-        isFalse,
+        (await fs.doc('users/u1/transactions/split_x').get())
+            .data()!
+            .keys
+            .toSet(),
+        {'id', 'deletedAt', 'serverUpdatedAt'},
       );
     },
   );

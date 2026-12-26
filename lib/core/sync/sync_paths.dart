@@ -1,8 +1,9 @@
 final _splitDoc = RegExp(r'^users/[^/]+/splits/[^/]+$');
 final _txDoc = RegExp(r'^users/[^/]+/transactions/([^/]+)$');
 
-/// V5 — hanya dokumen split (bukan transaksi tertaut): penerima
-/// `serverUpdatedAt` dari `SyncDispatcher`.
+/// V5 — hanya dokumen split, bukan transaksi tertautnya. `SyncDispatcher`
+/// memberinya `serverUpdatedAt`; berbeda dari transaksi, dokumennya benar-benar
+/// dihapus.
 bool isSplitDocPath(String path) => _splitDoc.hasMatch(path);
 
 /// P1 — `users/{uid}/transactions/{txId}` → `txId`; path lain → null.
