@@ -13,8 +13,8 @@ service cloud.firestore {
     // Batas BAWAH (Rev 2). Sebuah penanda hanya pernah dibuat untuk "hari ini"
     // di device, jadi dokumen yang lebih tua dari setahun tidak bisa sah —
     // 400 hari sudah jauh melampaui jendela pemulihan penanda offline yang
-    // belum sempat terkirim (antreannya sendiri kedaluwarsa dalam 7 hari,
-    // `sync_service.dart:61-77`).
+    // belum sempat terkirim (antreannya sendiri tidak punya batas umur, jadi
+    // penanda yang lebih tua dari ini ditolak dan tertahan di HP itu saja).
     //
     // Kenapa dibatasi sama sekali: `dayKey >= 20000101` mengizinkan klien
     // yang rusak — atau iseng — menulis PULUHAN RIBU dokumen bertanggal
@@ -70,6 +70,26 @@ service cloud.firestore {
           && request.resource.data.limitAmount is number
           && request.resource.data.limitAmount >= 0
           && request.resource.data.isEnabled is bool;
+      }
+
+      // Kategori custom — ditulis & dibaca klien saja; ID dokumen = slug.
+      // Panjang label SENGAJA tidak dibatasi di sini: penolakan menahan item
+      // di antrean HP selamanya, dan klien sudah membatasinya.
+      match /categories/{slug} {
+        allow read, delete: if request.auth != null
+          && request.auth.uid == userId;
+        allow create, update: if request.auth != null
+          && request.auth.uid == userId
+          && request.resource.data.slug == slug
+          && request.resource.data.label is string
+          && request.resource.data.label.size() > 0
+          && request.resource.data.type in ['expense', 'income']
+          && request.resource.data.isLimitable is bool
+          && request.resource.data.sortOrder is int
+          && request.resource.data.updatedAt is number
+          && (!('iconSlug' in request.resource.data)
+              || request.resource.data.iconSlug == null
+              || request.resource.data.iconSlug is string);
       }
 
       // Tujuan tabungan (B1 goal cloud sync) — ditulis & dibaca client saja,

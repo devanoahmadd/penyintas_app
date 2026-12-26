@@ -564,6 +564,25 @@ void main() {
       });
     }
 
+    // Rules `categories` belum dideploy: klien baru harus tetap mengirim yang
+    // lain, dan kategorinya terkirim sendiri begitu rules menyusul.
+    test('kategori ditolak rules → tertahan, transaksi sesudahnya '
+        'terkirim', () async {
+      await antre('kursus', 'users/u1/categories/kursus');
+      await sisipTx('t1');
+      await antre('t1', 'users/u1/transactions/t1');
+      final kirim = <String>[];
+      await svc((i, _) async {
+        kirim.add(i.itemId);
+        if (i.itemId == 'kursus') throw galat('permission-denied');
+      }).requestFlush();
+      expect(kirim, ['kursus', 't1']);
+      expect((await sisa()).map((q) => q.collectionPath), [
+        'users/u1/categories/kursus',
+      ]);
+      expect((await tx('t1')).isSynced, isTrue);
+    });
+
     test('split invalid-argument → disimpan', () async {
       await antre('s1', 'users/u1/splits/s1');
       await svc((_, _) async => throw galat('invalid-argument')).requestFlush();
