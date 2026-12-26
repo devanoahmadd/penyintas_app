@@ -1,6 +1,7 @@
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/features/goal/domain/entities/goal_entity.dart';
 import 'package:penyintas_app/features/goal/domain/usecases/complete_goal_usecase.dart';
 import 'package:penyintas_app/features/goal/domain/usecases/create_goal_usecase.dart';
@@ -101,7 +102,7 @@ class GoalBloc extends Bloc<GoalEvent, GoalState> {
       ),
     );
     if (result.isLeft()) {
-      result.fold((f) => emit(GoalError(f.message)), (_) {});
+      result.fold((f) => _gagal(f, current, emit), (_) {});
       return;
     }
     final reload = await _loadGoals(const NoParams());
@@ -121,7 +122,7 @@ class GoalBloc extends Bloc<GoalEvent, GoalState> {
       LinkTransactionParams(txId: event.txId, goalId: event.goalId),
     );
     if (result.isLeft()) {
-      result.fold((f) => emit(GoalError(f.message)), (_) {});
+      result.fold((f) => _gagal(f, current, emit), (_) {});
       return;
     }
 
@@ -160,7 +161,7 @@ class GoalBloc extends Bloc<GoalEvent, GoalState> {
     emit(GoalActionLoading(current));
     final result = await _unlinkTransaction(event.txId);
     if (result.isLeft()) {
-      result.fold((f) => emit(GoalError(f.message)), (_) {});
+      result.fold((f) => _gagal(f, current, emit), (_) {});
       return;
     }
     final reload = await _loadGoals(const NoParams());
@@ -175,7 +176,7 @@ class GoalBloc extends Bloc<GoalEvent, GoalState> {
     emit(GoalActionLoading(current));
     final result = await _completeGoal(event.goalId);
     if (result.isLeft()) {
-      result.fold((f) => emit(GoalError(f.message)), (_) {});
+      result.fold((f) => _gagal(f, current, emit), (_) {});
       return;
     }
     final reload = await _loadGoals(const NoParams());
@@ -190,7 +191,7 @@ class GoalBloc extends Bloc<GoalEvent, GoalState> {
     emit(GoalActionLoading(current));
     final result = await _deleteGoal(event.goalId);
     if (result.isLeft()) {
-      result.fold((f) => emit(GoalError(f.message)), (_) {});
+      result.fold((f) => _gagal(f, current, emit), (_) {});
       return;
     }
     final reload = await _loadGoals(const NoParams());
@@ -199,6 +200,14 @@ class GoalBloc extends Bloc<GoalEvent, GoalState> {
       (goals) => emit(GoalLoaded(goals: goals)),
     );
   }
+
+  void _gagal(Failure f, List<GoalEntity> semula, Emitter<GoalState> emit) =>
+      // Sesi berganti: pengguna sedang keluar, tanpa pesan galat.
+      emit(
+        f is SessionChangedFailure
+            ? GoalLoaded(goals: semula)
+            : GoalError(f.message),
+      );
 
   void _onMilestoneAcknowledged(
     MilestoneAcknowledged event,

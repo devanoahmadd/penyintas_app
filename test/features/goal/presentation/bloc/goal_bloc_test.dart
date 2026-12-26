@@ -277,6 +277,47 @@ void main() {
 
   // ── MilestoneAcknowledged ─────────────────────────────────────────────────
 
+  group('sesi berganti → daftar semula, tanpa Error', () {
+    final semula = [_makeGoal()];
+    const berganti = Left<Failure, void>(SessionChangedFailure());
+    for (final (nama, event) in <(String, GoalEvent)>[
+      (
+        'buat',
+        CreateGoal(
+          title: 'X',
+          targetAmount: 1,
+          targetDate: DateTime(2026, 12, 31),
+        ),
+      ),
+      ('tautkan', const LinkTransaction(txId: 'a', goalId: 1)),
+      ('lepas', const UnlinkTransaction('a')),
+      ('selesai', const CompleteGoal(1)),
+      ('hapus', const DeleteGoal(1)),
+    ]) {
+      blocTest<GoalBloc, GoalState>(
+        nama,
+        build: () => _makeBloc(
+          load: mockLoad,
+          create: mockCreate,
+          link: mockLink,
+          unlink: mockUnlink,
+          complete: mockComplete,
+          delete: mockDelete,
+        ),
+        setUp: () {
+          when(() => mockCreate(any())).thenAnswer((_) async => berganti);
+          when(() => mockLink(any())).thenAnswer((_) async => berganti);
+          when(() => mockUnlink(any())).thenAnswer((_) async => berganti);
+          when(() => mockComplete(any())).thenAnswer((_) async => berganti);
+          when(() => mockDelete(any())).thenAnswer((_) async => berganti);
+        },
+        seed: () => GoalLoaded(goals: semula),
+        act: (b) => b.add(event),
+        expect: () => [GoalActionLoading(semula), GoalLoaded(goals: semula)],
+      );
+    }
+  });
+
   group('MilestoneAcknowledged', () {
     final goals = [_makeGoal(savedAmount: 250000)];
 

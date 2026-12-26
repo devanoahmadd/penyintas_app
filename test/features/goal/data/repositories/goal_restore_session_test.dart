@@ -14,6 +14,7 @@ import 'package:penyintas_app/features/goal/data/models/goal_model.dart';
 import 'package:penyintas_app/features/goal/data/repositories/goal_repository_impl.dart';
 
 import '../../../../helpers/antrean.dart';
+import '../../../../helpers/penulis.dart';
 
 class _Auth extends Mock implements FirebaseAuth {}
 
@@ -67,7 +68,7 @@ void main() {
       local: GoalLocalDatasourceImpl(db),
       remote: remote,
       networkInfo: network,
-      auth: auth,
+      outbox: penulis(db, auth),
       session: sesi,
     );
   });

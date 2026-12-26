@@ -777,7 +777,7 @@ void _initGoal() {
       local: sl(),
       remote: sl(),
       networkInfo: sl(),
-      auth: sl(),
+      outbox: sl(),
       session: sl(),
     ),
   );

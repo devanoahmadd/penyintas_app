@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -135,20 +133,34 @@ void main() {
     });
   });
 
-  group('addToSyncQueue', () {
-    test('menulis item dengan data ter-encode JSON', () async {
-      await ds.addToSyncQueue(
-        itemId: 'fid-1',
-        collectionPath: 'users/u1/goals/fid-1',
-        data: {'title': 'X'},
-        operation: SyncOperation.create,
+  group('ensureFirestoreId', () {
+    test('kosong atau null → UUID dibuat sekali dan tersimpan', () async {
+      for (final kosong in ['', null]) {
+        await db.delete(db.goals).go();
+        await ds.createGoal(
+          title: 'X',
+          targetAmount: 1,
+          targetDate: DateTime(2027),
+        );
+        await db
+            .update(db.goals)
+            .write(GoalsCompanion(firestoreId: Value(kosong)));
+        final row = await db.select(db.goals).getSingle();
+        final id = await ds.ensureFirestoreId(row.id);
+        expect(_uuidV4.hasMatch(id), isTrue);
+        expect(await ds.firestoreIdOf(row.id), id);
+        expect(await ds.ensureFirestoreId(row.id), id);
+      }
+    });
+
+    test('sudah terisi → tidak diganti', () async {
+      final m = await ds.createGoal(
+        title: 'X',
+        targetAmount: 1,
+        targetDate: DateTime(2027),
       );
-      final items = await db.select(db.syncQueue).get();
-      expect(items, hasLength(1));
-      expect(items.first.itemId, 'fid-1');
-      expect(items.first.collectionPath, 'users/u1/goals/fid-1');
-      expect(jsonDecode(items.first.data), {'title': 'X'});
-      expect(items.first.operation, SyncOperation.create);
+      final row = await db.select(db.goals).getSingle();
+      expect(await ds.ensureFirestoreId(row.id), m.firestoreId);
     });
   });
 

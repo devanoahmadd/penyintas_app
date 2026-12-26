@@ -1,10 +1,9 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/sync/pending_docs.dart';
 import 'package:penyintas_app/features/goal/data/models/goal_model.dart';
 import 'package:penyintas_app/features/goal/domain/entities/goal_entity.dart';
+import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 import 'package:uuid/uuid.dart';
 
 abstract class GoalLocalDatasource {
@@ -18,8 +17,13 @@ abstract class GoalLocalDatasource {
     required DateTime targetDate,
   });
 
-  Future<void> linkTransaction({required String txId, required int goalId});
-  Future<void> unlinkTransaction(String txId);
+  /// Jumlah transaksi yang berubah; 0 = transaksinya tidak ada. Transaksinya
+  /// ditandai belum terkirim.
+  Future<int> linkTransaction({required String txId, required int goalId});
+  Future<int> unlinkTransaction(String txId);
+
+  /// Isi dokumen cloud transaksi [txId], dibaca dari barisnya.
+  Future<Map<String, dynamic>> transactionData(String txId);
   Future<void> completeGoal(int goalId);
   Future<void> deleteGoal(int goalId);
 
@@ -28,6 +32,9 @@ abstract class GoalLocalDatasource {
 
   /// firestoreId milik goal (null bila id tak dikenal).
   Future<String?> firestoreIdOf(int goalId);
+
+  /// Id cloud goal ini; dibuat dan disimpan bila masih kosong.
+  Future<String> ensureFirestoreId(int goalId);
 
   Future<bool> hasAnyGoals();
 
@@ -47,13 +54,6 @@ abstract class GoalLocalDatasource {
     required String uid,
     required Set<String> pendingBefore,
     required void Function() ensureCurrent,
-  });
-
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
   });
 }
 
@@ -134,16 +134,28 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
   }
 
   @override
-  Future<void> linkTransaction({required String txId, required int goalId}) =>
+  Future<int> linkTransaction({required String txId, required int goalId}) =>
+      _tulisTautan(txId, goalId);
+
+  @override
+  Future<int> unlinkTransaction(String txId) => _tulisTautan(txId, null);
+
+  Future<int> _tulisTautan(String txId, int? goalId) =>
       (_db.update(_db.transactions)..where((t) => t.txId.equals(txId))).write(
-        TransactionsCompanion(goalId: Value(goalId)),
+        TransactionsCompanion(
+          goalId: Value(goalId),
+          updatedAt: Value(DateTime.now()),
+          isSynced: const Value(false),
+        ),
       );
 
   @override
-  Future<void> unlinkTransaction(String txId) =>
-      (_db.update(_db.transactions)..where((t) => t.txId.equals(txId))).write(
-        const TransactionsCompanion(goalId: Value(null)),
-      );
+  Future<Map<String, dynamic>> transactionData(String txId) async {
+    final row = await (_db.select(
+      _db.transactions,
+    )..where((t) => t.txId.equals(txId))).getSingle();
+    return TransactionModel.fromDrift(row).toFirestore();
+  }
 
   @override
   Future<void> completeGoal(int goalId) =>
@@ -180,6 +192,17 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
   }
 
   @override
+  Future<String> ensureFirestoreId(int goalId) async {
+    final ada = await firestoreIdOf(goalId);
+    if (ada != null && ada.isNotEmpty) return ada;
+    final baru = _uuid.v4();
+    await (_db.update(_db.goals)..where((g) => g.id.equals(goalId))).write(
+      GoalsCompanion(firestoreId: Value(baru)),
+    );
+    return baru;
+  }
+
+  @override
   Future<bool> hasAnyGoals() async {
     final row = await (_db.select(_db.goals)..limit(1)).getSingleOrNull();
     return row != null;
@@ -212,25 +235,5 @@ class GoalLocalDatasourceImpl implements GoalLocalDatasource {
       }
       ensureCurrent();
     });
-  }
-
-  @override
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
-  }) async {
-    await _db
-        .into(_db.syncQueue)
-        .insert(
-          SyncQueueCompanion(
-            itemId: Value(itemId),
-            collectionPath: Value(collectionPath),
-            data: Value(jsonEncode(data)),
-            operation: Value(operation),
-            createdAt: Value(DateTime.now()),
-          ),
-        );
   }
 }

@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:dartz/dartz.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:drift/drift.dart' show OrderingTerm, Value;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
@@ -7,418 +10,258 @@ import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
-import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/features/goal/data/datasources/goal_local_datasource.dart';
 import 'package:penyintas_app/features/goal/data/datasources/goal_remote_datasource.dart';
 import 'package:penyintas_app/features/goal/data/models/goal_model.dart';
 import 'package:penyintas_app/features/goal/data/repositories/goal_repository_impl.dart';
 
-class MockGoalLocalDatasource extends Mock implements GoalLocalDatasource {}
+import '../../../../helpers/penulis.dart';
 
-class MockGoalRemoteDatasource extends Mock implements GoalRemoteDatasource {}
+class _Remote extends Mock implements GoalRemoteDatasource {}
 
-class MockNetworkInfo extends Mock implements NetworkInfo {}
-
-class MockFirebaseAuth extends Mock implements FirebaseAuth {}
-
-class MockUser extends Mock implements User {}
-
-class MockSessionGuard extends Mock implements SessionGuard {}
-
-class FakeGoalModel extends Fake implements GoalModel {}
+class _Network extends Mock implements NetworkInfo {}
 
 void main() {
-  setUpAll(() {
-    registerFallbackValue(() {});
-    registerFallbackValue(FakeGoalModel());
-    registerFallbackValue(SyncOperation.create);
-  });
-
+  late AppDatabase db;
+  late AuthTiruan auth;
+  late _Remote remote;
+  late _Network network;
   late GoalRepositoryImpl repo;
-  late MockGoalLocalDatasource local;
-  late MockGoalRemoteDatasource remote;
-  late MockNetworkInfo network;
-  late MockFirebaseAuth auth;
-  late MockUser user;
-
-  const tUid = 'u1';
-  final tModel = GoalModel(
-    firestoreId: 'fid-1',
-    title: 'Pulang kampung',
-    targetAmount: 1500000,
-    targetDate: DateTime(2026, 12, 31),
-    isCompleted: false,
-    createdAt: DateTime(2026, 7, 5),
-    updatedAt: DateTime(2026, 7, 5),
-  );
-  const tPath = 'users/u1/goals/fid-1';
+  late List<Object> tercatat;
 
   setUp(() {
-    local = MockGoalLocalDatasource();
-    remote = MockGoalRemoteDatasource();
-    network = MockNetworkInfo();
-    auth = MockFirebaseAuth();
-    user = MockUser();
-    when(() => user.uid).thenReturn(tUid);
-    when(() => auth.currentUser).thenReturn(user);
-    final session = MockSessionGuard();
-    when(() => session.capture()).thenReturn(const SessionToken(tUid, 0));
+    db = AppDatabase(NativeDatabase.memory());
+    auth = authDengan('u1');
+    remote = _Remote();
+    network = _Network();
+    tercatat = [];
+    when(() => network.isConnected).thenAnswer((_) async => true);
     repo = GoalRepositoryImpl(
-      local: local,
+      local: GoalLocalDatasourceImpl(db),
       remote: remote,
       networkInfo: network,
-      auth: auth,
-      session: session,
+      outbox: penulis(db, auth, recordError: (e, _) => tercatat.add(e)),
+      session: SessionGuard(db: db, auth: auth),
     );
-    when(() => local.pendingIds(any())).thenAnswer((_) async => {});
   });
+  tearDown(() => db.close());
 
-  Future<Either<Failure, void>> callCreate() => repo.createGoal(
-    title: 'Pulang kampung',
-    targetAmount: 1500000,
-    targetDate: DateTime(2026, 12, 31),
-  );
+  Future<List<SyncQueueData>> antrean() =>
+      (db.select(db.syncQueue)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+  Map<String, dynamic> isi(SyncQueueData q) =>
+      jsonDecode(q.data) as Map<String, dynamic>;
 
-  group('createGoal (local-first)', () {
-    setUp(() {
-      when(
-        () => local.createGoal(
-          title: any(named: 'title'),
-          targetAmount: any(named: 'targetAmount'),
-          targetDate: any(named: 'targetDate'),
-        ),
-      ).thenAnswer((_) async => tModel);
-    });
-
-    test('online → lokal dulu, lalu push remote; tanpa queue', () async {
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(() => remote.saveGoal(any())).thenAnswer((_) async {});
-
-      final result = await callCreate();
-
-      expect(result.isRight(), isTrue);
-      verify(
-        () => local.createGoal(
-          title: 'Pulang kampung',
-          targetAmount: 1500000,
-          targetDate: DateTime(2026, 12, 31),
-        ),
-      ).called(1);
-      verify(() => remote.saveGoal(tModel)).called(1);
-      verifyNever(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      );
-    });
-
-    test(
-      'offline → enqueue create dengan path doc penuh (pola transaction)',
-      () async {
-        when(() => network.isConnected).thenAnswer((_) async => false);
-        when(
-          () => local.addToSyncQueue(
-            itemId: any(named: 'itemId'),
-            collectionPath: any(named: 'collectionPath'),
-            data: any(named: 'data'),
-            operation: any(named: 'operation'),
-          ),
-        ).thenAnswer((_) async {});
-
-        final result = await callCreate();
-
-        expect(result.isRight(), isTrue);
-        verifyNever(() => remote.saveGoal(any()));
-        verify(
-          () => local.addToSyncQueue(
-            itemId: 'fid-1',
-            collectionPath: tPath,
-            data: tModel.toFirestore(),
-            operation: SyncOperation.create,
-          ),
-        ).called(1);
-      },
-    );
-
-    test('firestoreId kosong → tidak enqueue (cegah purge senyap)', () async {
-      final tEmptyIdModel = GoalModel(
-        firestoreId: '',
-        title: 'Pulang kampung',
-        targetAmount: 1500000,
-        targetDate: DateTime(2026, 12, 31),
-        isCompleted: false,
-        createdAt: DateTime(2026, 7, 5),
-        updatedAt: DateTime(2026, 7, 5),
-      );
-      when(
-        () => local.createGoal(
-          title: any(named: 'title'),
-          targetAmount: any(named: 'targetAmount'),
-          targetDate: any(named: 'targetDate'),
-        ),
-      ).thenAnswer((_) async => tEmptyIdModel);
-      when(() => network.isConnected).thenAnswer((_) async => false);
-
-      final result = await callCreate();
-
-      expect(result.isRight(), isTrue);
-      verifyNever(() => remote.saveGoal(any()));
-      verifyNever(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      );
-    });
-
-    test('online tapi remote gagal → fallback queue, tetap Right', () async {
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(
-        () => remote.saveGoal(any()),
-      ).thenThrow(const ServerException('boom'));
-      when(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      ).thenAnswer((_) async {});
-
-      final result = await callCreate();
-
-      expect(
-        result.isRight(),
-        isTrue,
-        reason: 'local-first: kegagalan remote tak menggagalkan operasi',
-      );
-      verify(
-        () => local.addToSyncQueue(
-          itemId: 'fid-1',
-          collectionPath: tPath,
-          data: tModel.toFirestore(),
-          operation: SyncOperation.create,
-        ),
-      ).called(1);
-    });
-
-    test(
-      'belum login (uid null) → simpan lokal saja, tanpa remote/queue',
-      () async {
-        when(() => auth.currentUser).thenReturn(null);
-
-        final result = await callCreate();
-
-        expect(result.isRight(), isTrue);
-        verifyNever(() => remote.saveGoal(any()));
-        verifyNever(
-          () => local.addToSyncQueue(
-            itemId: any(named: 'itemId'),
-            collectionPath: any(named: 'collectionPath'),
-            data: any(named: 'data'),
-            operation: any(named: 'operation'),
-          ),
-        );
-      },
-    );
-
-    test('lokal gagal → Left(CacheFailure), tanpa remote', () async {
-      when(
-        () => local.createGoal(
-          title: any(named: 'title'),
-          targetAmount: any(named: 'targetAmount'),
-          targetDate: any(named: 'targetDate'),
-        ),
-      ).thenThrow(Exception('disk penuh'));
-
-      final result = await callCreate();
-
-      expect(result.isLeft(), isTrue);
-      result.fold((f) => expect(f, isA<CacheFailure>()), (_) {});
-      verifyNever(() => remote.saveGoal(any()));
-    });
-  });
-
-  group('completeGoal (local-first)', () {
-    final tCompleted = GoalModel(
-      firestoreId: 'fid-1',
+  Future<Goal> buat() async {
+    final r = await repo.createGoal(
       title: 'Pulang kampung',
       targetAmount: 1500000,
       targetDate: DateTime(2026, 12, 31),
-      isCompleted: true,
-      createdAt: DateTime(2026, 7, 5),
-      updatedAt: DateTime(2026, 7, 6),
     );
+    expect(r, const Right<Failure, void>(null));
+    return db.select(db.goals).getSingle();
+  }
 
-    test('online → update lokal dulu, lalu push snapshot terbaru', () async {
-      when(() => local.completeGoal(3)).thenAnswer((_) async {});
-      when(() => local.findById(3)).thenAnswer((_) async => tCompleted);
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(() => remote.saveGoal(any())).thenAnswer((_) async {});
+  /// Goal yang sudah terkirim: antreannya kosong.
+  Future<Goal> goal() async {
+    final g = await buat();
+    await db.delete(db.syncQueue).go();
+    return g;
+  }
 
-      final result = await repo.completeGoal(3);
-
-      expect(result.isRight(), isTrue);
-      verifyInOrder([
-        () => local.completeGoal(3),
-        () => local.findById(3),
-        () => remote.saveGoal(tCompleted),
-      ]);
-    });
-
-    test('offline → enqueue update', () async {
-      when(() => local.completeGoal(3)).thenAnswer((_) async {});
-      when(() => local.findById(3)).thenAnswer((_) async => tCompleted);
-      when(() => network.isConnected).thenAnswer((_) async => false);
-      when(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
+  final lama = DateTime(2026, 9, 3);
+  Future<void> sisipTx(String id, {int? goalId}) => db
+      .into(db.transactions)
+      .insert(
+        TransactionsCompanion.insert(
+          txId: id,
+          amount: 100,
+          category: 'income',
+          type: 'income',
+          date: lama,
+          createdAt: lama,
+          updatedAt: lama,
+          isSynced: const Value(true),
+          goalId: Value(goalId),
         ),
-      ).thenAnswer((_) async {});
+      );
+  Future<Transaction> tx(String id) =>
+      (db.select(db.transactions)..where((t) => t.txId.equals(id))).getSingle();
 
-      final result = await repo.completeGoal(3);
-
-      expect(result.isRight(), isTrue);
-      verify(
-        () => local.addToSyncQueue(
-          itemId: 'fid-1',
-          collectionPath: tPath,
-          data: tCompleted.toFirestore(),
-          operation: SyncOperation.update,
-        ),
-      ).called(1);
-    });
+  test('buat → item create goals/<firestoreId>', () async {
+    final g = await buat();
+    final q = (await antrean()).single;
+    expect(
+      (q.operation, q.collectionPath, q.itemId),
+      (SyncOperation.create, 'users/u1/goals/${g.firestoreId}', g.firestoreId),
+    );
+    expect(isi(q)['title'], 'Pulang kampung');
+    expect(isi(q)['isCompleted'], isFalse);
   });
 
-  group('deleteGoal (local-first)', () {
-    test(
-      'firestoreId diambil SEBELUM delete lokal; online → remote delete',
-      () async {
-        when(() => local.firestoreIdOf(3)).thenAnswer((_) async => 'fid-1');
-        when(() => local.deleteGoal(3)).thenAnswer((_) async {});
-        when(() => network.isConnected).thenAnswer((_) async => true);
-        when(() => remote.deleteGoal('fid-1')).thenAnswer((_) async {});
-
-        final result = await repo.deleteGoal(3);
-
-        expect(result.isRight(), isTrue);
-        verifyInOrder([
-          () => local.firestoreIdOf(3),
-          () => local.deleteGoal(3),
-          () => remote.deleteGoal('fid-1'),
-        ]);
-      },
+  test('selesai → item update dengan isCompleted true', () async {
+    final g = await goal();
+    await repo.completeGoal(g.id);
+    final q = (await antrean()).single;
+    expect(
+      (q.operation, q.collectionPath),
+      (SyncOperation.update, 'users/u1/goals/${g.firestoreId}'),
     );
+    expect(isi(q)['isCompleted'], isTrue);
+  });
 
-    test('offline → enqueue delete dengan data kosong', () async {
-      when(() => local.firestoreIdOf(3)).thenAnswer((_) async => 'fid-1');
-      when(() => local.deleteGoal(3)).thenAnswer((_) async {});
-      when(() => network.isConnected).thenAnswer((_) async => false);
-      when(
-        () => local.addToSyncQueue(
-          itemId: any(named: 'itemId'),
-          collectionPath: any(named: 'collectionPath'),
-          data: any(named: 'data'),
-          operation: any(named: 'operation'),
-        ),
-      ).thenAnswer((_) async {});
+  test('selesai, firestoreId kosong → UUID dibuat, baris dan item memakai id '
+      'yang sama', () async {
+    final g = await goal();
+    await db
+        .update(db.goals)
+        .write(const GoalsCompanion(firestoreId: Value(null)));
+    await repo.completeGoal(g.id);
+    final id = (await db.select(db.goals).getSingle()).firestoreId;
+    expect(id, isNotEmpty);
+    expect((await antrean()).single.collectionPath, 'users/u1/goals/$id');
+  });
 
-      final result = await repo.deleteGoal(3);
+  test('hapus → tautan lokal lepas, satu item delete, tidak ada item '
+      'transaksi', () async {
+    final g = await goal();
+    await sisipTx('a', goalId: g.id);
+    expect(await repo.deleteGoal(g.id), const Right<Failure, void>(null));
+    expect(await db.select(db.goals).get(), isEmpty);
+    expect((await tx('a')).goalId, isNull);
+    final q = (await antrean()).single;
+    expect(
+      (q.operation, q.collectionPath),
+      (SyncOperation.delete, 'users/u1/goals/${g.firestoreId}'),
+    );
+  });
 
-      expect(result.isRight(), isTrue);
-      verifyNever(() => remote.deleteGoal(any()));
-      verify(
-        () => local.addToSyncQueue(
-          itemId: 'fid-1',
-          collectionPath: tPath,
-          data: const <String, dynamic>{},
-          operation: SyncOperation.delete,
-        ),
-      ).called(1);
-    });
+  test('hapus goal tanpa id cloud → hanya lokal', () async {
+    final g = await goal();
+    await db
+        .update(db.goals)
+        .write(const GoalsCompanion(firestoreId: Value(null)));
+    expect(await repo.deleteGoal(g.id), const Right<Failure, void>(null));
+    expect(await db.select(db.goals).get(), isEmpty);
+    expect(await antrean(), isEmpty);
+  });
+
+  test('tautkan → transaksi isSynced false, updatedAt baru, item update memuat '
+      'goalId', () async {
+    final g = await goal();
+    await sisipTx('a');
+    await sisipTx('b');
+    expect(
+      await repo.linkTransaction(txId: 'a', goalId: g.id),
+      const Right<Failure, void>(null),
+    );
+    final a = await tx('a');
+    expect([a.goalId, a.isSynced], [g.id, false]);
+    expect(a.updatedAt.isAfter(lama), isTrue);
+    expect((await tx('b')).isSynced, isTrue);
+    final q = (await antrean()).single;
+    expect(
+      (q.operation, q.collectionPath),
+      (SyncOperation.update, 'users/u1/transactions/a'),
+    );
+    expect(isi(q)['goalId'], g.id);
+    expect(isi(q)['updatedAt'], a.updatedAt.toIso8601String());
+  });
+
+  test('lepas → item update dengan goalId null', () async {
+    final g = await goal();
+    await sisipTx('a', goalId: g.id);
+    await repo.unlinkTransaction('a');
+    final a = await tx('a');
+    expect([a.goalId, a.isSynced], [null, false]);
+    expect(a.updatedAt.isAfter(lama), isTrue);
+    final q = (await antrean()).single;
+    expect(q.operation, SyncOperation.update);
+    expect(isi(q).containsKey('goalId'), isTrue);
+    expect(isi(q)['goalId'], isNull);
+  });
+
+  test('tautkan atau lepas transaksi yang tidak ada → Left, antrean '
+      'kosong', () async {
+    final g = await goal();
+    for (final r in [
+      await repo.linkTransaction(txId: 'x', goalId: g.id),
+      await repo.unlinkTransaction('x'),
+    ]) {
+      expect(r.fold((f) => f, (_) => null), isA<CacheFailure>());
+    }
+    expect(await antrean(), isEmpty);
+    // Keadaan wajar, bukan galat yang perlu dilaporkan.
+    expect(tercatat, isEmpty);
+  });
+
+  test('offline maupun online → perilaku simpan sama, remote tidak '
+      'dipanggil', () async {
+    for (final online in [true, false]) {
+      when(() => network.isConnected).thenAnswer((_) async => online);
+      await db.delete(db.goals).go();
+      await db.delete(db.syncQueue).go();
+      final g = await buat();
+      await repo.completeGoal(g.id);
+      await repo.deleteGoal(g.id);
+      expect((await antrean()).map((q) => q.operation), [
+        SyncOperation.create,
+        SyncOperation.update,
+        SyncOperation.delete,
+      ]);
+    }
+    verifyZeroInteractions(remote);
+  });
+
+  test('tanpa login → NotSignedInFailure, tidak ada yang tersimpan', () async {
+    when(() => auth.currentUser).thenReturn(null);
+    final r = await repo.createGoal(
+      title: 'X',
+      targetAmount: 1,
+      targetDate: DateTime(2027),
+    );
+    expect(r, const Left<Failure, void>(NotSignedInFailure()));
+    expect(await db.select(db.goals).get(), isEmpty);
   });
 
   group('syncGoalsFromRemote (pull-all-on-first-sync, KD-2)', () {
+    final model = GoalModel(
+      firestoreId: 'fid-1',
+      title: 'Dari server',
+      targetAmount: 1500000,
+      targetDate: DateTime(2026, 12, 31),
+      isCompleted: false,
+      createdAt: DateTime(2026, 7, 5),
+      updatedAt: DateTime(2026, 7, 5),
+    );
+
     test('lokal sudah berisi → Right(0), remote TIDAK disentuh', () async {
-      when(() => local.hasAnyGoals()).thenAnswer((_) async => true);
-
-      final result = await repo.syncGoalsFromRemote();
-
-      expect(result, const Right<Failure, int>(0));
+      await goal();
+      expect(await repo.syncGoalsFromRemote(), const Right<Failure, int>(0));
       verifyNever(() => remote.getGoals());
     });
 
     test('lokal kosong + offline → Right(0), remote TIDAK disentuh', () async {
-      when(() => local.hasAnyGoals()).thenAnswer((_) async => false);
       when(() => network.isConnected).thenAnswer((_) async => false);
-
-      final result = await repo.syncGoalsFromRemote();
-
-      expect(result, const Right<Failure, int>(0));
+      expect(await repo.syncGoalsFromRemote(), const Right<Failure, int>(0));
       verifyNever(() => remote.getGoals());
     });
 
-    test('lokal kosong + online → pull semua, upsert, Right(n)', () async {
-      when(() => local.hasAnyGoals()).thenAnswer((_) async => false);
-      when(() => network.isConnected).thenAnswer((_) async => true);
-      when(() => remote.getGoals()).thenAnswer((_) async => [tModel]);
-      when(
-        () => local.upsertFromRemote(
-          any(),
-          uid: any(named: 'uid'),
-          pendingBefore: any(named: 'pendingBefore'),
-          ensureCurrent: any(named: 'ensureCurrent'),
-        ),
-      ).thenAnswer((_) async {});
-
-      final result = await repo.syncGoalsFromRemote();
-
-      expect(result, const Right<Failure, int>(1));
-      verify(
-        () => local.upsertFromRemote(
-          [tModel],
-          uid: any(named: 'uid'),
-          pendingBefore: any(named: 'pendingBefore'),
-          ensureCurrent: any(named: 'ensureCurrent'),
-        ),
-      ).called(1);
+    test('lokal kosong + online → pull semua, Right(n)', () async {
+      when(() => remote.getGoals()).thenAnswer((_) async => [model]);
+      expect(await repo.syncGoalsFromRemote(), const Right<Failure, int>(1));
+      expect((await db.select(db.goals).getSingle()).title, 'Dari server');
+      expect(await antrean(), isEmpty);
     });
 
-    test('remote kosong → Right(0) tanpa upsert', () async {
-      when(() => local.hasAnyGoals()).thenAnswer((_) async => false);
-      when(() => network.isConnected).thenAnswer((_) async => true);
+    test('remote kosong → Right(0)', () async {
       when(() => remote.getGoals()).thenAnswer((_) async => const []);
-
-      final result = await repo.syncGoalsFromRemote();
-
-      expect(result, const Right<Failure, int>(0));
-      verifyNever(
-        () => local.upsertFromRemote(
-          any(),
-          uid: any(named: 'uid'),
-          pendingBefore: any(named: 'pendingBefore'),
-          ensureCurrent: any(named: 'ensureCurrent'),
-        ),
-      );
+      expect(await repo.syncGoalsFromRemote(), const Right<Failure, int>(0));
     });
 
     test('remote melempar ServerException → Left(ServerFailure)', () async {
-      when(() => local.hasAnyGoals()).thenAnswer((_) async => false);
-      when(() => network.isConnected).thenAnswer((_) async => true);
       when(() => remote.getGoals()).thenThrow(const ServerException('boom'));
-
-      final result = await repo.syncGoalsFromRemote();
-
-      expect(result.isLeft(), isTrue);
-      result.fold((f) => expect(f, isA<ServerFailure>()), (_) {});
+      final r = await repo.syncGoalsFromRemote();
+      expect(r.fold((f) => f, (_) => null), isA<ServerFailure>());
     });
   });
 }
