@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/sync/sent_paths.dart';
 import 'package:penyintas_app/core/sync/sync_dispatcher.dart';
 import 'package:penyintas_app/core/sync/sync_paths.dart';
 
@@ -60,6 +61,8 @@ class SyncService {
     bool Function(String uid)? isHeld,
     // Jam monotonik untuk jeda; test menggantinya.
     Duration Function()? elapsed,
+    // Catatan untuk penjaga tarikan; null = tidak dicatat.
+    SentPaths? sentPaths,
   }) : _db = db,
        _networkInfo = networkInfo,
        _auth = auth,
@@ -68,7 +71,8 @@ class SyncService {
        _recordError = recordError ?? _keCrashlytics,
        _dispatchTimeout = dispatchTimeout,
        _isHeld = isHeld ?? ((_) => false),
-       _elapsed = elapsed ?? _jamMonotonik();
+       _elapsed = elapsed ?? _jamMonotonik(),
+       _sentPaths = sentPaths;
 
   final AppDatabase _db;
   final NetworkInfo _networkInfo;
@@ -78,6 +82,7 @@ class SyncService {
   final void Function(Object, StackTrace) _recordError;
   final Duration _dispatchTimeout;
   final bool Function(String uid) _isHeld;
+  final SentPaths? _sentPaths;
 
   /// Semua jeda dihitung dari sini, bukan `DateTime.now()`: jam HP yang diubah
   /// tidak boleh memanjangkannya.
@@ -423,8 +428,13 @@ class SyncService {
   /// P1 — hapus item + tandai barisnya tersinkron dalam SATU transaksi Drift.
   /// Tidak menandai bila itemnya sudah dibuang pihak lain, atau masih ada item
   /// ber-path sama (perubahan susulan yang belum naik tak boleh tertutupi).
+  ///
+  /// Path-nya dicatat di transaksi yang sama dengan hilangnya item itu, dan
+  /// sebelum penjaga di bawah: kirimannya tetap sampai walau itemnya sudah
+  /// dibuang.
   Future<void> _setelahTerkirim(SyncQueueData item) => _db.transaction(
     () async {
+      _sentPaths?.record(item.collectionPath);
       if (await _hapus(item.id) == 0) return;
       if (item.operation == SyncOperation.delete) return;
       final path = item.collectionPath;

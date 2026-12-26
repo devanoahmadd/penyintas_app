@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/sync/sent_paths.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
+
+import '../../helpers/antrean.dart';
 
 class MockNetworkInfo extends Mock implements NetworkInfo {}
 
@@ -325,6 +328,84 @@ void main() {
       await insertQueueItem();
       await layanan(dispatchFn: (_, _) async => throw galat).requestFlush();
       expect(dicatat.single, same(galat));
+    });
+  });
+
+  group('mencatat path yang sampai di server', () {
+    late SentPaths sent;
+    setUp(() {
+      sent = SentPaths(sessionEpoch: () => db.sessionEpoch);
+      when(() => mockNetwork.isConnected).thenAnswer((_) async => true);
+    });
+
+    SyncService bangun(
+      Future<void> Function(SyncQueueData, FirebaseFirestore) kirim, {
+      Duration batas = const Duration(seconds: 30),
+    }) {
+      final s = SyncService(
+        db: db,
+        networkInfo: mockNetwork,
+        auth: mockAuth,
+        firestore: mockFirestore,
+        dispatchFn: kirim,
+        dispatchTimeout: batas,
+        recordError: (_, _) {},
+        sentPaths: sent,
+      );
+      addTearDown(s.dispose);
+      return s;
+    }
+
+    const goals = 'users/uid-test/goals';
+
+    test('tulis dan hapus yang terkirim tercatat; yang gagal tidak', () async {
+      await sisipAntrean(db, '$goals/a', SyncOperation.update);
+      await sisipAntrean(db, '$goals/b', SyncOperation.delete);
+      await sisipAntrean(db, '$goals/c', SyncOperation.update);
+      await bangun((item, _) async {
+        if (item.itemId == 'c') {
+          throw FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'permission-denied',
+          );
+        }
+      }).requestFlush();
+      expect(sent.since(0), {'$goals/a', '$goals/b'});
+    });
+
+    test('item dibuang selagi dikirim → tetap tercatat', () async {
+      await sisipAntrean(db, '$goals/a', SyncOperation.update);
+      final jawaban = Completer<void>();
+      final f = bangun((_, _) => jawaban.future).requestFlush();
+      await pumpEventQueue();
+      await db.delete(db.syncQueue).go();
+      jawaban.complete();
+      await f;
+      expect(sent.since(0), {'$goals/a'});
+    });
+
+    test('jawaban datang sesudah batas waktu → tetap tercatat', () async {
+      await sisipAntrean(db, '$goals/a', SyncOperation.update);
+      final jawaban = Completer<void>();
+      await bangun(
+        (_, _) => jawaban.future,
+        batas: const Duration(milliseconds: 5),
+      ).requestFlush();
+      expect(sent.since(0), isEmpty);
+      jawaban.complete();
+      await pumpEventQueue();
+      expect(sent.since(0), {'$goals/a'});
+    });
+
+    test('sesi berganti selagi dikirim → tidak tercatat', () async {
+      await sisipAntrean(db, '$goals/a', SyncOperation.update);
+      final jawaban = Completer<void>();
+      final f = bangun((_, _) => jawaban.future).requestFlush();
+      await pumpEventQueue();
+      await db.clearAllLocalData();
+      jawaban.complete();
+      await f;
+      expect(sent.since(0), isEmpty);
     });
   });
 }

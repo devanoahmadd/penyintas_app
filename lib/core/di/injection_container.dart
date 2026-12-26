@@ -136,6 +136,8 @@ import 'package:penyintas_app/features/transaction/domain/usecases/update_transa
 import 'package:penyintas_app/features/transaction/domain/usecases/watch_today_transactions_usecase.dart';
 import 'package:penyintas_app/features/transaction/presentation/bloc/add_transaction_bloc.dart';
 import 'package:penyintas_app/core/sync/outbox_writer.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
+import 'package:penyintas_app/core/sync/sent_paths.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/sync/unsent_changes.dart';
 import 'package:penyintas_app/features/challenge/data/challenge_unsent_source.dart';
@@ -307,6 +309,13 @@ void _registerCore() {
   // K4/V4 (A3): penjaga batas akun — dicek di DALAM transaksi Drift, tepat
   // sebelum commit. Konsumen pertama: jalur K1 `split_*` transaksi.
   sl.registerLazySingleton(() => SessionGuard(db: sl(), auth: sl()));
+
+  // Penjaga tarikan membandingkan jawaban server dengan kiriman SyncService,
+  // jadi keduanya wajib memakai catatan yang sama.
+  sl.registerLazySingleton(
+    () => SentPaths(sessionEpoch: () => sl<AppDatabase>().sessionEpoch),
+  );
+  sl.registerLazySingleton(() => PullGuards(db: sl(), sent: sl()));
 
   sl.registerLazySingleton(
     () => OutboxWriter(
@@ -571,6 +580,7 @@ void _initSync() {
       auth: sl(),
       firestore: sl(),
       isHeld: sl<AccountDeletionMarker>().isHeld,
+      sentPaths: sl(),
     ),
   );
   sl.registerLazySingleton(
