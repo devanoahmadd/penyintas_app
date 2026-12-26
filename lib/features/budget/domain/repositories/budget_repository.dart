@@ -21,4 +21,9 @@ abstract class BudgetRepository {
   ///
   /// Tanpa batas waktu sendiri; pemanggil yang membatasi tunggu.
   Future<Either<Failure, BudgetSettingsEntity?>> syncBudgetFromRemote();
+
+  /// Tambahkan limit di cloud yang belum ada di HP ini; yang sudah ada tidak
+  /// ditimpa. `Right` = jumlah yang ditambahkan, HANYA bila server menjawab.
+  /// Offline adalah `Left(NetworkFailure)`, bukan `Right(0)`.
+  Future<Either<Failure, int>> syncBudgetLimitsFromRemote();
 }

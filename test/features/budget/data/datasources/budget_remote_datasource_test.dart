@@ -83,4 +83,25 @@ void main() {
       expect(result.createdAt, DateTime(2026, 5, 8));
     });
   });
+
+  test('getBudgetLimits: Source.server; galatnya diteruskan', () async {
+    final m = MockKoleksiFirestore();
+    final putus = FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'unavailable',
+    );
+    when(() => m.koleksi.get(any())).thenThrow(putus);
+    when(() => m.koleksi.get()).thenThrow(putus);
+    await expectLater(
+      BudgetRemoteDatasourceImpl(
+        auth: auth,
+        firestore: m.firestore,
+      ).getBudgetLimits('u1'),
+      throwsA(putus),
+    );
+    final opsi =
+        verify(() => m.koleksi.get(captureAny())).captured.single
+            as GetOptions?;
+    expect(opsi?.source, Source.server);
+  });
 }

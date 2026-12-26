@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:drift/drift.dart'
+    show ResultSetImplementation, TableUpdateQuery;
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -200,6 +202,7 @@ import 'package:penyintas_app/features/transaction/domain/usecases/get_limitable
 import 'package:penyintas_app/features/transaction/domain/usecases/update_category_usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/repositories/category_repository.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/category_local_datasource.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/category_remote_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/repositories/category_repository_impl.dart';
 import 'package:penyintas_app/features/transaction/presentation/bloc/category_bloc.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -233,6 +236,17 @@ Future<void> _akhiriSesiLokal() async {
     // Widget layar utama masih menampilkan angka akun lama.
     Future.sync(() => sl<HomeWidgetPublisher>().clear()),
   ]);
+}
+
+/// Memancarkan sesudah tiap commit yang mengubah salah satu [tabel].
+Stream<void> _perubahanTabel(
+  List<ResultSetImplementation<Object?, Object?>> Function(AppDatabase db)
+  tabel,
+) {
+  final db = sl<AppDatabase>();
+  return db
+      .tableUpdates(TableUpdateQuery.onAllTables(tabel(db)))
+      .map<void>((_) {});
 }
 
 @visibleForTesting
@@ -521,6 +535,9 @@ void _initOnboarding() {
       streakRepository: sl(),
       challengeRepository: sl(),
       splitRepository: sl(),
+      categoryRepository: sl(),
+      budgetRepository: sl(),
+      connectivityChanges: sl<NetworkInfo>().onConnectivityChanged,
       dataOwner: sl(),
       session: sl(),
       onComplete: () {
@@ -609,14 +626,25 @@ void _initCategory() {
       createCategory: sl(),
       updateCategory: sl(),
       deleteCategory: sl(),
+      categoryChanges: _perubahanTabel((db) => [db.categories]),
     ),
   );
 
   sl.registerLazySingleton<CategoryRepository>(
-    () => CategoryRepositoryImpl(local: sl(), outbox: sl()),
+    () => CategoryRepositoryImpl(
+      local: sl(),
+      remote: sl(),
+      networkInfo: sl(),
+      outbox: sl(),
+      session: sl(),
+      guards: sl(),
+    ),
   );
   sl.registerLazySingleton<CategoryLocalDatasource>(
     () => CategoryLocalDatasourceImpl(sl()),
+  );
+  sl.registerLazySingleton<CategoryRemoteDatasource>(
+    () => CategoryRemoteDatasourceImpl(firestore: sl()),
   );
 }
 
@@ -637,6 +665,7 @@ void _initBudget() {
       getBudgetOverview: sl(),
       transactionRepository: sl(),
       getLimitableCategories: sl(),
+      limitChanges: _perubahanTabel((db) => [db.budgetLimits, db.categories]),
     ),
   );
 
@@ -655,6 +684,8 @@ void _initBudget() {
       remote: sl(),
       outbox: sl(),
       session: sl(),
+      networkInfo: sl(),
+      guards: sl(),
     ),
   );
   sl.registerLazySingleton<BudgetLocalDatasource>(

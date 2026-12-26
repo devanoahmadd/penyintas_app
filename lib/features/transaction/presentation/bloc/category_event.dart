@@ -30,3 +30,8 @@ class DeleteCategory extends CategoryEvent {
   @override
   List<Object?> get props => [slug];
 }
+
+/// Tabel kategori berubah, dari mana pun.
+class _CategoriesChanged extends CategoryEvent {
+  const _CategoriesChanged();
+}

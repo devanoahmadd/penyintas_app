@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
@@ -20,6 +21,7 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
     required CreateCategoryUseCase createCategory,
     required UpdateCategoryUseCase updateCategory,
     required DeleteCategoryUseCase deleteCategory,
+    Stream<void>? categoryChanges,
   }) : _getCategories = getCategories,
        _createCategory = createCategory,
        _updateCategory = updateCategory,
@@ -29,7 +31,14 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
     on<CreateCategory>(_onCreate, transformer: sequential());
     on<UpdateCategory>(_onUpdate, transformer: sequential());
     on<DeleteCategory>(_onDelete, transformer: sequential());
+    on<_CategoriesChanged>(_onChanged, transformer: restartable());
+
+    _changeSub = categoryChanges?.listen(
+      (_) => add(const _CategoriesChanged()),
+    );
   }
+
+  StreamSubscription<void>? _changeSub;
 
   final GetCategoriesUseCase _getCategories;
   final CreateCategoryUseCase _createCategory;
@@ -54,6 +63,20 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
       (f) => emit(CategoryError(f.message)),
       (cats) => emit(CategoryLoaded(categories: cats)),
     );
+  }
+
+  /// Kategori yang dipulihkan dari cloud bisa tiba sesudah layar tampil.
+  ///
+  /// State diperiksa lagi sesudah membaca: simpanan yang mulai di tengahnya
+  /// punya state-nya sendiri, dan akan membaca ulang daftarnya.
+  Future<void> _onChanged(
+    _CategoriesChanged event,
+    Emitter<CategoryState> emit,
+  ) async {
+    if (state is! CategoryLoaded) return;
+    final result = await _getCategories(const NoParams());
+    if (state is! CategoryLoaded) return;
+    result.fold((_) {}, (cats) => emit(CategoryLoaded(categories: cats)));
   }
 
   Future<void> _onCreate(
@@ -126,5 +149,11 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
       (cats) =>
           emit(CategoryLoaded(categories: cats, successType: successType)),
     );
+  }
+
+  @override
+  Future<void> close() {
+    _changeSub?.cancel();
+    return super.close();
   }
 }

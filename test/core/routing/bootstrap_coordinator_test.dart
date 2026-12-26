@@ -26,6 +26,7 @@ import 'package:penyintas_app/features/preferences/domain/entities/preferences_e
 import 'package:penyintas_app/features/preferences/domain/repositories/preferences_repository.dart';
 import 'package:penyintas_app/features/split/domain/repositories/split_repository.dart';
 import 'package:penyintas_app/features/streak/domain/repositories/streak_repository.dart';
+import 'package:penyintas_app/features/transaction/domain/repositories/category_repository.dart';
 
 class _MockSyncUserSettings extends Mock implements SyncUserSettingsUseCase {}
 
@@ -53,6 +54,8 @@ class _MockChallengeRepo extends Mock implements ChallengeRepository {}
 
 class _MockSplitRepo extends Mock implements SplitRepository {}
 
+class _MockCategoryRepo extends Mock implements CategoryRepository {}
+
 class _MockDataOwner extends Mock implements DataOwnerGuard {}
 
 class _MockSession extends Mock implements SessionGuard {}
@@ -70,6 +73,7 @@ void main() {
   late _MockStreakRepo streakRepo;
   late _MockChallengeRepo challengeRepo;
   late _MockSplitRepo splitRepo;
+  late _MockCategoryRepo categoryRepo;
   late _MockDataOwner dataOwner;
   late _MockSession session;
   late SessionToken? token;
@@ -99,6 +103,13 @@ void main() {
     streakRepo = _MockStreakRepo();
     challengeRepo = _MockChallengeRepo();
     splitRepo = _MockSplitRepo();
+    categoryRepo = _MockCategoryRepo();
+    when(
+      () => categoryRepo.syncCategoriesFromRemote(),
+    ).thenAnswer((_) async => const Right(0));
+    when(
+      () => budgetRepo.syncBudgetLimitsFromRemote(),
+    ).thenAnswer((_) async => const Right(0));
     dataOwner = _MockDataOwner();
     session = _MockSession();
     token = const SessionToken('u1', 0);
@@ -164,7 +175,11 @@ void main() {
 
   /// Gate ASLI, bukan tiruan: urutan budget → profil dan jawaban terlambat
   /// ikut teruji bersama koordinator.
-  BootstrapCoordinator build({Duration? stepTimeout, Duration? pullTimeout}) {
+  BootstrapCoordinator build({
+    Duration? stepTimeout,
+    Duration? pullTimeout,
+    Stream<bool>? connectivityChanges,
+  }) {
     gate = OnboardingGate(
       budgetRepository: budgetRepo,
       onboardingDs: onbDs,
@@ -183,6 +198,9 @@ void main() {
       streakRepository: streakRepo,
       challengeRepository: challengeRepo,
       splitRepository: splitRepo,
+      categoryRepository: categoryRepo,
+      budgetRepository: budgetRepo,
+      connectivityChanges: connectivityChanges,
       dataOwner: dataOwner,
       session: session,
       onComplete: () => onCompleteCalls++,
@@ -218,6 +236,12 @@ void main() {
     ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
     when(
       () => splitRepo.reevaluatePayloadStates(),
+    ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+    when(
+      () => categoryRepo.syncCategoriesFromRemote(),
+    ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+    when(
+      () => budgetRepo.syncBudgetLimitsFromRemote(),
     ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
   }
 
@@ -886,5 +910,163 @@ void main() {
     verify(() => authRepo.ensureProfile()).called(1);
     verify(() => goalRepo.syncGoalsFromRemote()).called(1);
     expect(c.isDone, isTrue);
+  });
+
+  group('pemulihan kategori dan limit', () {
+    void kategoriMenjawab(List<Either<Failure, int>> jawaban) {
+      var i = 0;
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) async => jawaban[i++]);
+    }
+
+    VerificationResult tarikanKategori() =>
+        verify(() => categoryRepo.syncCategoriesFromRemote());
+    VerificationResult tarikanLimit() =>
+        verify(() => budgetRepo.syncBudgetLimitsFromRemote());
+
+    test('ensure memanggil kedua tarikan; galatnya tidak menahan '
+        'bootstrap', () async {
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenThrow(StateError('x'));
+      final c = build();
+      await c.ensure();
+      await c.settled;
+      tarikanKategori().called(1);
+      tarikanLimit().called(1);
+      expect([c.isDone, onCompleteCalls], [true, 1]);
+      c.onResumed(); // lemparan sinkron tidak membuatnya macet
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+    });
+
+    test('yang gagal diulang saat koneksi kembali dan saat resume, yang '
+        'berhasil tidak', () async {
+      final koneksi = StreamController<bool>();
+      addTearDown(koneksi.close);
+      kategoriMenjawab(const [
+        Left(NetworkFailure()),
+        Left(ServerFailure()),
+        Right(1),
+      ]);
+      final c = build(connectivityChanges: koneksi.stream);
+      await c.ensure();
+      await c.settled;
+      koneksi.add(false); // putus, bukan kembali
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+      koneksi.add(true);
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+      c.onResumed();
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+      c.onResumed(); // sudah berhasil
+      await pumpEventQueue();
+      verifyNever(() => categoryRepo.syncCategoriesFromRemote());
+      tarikanLimit().called(1);
+      expect(onCompleteCalls, 1);
+    });
+
+    test('tarikan masih berjalan → resume tidak menggandakan', () async {
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) => Completer<Either<Failure, int>>().future);
+      final c = build(stepTimeout: const Duration(milliseconds: 10));
+      await c.ensure();
+      c.onResumed();
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+    });
+
+    test('berhasil sesudah batas tunggu bootstrap → tidak diulang', () async {
+      final jawaban = Completer<Either<Failure, int>>();
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) => jawaban.future);
+      final c = build(stepTimeout: const Duration(milliseconds: 10));
+      await c.ensure();
+      await c.settled;
+      jawaban.complete(const Right(1));
+      await pumpEventQueue();
+      c.onResumed();
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+    });
+
+    test('belum terikat atau sesi tersegel → resume tidak menarik', () async {
+      final c = build()..onResumed(); // ensure() belum dipanggil
+      await pumpEventQueue();
+      verifyNever(() => categoryRepo.syncCategoriesFromRemote());
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) async => const Left(NetworkFailure()));
+      await c.ensure();
+      await c.settled;
+      token = null;
+      c.onResumed();
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+    });
+
+    test('hasil sesi lama tidak menandai sesi baru', () async {
+      final lama = Completer<Either<Failure, int>>();
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) => lama.future);
+      final c = build(stepTimeout: const Duration(milliseconds: 10));
+      await c.ensure();
+      c.reset();
+      token = const SessionToken('u2', 1);
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) async => const Left(NetworkFailure()));
+      await c.ensure();
+      await c.settled;
+      lama.complete(const Right(1));
+      await pumpEventQueue();
+      c.onResumed();
+      await pumpEventQueue();
+      tarikanKategori().called(3); // lama, baru, ulang
+    });
+
+    test('sesi baru menarik lagi walau sesi lama sudah berhasil', () async {
+      final c = build();
+      await c.ensure();
+      await c.settled;
+      c.reset();
+      token = const SessionToken('u2', 1);
+      await c.ensure();
+      await c.settled;
+      tarikanKategori().called(2);
+      tarikanLimit().called(2);
+    });
+
+    test('retry() mengulang hanya yang belum berhasil', () async {
+      kategoriMenjawab(const [Left(ServerFailure()), Right(1)]);
+      final c = build();
+      await c.ensure();
+      await c.settled;
+      await c.retry();
+      await c.settled;
+      tarikanKategori().called(2);
+      tarikanLimit().called(1);
+    });
+
+    test('dispose → koneksi kembali tidak menarik lagi', () async {
+      final koneksi = StreamController<bool>.broadcast();
+      addTearDown(koneksi.close);
+      when(
+        () => categoryRepo.syncCategoriesFromRemote(),
+      ).thenAnswer((_) async => const Left(NetworkFailure()));
+      final c = build(connectivityChanges: koneksi.stream);
+      await c.ensure();
+      await c.settled;
+      c.dispose();
+      koneksi.add(true);
+      await pumpEventQueue();
+      tarikanKategori().called(1);
+    });
   });
 }

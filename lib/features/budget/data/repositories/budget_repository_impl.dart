@@ -2,8 +2,11 @@ import 'package:dartz/dartz.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/sync/missing_pull.dart';
 import 'package:penyintas_app/core/sync/outbox_writer.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_limit_model.dart';
@@ -18,15 +21,25 @@ class BudgetRepositoryImpl implements BudgetRepository {
     required BudgetRemoteDatasource remote,
     required OutboxWriter outbox,
     required SessionGuard session,
+    required NetworkInfo networkInfo,
+    required PullGuards guards,
+    void Function(Object error, StackTrace stack)? recordError,
   }) : _local = local,
        _remote = remote,
        _outbox = outbox,
-       _session = session;
+       _session = session,
+       _tarik = MissingPull(
+         session: session,
+         networkInfo: networkInfo,
+         guards: guards,
+         recordError: recordError,
+       );
 
   final BudgetLocalDatasource _local;
   final BudgetRemoteDatasource _remote;
   final OutboxWriter _outbox;
   final SessionGuard _session;
+  final MissingPull<BudgetLimitModel> _tarik;
 
   @override
   Future<Either<Failure, BudgetSettingsEntity>> getBudgetSettings() async {
@@ -94,6 +107,13 @@ class BudgetRepositoryImpl implements BudgetRepository {
       operation: SyncOperation.delete,
     );
   }, onError: const UnknownFailure());
+
+  @override
+  Future<Either<Failure, int>> syncBudgetLimitsFromRemote() => _tarik(
+    collection: 'budget_limits',
+    fetch: _remote.getBudgetLimits,
+    insert: _local.insertMissing,
+  );
 
   @override
   Future<Either<Failure, BudgetSettingsEntity?>> syncBudgetFromRemote() async {

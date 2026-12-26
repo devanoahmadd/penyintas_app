@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/features/budget/domain/entities/budget_cycle.dart';
 import 'package:penyintas_app/features/budget/domain/entities/budget_limit_entity.dart';
 
 class BudgetLimitModel extends BudgetLimitEntity {
@@ -39,6 +40,41 @@ class BudgetLimitModel extends BudgetLimitEntity {
     isEnabled: Value(isEnabled),
     updatedAt: Value(updatedAt),
   );
+
+  /// [slug] = ID dokumen; field `category` di dalam isi tidak dipakai.
+  /// Melempar bila isi pokoknya rusak, sedangkan field pelengkap memakai nilai
+  /// bawaan.
+  factory BudgetLimitModel.fromFirestore(
+    String slug,
+    Map<String, dynamic> data,
+  ) {
+    final nominal = data['limitAmount'];
+    final isEnabled = data['isEnabled'];
+    if (nominal is! num || !nominal.isFinite || nominal < 0) {
+      throw const FormatException('limitAmount');
+    }
+    if (isEnabled is! bool) throw const FormatException('isEnabled');
+    return BudgetLimitModel(
+      id: 0,
+      category: slug,
+      limitAmount: nominal.toInt(),
+      cycleType: BudgetCycle.values.firstWhere(
+        (c) => c.name == data['cycleType'],
+        orElse: () => BudgetCycle.cycle,
+      ),
+      isEnabled: isEnabled,
+      updatedAt: _waktu(data['updatedAt']),
+    );
+  }
+
+  /// Epoch 0 bila tidak terbaca, bukan waktu sekarang: data rusak tidak boleh
+  /// tampak sebagai yang terbaru.
+  static DateTime _waktu(Object? ms) {
+    const batas = 8640000000000000; // rentang DateTime
+    return DateTime.fromMillisecondsSinceEpoch(
+      ms is int && ms.abs() <= batas ? ms : 0,
+    );
+  }
 
   Map<String, dynamic> toFirestore() => {
     'category': category,

@@ -31,6 +31,7 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
     required GetBudgetOverviewUseCase getBudgetOverview,
     required TransactionRepository transactionRepository,
     required GetLimitableCategoriesUseCase getLimitableCategories,
+    Stream<void>? limitChanges,
   }) : _getSettings = getBudgetSettings,
        _getLimits = getBudgetLimits,
        _save = saveBudgetLimit,
@@ -52,9 +53,15 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
     _txChangeSub = _txRepo.watchTransactionChanges().listen(
       (_) => add(const _TransactionsChanged()),
     );
+    // Limit atau kategori yang dipulihkan dari cloud bisa tiba sesudah layar
+    // tampil.
+    _limitChangeSub = limitChanges?.listen(
+      (_) => add(const _TransactionsChanged()),
+    );
   }
 
   StreamSubscription<void>? _txChangeSub;
+  StreamSubscription<void>? _limitChangeSub;
 
   final GetBudgetSettingsUseCase _getSettings;
   final GetBudgetLimitsUseCase _getLimits;
@@ -232,6 +239,7 @@ class BudgetLimitsBloc extends Bloc<BudgetLimitsEvent, BudgetLimitsState> {
   @override
   Future<void> close() {
     _txChangeSub?.cancel();
+    _limitChangeSub?.cancel();
     return super.close();
   }
 }

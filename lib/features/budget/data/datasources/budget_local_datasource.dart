@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_limit_model.dart';
 import 'package:penyintas_app/features/budget/domain/entities/budget_limit_entity.dart';
 import 'package:penyintas_app/features/budget/domain/entities/budget_settings_entity.dart';
@@ -26,6 +27,15 @@ abstract class BudgetLocalDatasource {
   Future<List<BudgetLimitEntity>> getBudgetLimits();
   Future<int> saveBudgetLimit(BudgetLimitEntity limit);
   Future<void> deleteBudgetLimit(int id);
+
+  /// Sisipkan hasil tarikan yang belum ada di sini dan tidak dilewati [guard];
+  /// kembalikan jumlahnya. Yang sudah ada tidak ditimpa. Baca, tulis, dan
+  /// [ensureCurrent] (terakhir) berada di satu transaksi.
+  Future<int> insertMissing(
+    List<BudgetLimitModel> models, {
+    required PullGuard guard,
+    required void Function() ensureCurrent,
+  });
 }
 
 class BudgetLocalDatasourceImpl implements BudgetLocalDatasource {
@@ -149,4 +159,25 @@ class BudgetLocalDatasourceImpl implements BudgetLocalDatasource {
   Future<void> deleteBudgetLimit(int id) async {
     await (_db.delete(_db.budgetLimits)..where((t) => t.id.equals(id))).go();
   }
+
+  @override
+  Future<int> insertMissing(
+    List<BudgetLimitModel> models, {
+    required PullGuard guard,
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    final lewati = {
+      ...await guard.skip(),
+      for (final row in await _db.select(_db.budgetLimits).get()) row.category,
+    };
+    final baru = [
+      for (final m in models)
+        if (!lewati.contains(m.category)) m,
+    ];
+    for (final m in baru) {
+      await _db.into(_db.budgetLimits).insert(m.toCompanion());
+    }
+    ensureCurrent();
+    return baru.length;
+  });
 }

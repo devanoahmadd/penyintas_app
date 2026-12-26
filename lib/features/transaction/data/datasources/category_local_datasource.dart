@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/features/transaction/data/models/category_model.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/category_entity.dart';
@@ -17,6 +18,15 @@ abstract class CategoryLocalDatasource {
   /// `null` bila tidak ada.
   Future<CategoryModel?> findCategory(String slug);
   Future<void> deleteCategory(String slug); // cascade hapus budget_limits juga
+
+  /// Sisipkan hasil tarikan yang belum ada di sini dan tidak dilewati [guard];
+  /// kembalikan jumlahnya. Yang sudah ada tidak ditimpa. Baca, tulis, dan
+  /// [ensureCurrent] (terakhir) berada di satu transaksi.
+  Future<int> insertMissing(
+    List<CategoryModel> models, {
+    required PullGuard guard,
+    required void Function() ensureCurrent,
+  });
 }
 
 class CategoryLocalDatasourceImpl implements CategoryLocalDatasource {
@@ -103,4 +113,37 @@ class CategoryLocalDatasourceImpl implements CategoryLocalDatasource {
       )..where((c) => c.slug.equals(slug))).go();
     });
   }
+
+  @override
+  Future<int> insertMissing(
+    List<CategoryModel> models, {
+    required PullGuard guard,
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    final lewati = {
+      ...await guard.skip(),
+      for (final row in await _db.select(_db.categories).get()) row.slug,
+    };
+    final baru = [
+      for (final m in models)
+        if (!lewati.contains(m.slug)) m,
+    ];
+    for (final m in baru) {
+      await _db
+          .into(_db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              slug: m.slug,
+              labelOverride: Value(m.labelOverride),
+              isBuiltIn: const Value(false),
+              isLimitable: Value(m.isLimitable),
+              type: Value(m.type),
+              sortOrder: Value(m.sortOrder),
+              iconSlug: Value(m.iconSlug),
+            ),
+          );
+    }
+    ensureCurrent();
+    return baru.length;
+  });
 }

@@ -7,6 +7,8 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
+import 'package:penyintas_app/core/sync/sent_paths.dart';
 import 'package:penyintas_app/core/sync/sync_dispatcher.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
@@ -45,6 +47,11 @@ void main() {
     remote: BudgetRemoteDatasourceImpl(auth: auth, firestore: firestore),
     outbox: penulis(db, auth),
     session: SessionGuard(db: db, auth: auth),
+    networkInfo: network,
+    guards: PullGuards(
+      db: db,
+      sent: SentPaths(sessionEpoch: () => db.sessionEpoch),
+    ),
   );
 
   setUp(() {

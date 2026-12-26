@@ -4,14 +4,24 @@ import 'package:dartz/dartz.dart';
 import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
+import 'package:penyintas_app/core/sync/sent_paths.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/category_local_datasource.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/category_remote_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/models/category_model.dart';
 import 'package:penyintas_app/features/transaction/data/repositories/category_repository_impl.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/category_entity.dart';
 
 import '../../../../helpers/penulis.dart';
+
+class _Remote extends Mock implements CategoryRemoteDatasource {}
+
+class _Network extends Mock implements NetworkInfo {}
 
 /// Datasource asli, dengan [sesudah] dijalankan setelah createCategory-nya.
 class _Pembungkus extends CategoryLocalDatasourceImpl {
@@ -34,9 +44,17 @@ void main() {
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     local = _Pembungkus(db);
+    final auth = authDengan('u1');
     repo = CategoryRepositoryImpl(
       local: local,
-      outbox: penulis(db, authDengan('u1')),
+      remote: _Remote(),
+      networkInfo: _Network(),
+      outbox: penulis(db, auth),
+      session: SessionGuard(db: db, auth: auth),
+      guards: PullGuards(
+        db: db,
+        sent: SentPaths(sessionEpoch: () => db.sessionEpoch),
+      ),
     );
   });
   tearDown(() => db.close());

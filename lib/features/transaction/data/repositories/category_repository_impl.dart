@@ -3,8 +3,13 @@ import 'package:penyintas_app/core/database/app_database.dart'
     show SyncOperation;
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/network/network_info.dart';
+import 'package:penyintas_app/core/session/session_guard.dart';
+import 'package:penyintas_app/core/sync/missing_pull.dart';
 import 'package:penyintas_app/core/sync/outbox_writer.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/category_local_datasource.dart';
+import 'package:penyintas_app/features/transaction/data/datasources/category_remote_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/models/category_model.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/category_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/repositories/category_repository.dart';
@@ -12,12 +17,26 @@ import 'package:penyintas_app/features/transaction/domain/repositories/category_
 class CategoryRepositoryImpl implements CategoryRepository {
   CategoryRepositoryImpl({
     required CategoryLocalDatasource local,
+    required CategoryRemoteDatasource remote,
     required OutboxWriter outbox,
+    required SessionGuard session,
+    required NetworkInfo networkInfo,
+    required PullGuards guards,
+    void Function(Object error, StackTrace stack)? recordError,
   }) : _local = local,
-       _outbox = outbox;
+       _remote = remote,
+       _outbox = outbox,
+       _tarik = MissingPull(
+         session: session,
+         networkInfo: networkInfo,
+         guards: guards,
+         recordError: recordError,
+       );
 
   final CategoryLocalDatasource _local;
+  final CategoryRemoteDatasource _remote;
   final OutboxWriter _outbox;
+  final MissingPull<CategoryModel> _tarik;
 
   @override
   Future<Either<Failure, List<CategoryEntity>>> getCategories() async {
@@ -76,6 +95,13 @@ class CategoryRepositoryImpl implements CategoryRepository {
       operation: SyncOperation.delete,
     );
   }, onError: const UnknownFailure());
+
+  @override
+  Future<Either<Failure, int>> syncCategoriesFromRemote() => _tarik(
+    collection: 'categories',
+    fetch: _remote.getCategories,
+    insert: _local.insertMissing,
+  );
 
   Future<void> _antrekan(
     OutboxTx tx,

@@ -6,6 +6,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:penyintas_app/features/transaction/domain/repositories/category_repository.dart';
+import 'package:penyintas_app/core/sync/sent_paths.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
+import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/routing/app_router.dart';
 import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
@@ -65,6 +69,10 @@ class _MockStreak extends Mock implements StreakRepository {}
 
 class _MockChallenge extends Mock implements ChallengeRepository {}
 
+class _MockNetwork extends Mock implements NetworkInfo {}
+
+class _MockCategories extends Mock implements CategoryRepository {}
+
 class _MockSplits extends Mock implements SplitRepository {}
 
 /// #290 dari ujung ke ujung: Drift, repository, gate, guard, dan koordinator
@@ -87,6 +95,13 @@ void main() {
     final session = SessionGuard(db: db, auth: auth);
 
     budgetRemote = _MockBudgetRemote();
+    when(() => budgetRemote.getBudgetLimits(any())).thenAnswer((_) async => []);
+    final network = _MockNetwork();
+    when(() => network.isConnected).thenAnswer((_) async => true);
+    final categories = _MockCategories();
+    when(
+      () => categories.syncCategoriesFromRemote(),
+    ).thenAnswer((_) async => const Right(0));
     final prefsRemote = _MockPrefsRemote();
     when(() => prefsRemote.fetch()).thenAnswer(
       (_) async => PreferencesModel.fromEntity(
@@ -98,6 +113,11 @@ void main() {
       remote: budgetRemote,
       outbox: _MockOutbox(),
       session: session,
+      networkInfo: network,
+      guards: PullGuards(
+        db: db,
+        sent: SentPaths(sessionEpoch: () => db.sessionEpoch),
+      ),
     );
     final prefs = PreferencesRepositoryImpl(
       local: PreferencesLocalDatasourceImpl(db),
@@ -166,6 +186,8 @@ void main() {
       streakRepository: streak,
       challengeRepository: challenge,
       splitRepository: splits,
+      categoryRepository: categories,
+      budgetRepository: budget,
       dataOwner: DataOwnerGuard(
         db: db,
         auth: auth,

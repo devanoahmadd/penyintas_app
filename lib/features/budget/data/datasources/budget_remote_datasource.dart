@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
+import 'package:penyintas_app/core/sync/parse_docs.dart';
+import 'package:penyintas_app/features/budget/data/models/budget_limit_model.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_settings_model.dart';
 
 abstract class BudgetRemoteDatasource {
@@ -9,6 +11,10 @@ abstract class BudgetRemoteDatasource {
   /// ada; selain itu melempar. Pemanggil membuka form onboarding berdasarkan
   /// `null`, jadi "tidak tahu" tidak boleh menyamar sebagai `null`.
   Future<BudgetSettingsModel?> getBudgetSettings();
+
+  /// Semua limit milik [uid], dijawab SERVER. Dokumen yang rusak dilewati;
+  /// galat jaringan diteruskan ke pemanggil.
+  Future<List<BudgetLimitModel>> getBudgetLimits(String uid);
 }
 
 class BudgetRemoteDatasourceImpl implements BudgetRemoteDatasource {
@@ -25,6 +31,21 @@ class BudgetRemoteDatasourceImpl implements BudgetRemoteDatasource {
     final uid = _auth.currentUser?.uid;
     if (uid == null) throw const AuthException('Pengguna belum login.');
     return uid;
+  }
+
+  @override
+  Future<List<BudgetLimitModel>> getBudgetLimits(String uid) async {
+    final snap = await _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('budget_limits')
+        .get(const GetOptions(source: Source.server));
+    return parseDocs(
+      snap.docs,
+      BudgetLimitModel.fromFirestore,
+      label: 'budget_limits',
+      logIds: false, // slug berasal dari nama yang diketik pengguna
+    );
   }
 
   static void _logError(Object e, StackTrace stack) {

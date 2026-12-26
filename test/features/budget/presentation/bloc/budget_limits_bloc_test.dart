@@ -112,6 +112,7 @@ void main() {
   late MockTransactionRepository mockTxRepo;
   late MockGetLimitableCategories mockGetLimitableCategories;
   late StreamController<void> txChangeController;
+  late StreamController<void> limitChanges;
 
   setUp(() {
     mockGetSettings = MockGetBudgetSettings();
@@ -121,6 +122,7 @@ void main() {
     mockTxRepo = MockTransactionRepository();
     mockGetLimitableCategories = MockGetLimitableCategories();
     txChangeController = StreamController<void>.broadcast();
+    limitChanges = StreamController<void>.broadcast();
 
     when(
       () => mockTxRepo.getTransactions(
@@ -145,12 +147,14 @@ void main() {
       getBudgetOverview: const GetBudgetOverviewUseCase(),
       transactionRepository: mockTxRepo,
       getLimitableCategories: mockGetLimitableCategories,
+      limitChanges: limitChanges.stream,
     );
   });
 
   tearDown(() async {
     await bloc.close();
     await txChangeController.close();
+    await limitChanges.close();
   });
 
   group('LoadBudgetLimits', () {
@@ -331,5 +335,44 @@ void main() {
       wait: const Duration(milliseconds: 50),
       expect: () => [loadedWithFoodSpent(90000)],
     );
+  });
+
+  group('limit atau kategori masuk dari luar layar', () {
+    test('limit masuk belakangan → layar yang sudah tampil ikut '
+        'berubah', () async {
+      when(
+        () => mockGetSettings(any()),
+      ).thenAnswer((_) async => Right(_tSettings));
+      when(
+        () => mockGetLimitableCategories(any()),
+      ).thenAnswer((_) async => const Right([_foodCat]));
+      final jawaban = [
+        <BudgetLimitEntity>[],
+        [_tLimit],
+      ];
+      when(
+        () => mockGetLimits(any()),
+      ).thenAnswer((_) async => Right(jawaban.removeAt(0)));
+      bloc.add(const LoadBudgetLimits());
+      await bloc.stream.firstWhere((s) => s is BudgetLimitsLoaded);
+      limitChanges.add(null);
+      final s =
+          await bloc.stream.firstWhere((s) => s is BudgetLimitsLoaded)
+              as BudgetLimitsLoaded;
+      expect(s.limits, [_tLimit]);
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test('belum dimuat → perubahan diabaikan', () async {
+      limitChanges.add(null);
+      await pumpEventQueue();
+      expect(bloc.state, isA<BudgetLimitsInitial>());
+      verifyNever(() => mockGetLimits(any()));
+    });
+
+    test('close() melepas langganan', () async {
+      expect(limitChanges.hasListener, isTrue);
+      await bloc.close();
+      expect(limitChanges.hasListener, isFalse);
+    });
   });
 }

@@ -14,4 +14,9 @@ abstract class CategoryRepository {
 
   /// Hapus kategori + cascade hapus budget_limits dengan slug yang sama.
   Future<Either<Failure, void>> deleteCategory(String slug);
+
+  /// Tambahkan kategori custom di cloud yang belum ada di HP ini; yang sudah
+  /// ada tidak ditimpa. `Right` = jumlah yang ditambahkan, HANYA bila server
+  /// menjawab. Offline adalah `Left(NetworkFailure)`, bukan `Right(0)`.
+  Future<Either<Failure, int>> syncCategoriesFromRemote();
 }

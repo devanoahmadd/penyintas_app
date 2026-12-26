@@ -8,9 +8,11 @@ import 'package:mocktail/mocktail.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/sync/outbox_writer.dart';
+import 'package:penyintas_app/core/sync/pull_guard.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_local_datasource.dart';
 import 'package:penyintas_app/features/budget/data/datasources/budget_remote_datasource.dart';
 import 'package:penyintas_app/features/budget/data/models/budget_settings_model.dart';
@@ -27,6 +29,10 @@ class MockBudgetRemoteDatasource extends Mock
     implements BudgetRemoteDatasource {}
 
 class MockOutboxWriter extends Mock implements OutboxWriter {}
+
+class MockNetworkInfo extends Mock implements NetworkInfo {}
+
+class MockPullGuards extends Mock implements PullGuards {}
 
 class MockSessionGuard extends Mock implements SessionGuard {}
 
@@ -68,6 +74,8 @@ void main() {
       remote: remote,
       outbox: MockOutboxWriter(),
       session: session,
+      networkInfo: MockNetworkInfo(),
+      guards: MockPullGuards(),
     );
   });
 
@@ -197,6 +205,8 @@ void main() {
         remote: remote,
         outbox: penulis(db, auth, recordError: (_, _) {}),
         session: SessionGuard(db: db, auth: auth),
+        networkInfo: MockNetworkInfo(),
+        guards: MockPullGuards(),
       );
     });
     tearDown(() => db.close());

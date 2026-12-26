@@ -47,6 +47,28 @@ DocumentSnapshot<Map<String, dynamic>> cuplikan(Map<String, dynamic>? data) {
 // ignore: subtype_of_sealed_class
 class _QuerySnap extends Mock implements QuerySnapshot<Map<String, dynamic>> {}
 
+// ignore: subtype_of_sealed_class
+class _QueryDoc extends Mock
+    implements QueryDocumentSnapshot<Map<String, dynamic>> {}
+
+/// Jawaban `collection.get()` berisi [docs] (ID → isi).
+QuerySnapshot<Map<String, dynamic>> kumpulanDokumen(
+  Map<String, Map<String, dynamic>> docs,
+) {
+  final snap = _QuerySnap();
+  final isi = [
+    for (final e in docs.entries)
+      () {
+        final d = _QueryDoc();
+        when(() => d.id).thenReturn(e.key);
+        when(() => d.data()).thenReturn(e.value);
+        return d;
+      }(),
+  ];
+  when(() => snap.docs).thenReturn(isi);
+  return snap;
+}
+
 /// Firestore tiruan berisi SATU koleksi kosong; `where()` kembali ke koleksi
 /// yang sama, jadi semua tarikan berakhir di [koleksi]`.get(...)`.
 class MockKoleksiFirestore {

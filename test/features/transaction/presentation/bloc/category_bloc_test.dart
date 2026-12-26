@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,11 +52,13 @@ CategoryBloc _makeBloc({
   required MockCreateCategoryUseCase createCategory,
   required MockUpdateCategoryUseCase updateCategory,
   required MockDeleteCategoryUseCase deleteCategory,
+  Stream<void>? categoryChanges,
 }) => CategoryBloc(
   getCategories: getCategories,
   createCategory: createCategory,
   updateCategory: updateCategory,
   deleteCategory: deleteCategory,
+  categoryChanges: categoryChanges,
 );
 
 void main() {
@@ -284,5 +288,87 @@ void main() {
         ],
       );
     }
+  });
+
+  group('kategori masuk dari luar layar', () {
+    final kursus = _makeCustom(slug: 'kursus');
+    final hobi = _makeCustom(id: 98, slug: 'hobi');
+    late StreamController<void> categoryChanges;
+    late CategoryBloc bloc;
+
+    CategoryBloc buat() => _makeBloc(
+      getCategories: mockGet,
+      createCategory: mockCreate,
+      updateCategory: mockUpdate,
+      deleteCategory: mockDelete,
+      categoryChanges: categoryChanges.stream,
+    );
+
+    setUp(() async {
+      categoryChanges = StreamController<void>.broadcast();
+      when(() => mockGet(any())).thenAnswer((_) async => Right([kursus]));
+      bloc = buat()..add(const LoadCategories());
+      await bloc.stream.firstWhere((s) => s is CategoryLoaded);
+    });
+    tearDown(() async {
+      await bloc.close();
+      await categoryChanges.close();
+    });
+
+    test('daftar ikut berubah, tanpa loading', () async {
+      when(() => mockGet(any())).thenAnswer((_) async => Right([kursus, hobi]));
+      final jalur = <CategoryState>[];
+      final s = bloc.stream.listen(jalur.add);
+      categoryChanges.add(null);
+      await pumpEventQueue();
+      await s.cancel();
+      expect(jalur, [
+        CategoryLoaded(categories: [kursus, hobi]),
+      ]);
+    });
+
+    test('simpan dimulai selagi muat ulang membaca → tidak tertimpa', () async {
+      final baca = Completer<Either<Failure, List<CategoryEntity>>>();
+      when(() => mockGet(any())).thenAnswer((_) => baca.future);
+      when(
+        () => mockCreate(any()),
+      ).thenAnswer((_) => Completer<Either<Failure, CategoryEntity>>().future);
+      categoryChanges.add(null);
+      await pumpEventQueue();
+      bloc.add(CreateCategory(hobi));
+      await pumpEventQueue();
+      baca.complete(Right([kursus]));
+      await pumpEventQueue();
+      expect(bloc.state, isA<CategoryActionLoading>());
+      unawaited(bloc.close()); // simpanannya sengaja tidak pernah dijawab
+      bloc = buat();
+    });
+
+    test('gagal membaca → daftar dibiarkan', () async {
+      clearInteractions(mockGet);
+      when(
+        () => mockGet(any()),
+      ).thenAnswer((_) async => const Left(CacheFailure('x')));
+      categoryChanges.add(null);
+      await pumpEventQueue();
+      expect(bloc.state, CategoryLoaded(categories: [kursus]));
+      verify(() => mockGet(any())).called(1);
+    });
+
+    test('belum dimuat → diabaikan', () async {
+      await bloc.close();
+      bloc = buat();
+      clearInteractions(mockGet);
+      categoryChanges.add(null);
+      await pumpEventQueue();
+      expect(bloc.state, const CategoryInitial());
+      verifyNever(() => mockGet(any()));
+    });
+
+    test('close() melepas langganan', () async {
+      expect(categoryChanges.hasListener, isTrue);
+      await bloc.close();
+      expect(categoryChanges.hasListener, isFalse);
+    });
   });
 }

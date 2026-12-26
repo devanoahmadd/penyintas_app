@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:penyintas_app/core/di/injection_container.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:go_router/go_router.dart';
+import 'package:penyintas_app/core/routing/bootstrap_coordinator.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/core/theme/app_theme.dart';
 import 'package:penyintas_app/features/app_lock/presentation/cubit/app_lock_cubit.dart';
@@ -62,6 +63,7 @@ class _PenyintasAppState extends State<PenyintasApp>
       // minggu yang sama tidak berbiaya apa-apa.
       sl<ChallengeBloc>().add(const ChallengeAppResumed());
       sl<SyncService>().onResumed();
+      sl<BootstrapCoordinator>().onResumed();
       sl<PendingTokenRelease>().onResumed();
       sl<AccountDeletionResolver>().onResumed();
     }
@@ -71,6 +73,7 @@ class _PenyintasAppState extends State<PenyintasApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     sl<SyncService>().dispose();
+    sl<BootstrapCoordinator>().dispose();
     sl<PendingTokenRelease>().dispose();
     sl<AccountDeletionResolver>().dispose();
     super.dispose();
