@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/category_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
@@ -165,7 +166,12 @@ class AddTransactionBloc
 
     final result = await _addTransaction(entity);
     result.fold(
-      (failure) => emit(AddTransactionError(failure.message)),
+      // Sesi berganti: pengguna sedang keluar, tanpa pesan galat.
+      (failure) => emit(
+        failure is SessionChangedFailure
+            ? s
+            : AddTransactionError(failure.message),
+      ),
       (_) => emit(const AddTransactionSuccess()),
     );
   }

@@ -209,6 +209,32 @@ void main() {
     );
   });
 
+  for (final (failure, pesan) in [
+    (const SessionChangedFailure(), null),
+    (const CacheFailure(), const CacheFailure().message),
+  ]) {
+    blocTest<TransactionListBloc, TransactionListState>(
+      'gagal hapus: ${failure.runtimeType} → deleteError $pesan',
+      build: buildBloc,
+      seed: () => TransactionListLoaded(
+        transactions: [tTransaction],
+        filtered: [tTransaction],
+        totalSpent: 50000,
+        typeFilter: null,
+        from: tFrom,
+        to: tTo,
+      ),
+      setUp: () =>
+          when(() => mockDelete(any())).thenAnswer((_) async => Left(failure)),
+      act: (bloc) => bloc.add(const DeleteTransactionRequested('tx-1')),
+      verify: (bloc) {
+        final s = bloc.state as TransactionListLoaded;
+        expect(s.deleteError, pesan);
+        expect(s.transactions, [tTransaction]);
+      },
+    );
+  }
+
   group('B1 · perubahan tabel transaksi', () {
     TransactionEntity tx(
       String id, {

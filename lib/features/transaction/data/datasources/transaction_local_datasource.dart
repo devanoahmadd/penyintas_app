@@ -7,7 +7,12 @@ import 'package:penyintas_app/features/transaction/data/models/transaction_model
 
 abstract class TransactionLocalDataSource {
   Future<void> saveTransaction(TransactionModel model);
-  Future<void> updateTransaction(TransactionModel model);
+
+  /// Jumlah baris yang berubah; 0 = transaksinya sudah tidak ada. Tidak pernah
+  /// menulis `createdAt`, tautan split dan tagihan, atau `syncedAt`, dan selalu
+  /// menandai barisnya belum terkirim.
+  Future<int> updateTransaction(TransactionModel model);
+  Future<TransactionModel?> findById(String txId);
   Future<void> deleteTransaction(String txId);
   Future<List<TransactionModel>> getTodayTransactions();
   Future<List<TransactionModel>> getTransactionsByDateRange(
@@ -20,14 +25,6 @@ abstract class TransactionLocalDataSource {
   /// memmaterialisasi baris. Dipakai konsumen yang perlu recompute saat
   /// transaksi berubah (mis. BudgetLimitsBloc) lintas rentang waktu apa pun.
   Stream<void> watchTransactionChanges();
-  Future<void> markSynced(String txId);
-  Future<List<TransactionModel>> getUnsyncedTransactions();
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
-  });
 
   /// Ambil semua transaksi yang bersumber dari bill [billId] (untuk enqueue
   /// remote-delete sebelum hapus lokal).
@@ -66,9 +63,27 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
       .insertOnConflictUpdate(model.toDriftCompanion());
 
   @override
-  Future<void> updateTransaction(TransactionModel model) => _db
-      .into(_db.transactions)
-      .insertOnConflictUpdate(model.toDriftCompanion());
+  Future<int> updateTransaction(TransactionModel model) =>
+      (_db.update(
+        _db.transactions,
+      )..where((t) => t.txId.equals(model.id))).write(
+        model.toDriftCompanion().copyWith(
+          txId: const Value.absent(),
+          createdAt: const Value.absent(),
+          sourceSplitId: const Value.absent(),
+          sourceBillId: const Value.absent(),
+          syncedAt: const Value.absent(),
+          isSynced: const Value(false),
+        ),
+      );
+
+  @override
+  Future<TransactionModel?> findById(String txId) async {
+    final row = await (_db.select(
+      _db.transactions,
+    )..where((t) => t.txId.equals(txId))).getSingleOrNull();
+    return row == null ? null : TransactionModel.fromDrift(row);
+  }
 
   @override
   Future<void> deleteTransaction(String txId) =>
@@ -136,41 +151,6 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
   Stream<void> watchTransactionChanges() => _db
       .tableUpdates(TableUpdateQuery.onTable(_db.transactions))
       .map<void>((_) {});
-
-  @override
-  Future<void> markSynced(String txId) =>
-      (_db.update(_db.transactions)..where((t) => t.txId.equals(txId))).write(
-        TransactionsCompanion(
-          isSynced: const Value(true),
-          syncedAt: Value(DateTime.now()),
-        ),
-      );
-
-  @override
-  Future<List<TransactionModel>> getUnsyncedTransactions() async {
-    final rows = await (_db.select(
-      _db.transactions,
-    )..where((t) => t.isSynced.equals(false))).get();
-    return rows.map(TransactionModel.fromDrift).toList();
-  }
-
-  @override
-  Future<void> addToSyncQueue({
-    required String itemId,
-    required String collectionPath,
-    required Map<String, dynamic> data,
-    required SyncOperation operation,
-  }) => _db
-      .into(_db.syncQueue)
-      .insert(
-        SyncQueueCompanion(
-          itemId: Value(itemId),
-          collectionPath: Value(collectionPath),
-          data: Value(jsonEncode(data)),
-          operation: Value(operation),
-          createdAt: Value(DateTime.now()),
-        ),
-      );
 
   @override
   Future<List<TransactionModel>> getBySourceBillId(int billId) async {
@@ -252,8 +232,8 @@ class TransactionLocalDataSourceImpl implements TransactionLocalDataSource {
     ensureSession(); // K4 — terakhir, di dalam transaksi
   });
 
-  /// Item antrean jalur `split_*`. Sengaja bukan [addToSyncQueue] yang berdiri
-  /// sendiri: pemanggil WAJIB sudah di dalam `_db.transaction` yang sama dengan
+  /// Item antrean jalur `split_*`. Pemanggil
+  /// WAJIB sudah di dalam `_db.transaction` yang sama dengan
   /// tulisan barisnya, supaya `isSynced = false` & antrean tak pernah terpisah.
   Future<void> _antreSplit({
     required String txId,

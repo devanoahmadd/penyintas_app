@@ -188,5 +188,29 @@ void main() {
       act: (bloc) => bloc.add(const SubmitTransaction()),
       expect: () => [isA<AddTransactionLoading>(), isA<AddTransactionError>()],
     );
+
+    blocTest<AddTransactionBloc, AddTransactionState>(
+      'sesi berganti → isian kembali, tanpa Error',
+      build: buildBloc,
+      seed: () => AddTransactionInProgress(
+        amount: 50000,
+        selectedCategory: 'food',
+        type: TransactionType.expense,
+        note: '',
+        date: DateTime.fromMillisecondsSinceEpoch(0),
+      ),
+      setUp: () => when(
+        () => mockAddTransaction(any()),
+      ).thenAnswer((_) async => const Left(SessionChangedFailure())),
+      act: (bloc) => bloc.add(const SubmitTransaction()),
+      expect: () => [
+        isA<AddTransactionLoading>(),
+        isA<AddTransactionInProgress>().having(
+          (s) => s.amount,
+          'amount',
+          50000,
+        ),
+      ],
+    );
   });
 }

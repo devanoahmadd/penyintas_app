@@ -81,19 +81,16 @@ void main() {
   tearDown(() => db.close());
 
   group('syncBudgetFromRemote', () {
-    test(
-      'isConnected false tetapi server menjawab → jawaban dipakai',
-      () async {
-        // `isConnected` yang salah dulu dilaporkan sebagai "tidak ada budget" → form onboarding terbuka.
-        when(() => network.isConnected).thenAnswer((_) async => false);
-        await dok().set(budget().toFirestore());
+    test('isConnected false tetapi server menjawab → jawaban dipakai', () async {
+      // `isConnected` yang salah dulu dilaporkan sebagai "tidak ada budget" → form onboarding terbuka.
+      when(() => network.isConnected).thenAnswer((_) async => false);
+      await dok().set(budget().toFirestore());
 
-        final hasil = await repo().syncBudgetFromRemote();
+      final hasil = await repo().syncBudgetFromRemote();
 
-        expect(hasil.fold((_) => null, (b) => b)?.monthlyIncome, 3000000);
-        expect((await local.getBudgetSettings())?.monthlyIncome, 3000000);
-      },
-    );
+      expect(hasil.fold((_) => null, (b) => b)?.monthlyIncome, 3000000);
+      expect((await local.getBudgetSettings())?.monthlyIncome, 3000000);
+    });
 
     test('dokumen tidak ada → Right(null)', () async {
       final hasil = await repo().syncBudgetFromRemote();

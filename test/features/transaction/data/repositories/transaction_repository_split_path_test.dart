@@ -15,20 +15,18 @@ import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/session/session_token.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/transaction/data/datasources/transaction_local_datasource.dart';
-import 'package:penyintas_app/features/transaction/data/datasources/transaction_remote_datasource.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 import 'package:penyintas_app/features/transaction/data/repositories/transaction_repository_impl.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 
-class _Remote extends Mock implements TransactionRemoteDataSource {}
+import '../../../../helpers/antrean.dart';
+import '../../../../helpers/penulis.dart';
 
 class _Net extends Mock implements NetworkInfo {}
 
 class _Auth extends Mock implements FirebaseAuth {}
 
 class _User extends Mock implements User {}
-
-class _FakeModel extends Fake implements TransactionModel {}
 
 /// Meniru sesi yang berganti (logout/ganti akun) TEPAT sebelum commit.
 class _GuardBerganti extends SessionGuard {
@@ -97,7 +95,6 @@ void main() {
   late AppDatabase db;
   late _SesudahAntre sesudahAntre;
   late TransactionLocalDataSourceImpl local;
-  late _Remote remote;
   late _Net net;
   late _Auth auth;
   late int flush;
@@ -107,29 +104,23 @@ void main() {
   TransactionRepositoryImpl bangun(SessionGuard session) =>
       TransactionRepositoryImpl(
         localDataSource: local,
-        remoteDataSource: remote,
-        networkInfo: net,
-        auth: auth,
+        outbox: penulis(db, auth),
         requestFlush: () async => flush++,
         session: session,
         recordError: (e, _) => dicatat.add('$e'),
       );
 
-  setUpAll(() => registerFallbackValue(_FakeModel()));
   setUp(() {
     dicatat.clear();
     sesudahAntre = _SesudahAntre();
     db = AppDatabase(NativeDatabase.memory().interceptWith(sesudahAntre));
     local = TransactionLocalDataSourceImpl(db);
-    remote = _Remote();
     net = _Net();
     auth = _Auth();
     final user = _User();
     when(() => user.uid).thenReturn('u1');
     when(() => auth.currentUser).thenReturn(user);
     when(() => net.isConnected).thenAnswer((_) async => true);
-    when(() => remote.updateTransaction(any())).thenAnswer((_) async {});
-    when(() => remote.deleteTransaction(any())).thenAnswer((_) async {});
     flush = 0;
     repo = bangun(SessionGuard(db: db, auth: auth));
   });
@@ -139,6 +130,13 @@ void main() {
       (db.select(db.syncQueue)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
   Future<void> sisip(TransactionEntity e) =>
       local.saveTransaction(TransactionModel.fromEntity(e));
+  Future<void> tandaiTerkirim(String id) =>
+      (db.update(db.transactions)..where((t) => t.txId.equals(id))).write(
+        TransactionsCompanion(
+          isSynced: const Value(true),
+          syncedAt: Value(DateTime(2026, 9, 24, 14)),
+        ),
+      );
   Future<Transaction?> baris(String id) => (db.select(
     db.transactions,
   )..where((t) => t.txId.equals(id))).getSingleOrNull();
@@ -161,7 +159,7 @@ void main() {
       );
 
   test(
-    'T12.1 · update split_* dangling (online) → TANPA push langsung; lokal + antre update atomik; requestFlush',
+    'T12.1 · update split_* dangling → lokal + antre update atomik; requestFlush',
     () async {
       await sisip(_tx('split_s1', sourceSplitId: 's1'));
       expect(
@@ -176,7 +174,6 @@ void main() {
         const Right<Failure, void>(null),
       );
       await pumpEventQueue();
-      verifyNever(() => remote.updateTransaction(any()));
       final r = (await baris('split_s1'))!;
       expect(
         [r.category, r.amount, r.isSynced, r.sourceSplitId],
@@ -192,49 +189,24 @@ void main() {
     },
   );
 
-  test(
-    'T12.2 · delete split_* (online) → TANPA delete langsung; lokal + antre delete',
-    () async {
-      await sisip(_tx('split_s1', sourceSplitId: 's1'));
-      expect(
-        await repo.deleteTransaction('split_s1'),
-        const Right<Failure, void>(null),
-      );
-      await pumpEventQueue();
-      verifyNever(() => remote.deleteTransaction(any()));
-      expect(await baris('split_s1'), isNull);
-      final q = (await antrean()).single;
-      expect(
-        (q.operation, q.collectionPath),
-        (SyncOperation.delete, 'users/u1/transactions/split_s1'),
-      );
-      expect(flush, 1);
-    },
-  );
+  test('T12.2 · delete split_* → lokal + antre delete', () async {
+    await sisip(_tx('split_s1', sourceSplitId: 's1'));
+    expect(
+      await repo.deleteTransaction('split_s1'),
+      const Right<Failure, void>(null),
+    );
+    await pumpEventQueue();
+    expect(await baris('split_s1'), isNull);
+    final q = (await antrean()).single;
+    expect(
+      (q.operation, q.collectionPath),
+      (SyncOperation.delete, 'users/u1/transactions/split_s1'),
+    );
+    expect(flush, 1);
+  });
 
   test(
-    'T12.3 · regresi: transaksi BIASA tetap push langsung saat online, tanpa antrean',
-    () async {
-      await sisip(_tx('uuid-1'));
-      await repo.updateTransaction(_tx('uuid-1', category: 'transport'));
-      verify(() => remote.updateTransaction(any())).called(1);
-      expect(await antrean(), isEmpty);
-      expect(flush, 0);
-    },
-  );
-
-  test(
-    'T12.4 · regresi: hapus transaksi biasa tetap delete langsung',
-    () async {
-      await sisip(_tx('uuid-1'));
-      await repo.deleteTransaction('uuid-1');
-      verify(() => remote.deleteTransaction('uuid-1')).called(1);
-      expect(await antrean(), isEmpty);
-    },
-  );
-
-  test(
-    'T12.5 · V4/C9: split_* tanpa login → NotSignedInFailure; baris, antrean, remote tak tersentuh',
+    'T12.5 · V4/C9: split_* tanpa login → NotSignedInFailure; baris dan antrean tak tersentuh',
     () async {
       when(() => auth.currentUser).thenReturn(null);
       await sisip(_tx('split_s1', sourceSplitId: 's1'));
@@ -246,7 +218,6 @@ void main() {
       );
       expect((await baris('split_s1'))!.category, 'food');
       expect(await antrean(), isEmpty);
-      verifyNever(() => remote.updateTransaction(any()));
       await pumpEventQueue();
       expect(flush, 0);
     },
@@ -258,11 +229,11 @@ void main() {
       final fs = FakeFirebaseFirestore();
       final m = TransactionModel.fromEntity(_tx('split_x', sourceSplitId: 'x'));
       await local.saveTransaction(m);
-      await local.addToSyncQueue(
-        itemId: m.id,
-        collectionPath: 'users/u1/transactions/split_x',
-        data: m.toFirestore(),
-        operation: SyncOperation.create,
+      await sisipAntrean(
+        db,
+        'users/u1/transactions/split_x',
+        SyncOperation.create,
+        data: jsonEncode(m.toFirestore()),
       );
       await repo.deleteTransaction('split_x');
       await SyncService(
@@ -275,7 +246,6 @@ void main() {
         (await fs.doc('users/u1/transactions/split_x').get()).exists,
         isFalse,
       );
-      verifyNever(() => remote.deleteTransaction(any()));
     },
   );
 
@@ -287,11 +257,11 @@ void main() {
         _tx('split_y', amount: 40000, sourceSplitId: 'y'),
       );
       await local.saveTransaction(dariLedger);
-      await local.addToSyncQueue(
-        itemId: dariLedger.id,
-        collectionPath: 'users/u1/transactions/split_y',
-        data: dariLedger.toFirestore(),
-        operation: SyncOperation.update,
+      await sisipAntrean(
+        db,
+        'users/u1/transactions/split_y',
+        SyncOperation.update,
+        data: jsonEncode(dariLedger.toFirestore()),
       );
       await repo.updateTransaction(
         _tx(
@@ -394,7 +364,7 @@ void main() {
     () async {
       await splitAda('s1');
       await sisip(_tx('split_s1', sourceSplitId: 's1', isSynced: true));
-      await local.markSynced('split_s1');
+      await tandaiTerkirim('split_s1');
       final sebelum = (await baris('split_s1'))!;
       await repo.updateTransaction(
         _tx(
@@ -431,7 +401,7 @@ void main() {
     'T12.13 · dangling (E11): kolom sheet tertulis; createdAt/isFixed/sourceBillId/sourceSplitId/syncedAt TIDAK; payload = baris',
     () async {
       await sisip(_tx('split_s1', sourceSplitId: 's1', isSynced: true));
-      await local.markSynced('split_s1');
+      await tandaiTerkirim('split_s1');
       final sebelum = (await baris('split_s1'))!;
       expect(sebelum.syncedAt, isNotNull);
       await repo.updateTransaction(
@@ -502,22 +472,9 @@ void main() {
         ),
         const Right<Failure, void>(null),
       );
-      verifyNever(() => remote.updateTransaction(any()));
       final r = (await baris('split_s1'))!;
       expect([r.amount, r.category], [30000, 'transport']);
       expect((await antrean()).single.operation, SyncOperation.update);
-    },
-  );
-
-  test(
-    'T12.15 · cermin: id biasa BER-sourceSplitId tetap jalur biasa (push langsung, tanpa antrean)',
-    () async {
-      await sisip(_tx('uuid-1', sourceSplitId: 's9'));
-      await repo.updateTransaction(
-        _tx('uuid-1', category: 'transport', sourceSplitId: 's9'),
-      );
-      verify(() => remote.updateTransaction(any())).called(1);
-      expect(await antrean(), isEmpty);
     },
   );
 
@@ -561,7 +518,7 @@ void main() {
   );
 
   test(
-    'T12.19 · V4/C9: hapus split_* tanpa login → NotSignedInFailure; baris, antrean, remote tak tersentuh',
+    'T12.19 · V4/C9: hapus split_* tanpa login → NotSignedInFailure; baris dan antrean tak tersentuh',
     () async {
       when(() => auth.currentUser).thenReturn(null);
       await sisip(_tx('split_s1', sourceSplitId: 's1'));
@@ -572,7 +529,6 @@ void main() {
       await pumpEventQueue();
       expect(await baris('split_s1'), isNotNull);
       expect(await antrean(), isEmpty);
-      verifyNever(() => remote.deleteTransaction(any()));
       expect(flush, 0);
     },
   );
@@ -656,28 +612,13 @@ void main() {
     },
   );
 
-  test(
-    'M3 · transaksi biasa: galat push memuat note → tersaring juga',
-    () async {
-      await sisip(_tx('tx-1'));
-      when(
-        () => remote.updateTransaction(any()),
-      ).thenThrow(const FormatException('note: Warung Bu Tini'));
-      await repo.updateTransaction(_tx('tx-1', note: 'Warung Bu Tini'));
-      expect(dicatat, hasLength(1));
-      expect(dicatat.single, isNot(contains('Warung Bu Tini')));
-    },
-  );
-
   group(
     'flush fire-and-forget: data sudah ter-commit, kegagalan flush bukan kegagalan tulis',
     () {
       TransactionRepositoryImpl denganFlush(Future<void> Function() f) =>
           TransactionRepositoryImpl(
             localDataSource: local,
-            remoteDataSource: remote,
-            networkInfo: net,
-            auth: auth,
+            outbox: penulis(db, auth),
             requestFlush: f,
             session: SessionGuard(db: db, auth: auth),
           );
@@ -786,130 +727,6 @@ void main() {
       expect(await antrean(), isEmpty);
     },
   );
-
-  group('regresi transaksi BIASA: tak ada perilaku V4/K1 yang bocor', () {
-    test(
-      'T12.28 · baris biasa hilang → tetap upsert (cermin T12.9), semua kolom sheet tertulis',
-      () async {
-        expect(
-          await repo.updateTransaction(
-            _tx(
-              'uuid-1',
-              amount: 25000,
-              createdAt: DateTime(2020),
-              isFixed: true,
-            ),
-          ),
-          const Right<Failure, void>(null),
-        );
-        final r = (await baris('uuid-1'))!;
-        expect(
-          [r.amount, r.createdAt, r.isFixed],
-          [25000, DateTime(2020), true],
-        );
-        verify(() => remote.updateTransaction(any())).called(1);
-        expect(await antrean(), isEmpty);
-      },
-    );
-
-    test(
-      'T12.29 · tanpa login → tetap tulis lokal + Right (cermin T12.5); tanpa antrean/remote/flush',
-      () async {
-        when(() => auth.currentUser).thenReturn(null);
-        await sisip(_tx('uuid-1'));
-        expect(
-          await repo.updateTransaction(_tx('uuid-1', category: 'transport')),
-          const Right<Failure, void>(null),
-        );
-        expect((await baris('uuid-1'))!.category, 'transport');
-        expect(
-          await repo.deleteTransaction('uuid-1'),
-          const Right<Failure, void>(null),
-        );
-        expect(await baris('uuid-1'), isNull);
-        await pumpEventQueue();
-        expect(await antrean(), isEmpty);
-        verifyNever(() => remote.updateTransaction(any()));
-        verifyNever(() => remote.deleteTransaction(any()));
-        expect(flush, 0);
-      },
-    );
-
-    test(
-      'T12.30 · offline → lokal + antre update/delete; tanpa flush',
-      () async {
-        when(() => net.isConnected).thenAnswer((_) async => false);
-        await sisip(_tx('uuid-1'));
-        await repo.updateTransaction(_tx('uuid-1', category: 'transport'));
-        expect((await baris('uuid-1'))!.category, 'transport');
-        await repo.deleteTransaction('uuid-1');
-        await pumpEventQueue();
-        expect(await baris('uuid-1'), isNull);
-        expect((await antrean()).map((q) => (q.operation, q.collectionPath)), [
-          (SyncOperation.update, 'users/u1/transactions/uuid-1'),
-          (SyncOperation.delete, 'users/u1/transactions/uuid-1'),
-        ]);
-        verifyNever(() => remote.updateTransaction(any()));
-        verifyNever(() => remote.deleteTransaction(any()));
-        expect(flush, 0);
-      },
-    );
-
-    test(
-      'T12.31 · online + push gagal → fallback antrean tetap jalan; tanpa flush',
-      () async {
-        when(
-          () => remote.updateTransaction(any()),
-        ).thenThrow(Exception('jaringan'));
-        when(
-          () => remote.deleteTransaction(any()),
-        ).thenThrow(Exception('jaringan'));
-        await sisip(_tx('uuid-1'));
-        expect(
-          await repo.updateTransaction(_tx('uuid-1', category: 'transport')),
-          const Right<Failure, void>(null),
-        );
-        expect(
-          await repo.deleteTransaction('uuid-1'),
-          const Right<Failure, void>(null),
-        );
-        await pumpEventQueue();
-        expect((await antrean()).map((q) => q.operation), [
-          SyncOperation.update,
-          SyncOperation.delete,
-        ]);
-        expect(flush, 0);
-      },
-    );
-
-    test('T12.32 · online + push sukses → markSynced tetap jalan', () async {
-      await sisip(_tx('uuid-1'));
-      await repo.updateTransaction(_tx('uuid-1', category: 'transport'));
-      final r = (await baris('uuid-1'))!;
-      expect(r.isSynced, isTrue);
-      expect(r.syncedAt, isNotNull);
-    });
-
-    test(
-      'T12.33 · penjaga sesi TAK dikonsultasi: guard yang selalu menolak tak mengubah hasil (cermin T12.10)',
-      () async {
-        final r = bangun(_GuardBerganti(db: db, auth: auth));
-        await sisip(_tx('uuid-1'));
-        expect(
-          await r.updateTransaction(_tx('uuid-1', category: 'transport')),
-          const Right<Failure, void>(null),
-        );
-        expect((await baris('uuid-1'))!.category, 'transport');
-        expect(
-          await r.deleteTransaction('uuid-1'),
-          const Right<Failure, void>(null),
-        );
-        expect(await baris('uuid-1'), isNull);
-        verify(() => remote.updateTransaction(any())).called(1);
-        verify(() => remote.deleteTransaction('uuid-1')).called(1);
-      },
-    );
-  });
 
   // ── R1 review: tak ada fixture di atas yang menaruh baris tetangga di samping
   // tulisan split, dan urutan K4 baru terkunci di cabang dangling. ───────────

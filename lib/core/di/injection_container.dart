@@ -133,6 +133,7 @@ import 'package:penyintas_app/features/transaction/domain/usecases/get_transacti
 import 'package:penyintas_app/features/transaction/domain/usecases/update_transaction_usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/watch_today_transactions_usecase.dart';
 import 'package:penyintas_app/features/transaction/presentation/bloc/add_transaction_bloc.dart';
+import 'package:penyintas_app/core/sync/outbox_writer.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
 import 'package:penyintas_app/features/dashboard/data/repositories/dashboard_repository_impl.dart';
 import 'package:penyintas_app/features/dashboard/domain/repositories/dashboard_repository.dart';
@@ -298,6 +299,14 @@ void _registerCore() {
   // K4/V4 (A3): penjaga batas akun — dicek di DALAM transaksi Drift, tepat
   // sebelum commit. Konsumen pertama: jalur K1 `split_*` transaksi.
   sl.registerLazySingleton(() => SessionGuard(db: sl(), auth: sl()));
+
+  sl.registerLazySingleton(
+    () => OutboxWriter(
+      db: sl(),
+      session: sl(),
+      requestFlush: () => sl<SyncService>().requestFlush(),
+    ),
+  );
 
   // V1 (A3): pemilik data — langkah pertama bootstrap.
   sl.registerLazySingleton(
@@ -529,9 +538,7 @@ void _initTransaction() {
   sl.registerLazySingleton<TransactionRepository>(
     () => TransactionRepositoryImpl(
       localDataSource: sl(),
-      remoteDataSource: sl(),
-      networkInfo: sl(),
-      auth: sl(),
+      outbox: sl(),
       // K1 (A3) — jalur `split_*` mengantre lalu memicu satu putaran sync,
       // berpenjaga sesi (V4).
       requestFlush: () => sl<SyncService>().requestFlush(),

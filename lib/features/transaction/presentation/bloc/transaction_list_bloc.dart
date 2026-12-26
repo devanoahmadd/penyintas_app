@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/transaction_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/repositories/transaction_repository.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/delete_transaction_usecase.dart';
@@ -164,6 +165,8 @@ class TransactionListBloc
     final result = await _deleteTransaction(event.id);
     result.fold(
       (failure) {
+        // Sesi berganti: pengguna sedang keluar, tanpa pesan galat.
+        if (failure is SessionChangedFailure) return;
         if (state is TransactionListLoaded) {
           emit(
             (state as TransactionListLoaded).copyWith(

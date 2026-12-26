@@ -76,7 +76,7 @@ void main() {
   );
 
   test(
-    'T7.5 · updateTransaction lokal (insertOnConflictUpdate) mempertahankan sourceSplitId (K3a)',
+    'T7.5 · updateTransaction lokal mempertahankan sourceSplitId (K3a)',
     () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);

@@ -3,10 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/features/transaction/data/models/transaction_model.dart';
 
+/// Hanya membaca; semua tulisan lewat antrean.
 abstract class TransactionRemoteDataSource {
-  Future<void> saveTransaction(TransactionModel model);
-  Future<void> updateTransaction(TransactionModel model);
-  Future<void> deleteTransaction(String txId);
   Future<List<TransactionModel>> getTransactions({
     DateTime? from,
     DateTime? to,
@@ -26,21 +24,6 @@ class TransactionRemoteDataSourceImpl implements TransactionRemoteDataSource {
   CollectionReference<Map<String, dynamic>> _col() {
     final uid = _auth.currentUser!.uid;
     return _firestore.collection('users/$uid/transactions');
-  }
-
-  @override
-  Future<void> saveTransaction(TransactionModel model) async {
-    await _col().doc(model.id).set(model.toFirestore());
-  }
-
-  @override
-  Future<void> updateTransaction(TransactionModel model) async {
-    await _col().doc(model.id).update(model.toFirestore());
-  }
-
-  @override
-  Future<void> deleteTransaction(String txId) async {
-    await _col().doc(txId).delete();
   }
 
   @override
