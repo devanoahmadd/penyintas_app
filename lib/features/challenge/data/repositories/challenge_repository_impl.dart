@@ -1,12 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dartz/dartz.dart';
 import 'package:drift/drift.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
@@ -30,26 +29,32 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
     required ChallengeLocalDatasource local,
     required ChallengeRemoteDatasource remote,
     required NetworkInfo network,
-    required FirebaseAuth auth,
     required AppClock clock,
     required GetLimitableCategoriesUseCase getLimitable,
     required ChallengeSettingsDatasource settings,
     required SessionGuard session,
+    required Future<void> Function() requestFlush,
+    Duration writeTimeout = const Duration(seconds: 5),
   }) : _local = local,
        _remote = remote,
        _network = network,
-       _auth = auth,
        _clock = clock,
        _getLimitable = getLimitable,
        _settings = settings,
-       _session = session;
+       _session = session,
+       _requestFlush = requestFlush,
+       _writeTimeout = writeTimeout;
 
   final ChallengeLocalDatasource _local;
   final ChallengeRemoteDatasource _remote;
   final NetworkInfo _network;
-  final FirebaseAuth _auth;
   final AppClock _clock;
   final SessionGuard _session;
+  final Future<void> Function() _requestFlush;
+
+  /// Batas satu kiriman langsung. Dipasang di sini, bukan di datasource, supaya
+  /// `TimeoutException` tetap terbedakan dari galat server.
+  final Duration _writeTimeout;
 
   /// Dipakai HANYA oleh `watchInputs`: sakelar fitur adalah salah satu dari
   /// EMPAT stream yang digabung di sana. Ia ikut karena menyalakannya di
@@ -108,9 +113,15 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
         // Sesi berganti: berhenti, jangan kirim baris akun lama.
         if (!_session.isCurrent(token)) return const Right(null);
         try {
-          await _remote.upsertChallenge(token.uid, ChallengeModel.fromRow(row));
+          await _remote
+              .upsertChallenge(token.uid, ChallengeModel.fromRow(row))
+              .timeout(_writeTimeout);
           if (!_session.isCurrent(token)) return const Right(null);
-          await _local.markSynced(row.weekKey);
+          await _local.markSynced(row.weekKey, updatedAt: row.updatedAt);
+        } on TimeoutException catch (e, s) {
+          // Baris berikutnya akan menunggu selama ini juga.
+          _log(e, s, 'pushPendingChallenges.${row.weekKey}');
+          return const Right(null);
         } catch (e, s) {
           _log(e, s, 'pushPendingChallenges.${row.weekKey}');
         }
@@ -540,30 +551,46 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
   /// Purge-nya berbutir DOKUMEN (S-A), jadi menutup dua minggu lampau sekaligus
   /// dalam keadaan offline tidak lagi membuang antrian saudaranya.
   Future<void> _kirim(int weekKey) async {
-    final uid = _auth.currentUser?.uid;
-    if (uid == null) return; // data tetap aman di lokal
+    final token = _session.capture();
+    if (token == null) return; // data tetap aman di lokal
 
-    final path = _docPath(uid, weekKey);
+    final path = _docPath(token.uid, weekKey);
     await _local.purgePendingSyncFor(path);
 
     final row = await _local.findWeek(weekKey);
     if (row == null) return;
-    final model = ChallengeModel.fromRow(row);
 
     if (await _network.isConnected) {
       try {
-        await _remote.upsertChallenge(uid, model);
-        await _local.markSynced(weekKey);
+        await _remote
+            .upsertChallenge(token.uid, ChallengeModel.fromRow(row))
+            .timeout(_writeTimeout);
+        await _local.markSynced(weekKey, updatedAt: row.updatedAt);
         return;
       } catch (e, s) {
+        // Termasuk timeout: BUKAN bukti "tidak sampai", jadi tetap diantre.
         _log(e, s, 'kirim.push');
       }
     }
-    await _local.addToSyncQueue(
-      itemId: '$weekKey',
-      collectionPath: path, // uid NYATA + doc path penuh — #252 dan S-A
-      data: jsonEncode(model.toFirestore()),
-      operation: SyncOperation.create,
+    try {
+      final antre = await _local.queueRow(
+        weekKey: weekKey,
+        path: path,
+        ensureCurrent: () => _session.ensureCurrent(token),
+      );
+      if (antre) _flushNanti();
+    } on SessionChangedException {
+      return; // pengguna sedang keluar; tanpa galat
+    }
+  }
+
+  /// Item yang baru diantrekan diam sampai ada pemicu; ini pemicunya. Tidak
+  /// ditunggu, dan lemparannya (sinkron maupun tidak) ditelan.
+  void _flushNanti() {
+    unawaited(
+      Future.sync(
+        _requestFlush,
+      ).catchError((Object e, StackTrace s) => _log(e, s, 'requestFlush')),
     );
   }
 
@@ -575,6 +602,10 @@ class ChallengeRepositoryImpl implements ChallengeRepository {
     return localDayKey(senin);
   }
 
-  void _log(Object e, StackTrace s, String reason) =>
-      FirebaseCrashlytics.instance.recordError(e, s, reason: reason);
+  // Crashlytics tanpa Firebase (unit test) tidak boleh menggagalkan simpan.
+  void _log(Object e, StackTrace s, String reason) {
+    try {
+      FirebaseCrashlytics.instance.recordError(tanpaIsi(e), s, reason: reason);
+    } catch (_) {}
+  }
 }

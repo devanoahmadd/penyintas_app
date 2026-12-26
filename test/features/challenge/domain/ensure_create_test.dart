@@ -118,10 +118,10 @@ void main() {
     ).thenAnswer((_) async => const Right(_kategoriDefault));
 
     repo = ChallengeRepositoryImpl(
+      requestFlush: () async {},
       local: local,
       remote: _MockRemote(),
       network: network,
-      auth: auth,
       session: SessionGuard(db: db, auth: auth),
       clock: clock,
       getLimitable: getLimitable,

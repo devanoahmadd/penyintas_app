@@ -51,10 +51,10 @@ void main() {
     when(() => auth.currentUser).thenReturn(user);
     clock = FixedClock(DateTime(2026, 9, 5, 10));
     repo = StreakRepositoryImpl(
+      requestFlush: () async {},
       local: local,
       remote: remote,
       network: network,
-      auth: auth,
       session: SessionGuard(db: db, auth: auth),
       clock: clock,
       epochDay: 20260901,
@@ -267,44 +267,50 @@ void main() {
     },
   );
 
-  test('T44 — undo yang menang race SELAGI pushPendingMarks di udara '
-      'menghapus balik dokumen yang baru saja terunggah (D-15)', () async {
-    when(() => network.isConnected).thenAnswer((_) async => true);
-    when(
-      () => remote.getMarks(sinceDayKey: any(named: 'sinceDayKey')),
-    ).thenAnswer((_) async => const <StreakMarkModel>[]);
+  test(
+    'T44 — undo yang menang race SELAGI pushPendingMarks di udara: '
+    'pembatalannya antre sendiri, dorongan tidak ikut menghapus (D-15)',
+    () async {
+      when(() => network.isConnected).thenAnswer((_) async => true);
+      when(
+        () => remote.getMarks(sinceDayKey: any(named: 'sinceDayKey')),
+      ).thenAnswer((_) async => const <StreakMarkModel>[]);
 
-    await local.insertMark(
-      dayKey: 20260905,
-      markedAt: DateTime.utc(2026, 9, 5),
-      timezone: 'WIB',
-      viaClockCorrection: false,
-    );
+      await local.insertMark(
+        dayKey: 20260905,
+        markedAt: DateTime.utc(2026, 9, 5),
+        timezone: 'WIB',
+        viaClockCorrection: false,
+      );
 
-    // Simulasikan tepat jendela race: begitu `saveMark` "sampai" di remote,
-    // user sudah mengurungkan baris itu di lokal — sebelum
-    // `pushPendingMarks()` sempat membaca ulang dan menandainya sinkron.
-    when(() => remote.saveMark(any())).thenAnswer((_) async {
-      await local.deleteMark(20260905);
-    });
-    when(() => remote.deleteMark(any())).thenAnswer((_) async {});
+      // Simulasikan tepat jendela race: begitu `saveMark` "sampai" di remote,
+      // user sudah mengurungkan baris itu di lokal — sebelum
+      // `pushPendingMarks()` sempat membaca ulang dan menandainya sinkron.
+      when(() => remote.saveMark(any())).thenAnswer((_) async {
+        await repo.unmarkToday();
+      });
 
-    final naik = await repo.pushPendingMarks();
+      final naik = await repo.pushPendingMarks();
 
-    expect(
-      naik,
-      0,
-      reason: 'baris yang lenyap di tengah jalan tidak dihitung naik',
-    );
-    verify(() => remote.deleteMark(20260905)).called(1);
-    expect(
-      await local.hasMark(20260905),
-      isFalse,
-      reason:
-          'undo user tidak boleh dibatalkan diam-diam oleh dorongan '
-          'bootstrap miliknya sendiri',
-    );
-  });
+      expect(
+        naik,
+        0,
+        reason: 'baris yang lenyap di tengah jalan tidak dihitung naik',
+      );
+      expect(
+        (await db.select(db.syncQueue).get()).map((q) => q.operation),
+        [SyncOperation.delete],
+        reason: 'tepat satu delete, milik undo — bukan salinan dari dorongan',
+      );
+      expect(
+        await local.hasMark(20260905),
+        isFalse,
+        reason:
+            'undo user tidak boleh dibatalkan diam-diam oleh dorongan '
+            'bootstrap miliknya sendiri',
+      );
+    },
+  );
 
   // ── Ronde review 1 ───────────────────────────────────────────────────────
 
@@ -325,7 +331,10 @@ void main() {
         timezone: 'WIB',
         viaClockCorrection: false,
       );
-      await local.markSynced(20260903);
+      await local.markSynced(
+        20260903,
+        markedAt: (await local.findMark(20260903))!.markedAt,
+      );
 
       await repo.syncMarksFromRemote();
 

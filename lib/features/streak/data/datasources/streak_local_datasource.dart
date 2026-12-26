@@ -33,11 +33,16 @@ abstract class StreakLocalDatasource {
   Future<void> saveMeta(StreakMetaValues meta);
 
   /// TIDAK PERNAH menimpa baris yang sudah ada (D-4).
+  ///
+  /// [buangAntrean]: path dokumen hari itu. Item lamanya (mis. delete dari
+  /// pembatalan sebelumnya) dibuang dalam transaksi yang sama, supaya tidak
+  /// ikut membuang delete dari pembatalan yang datang sesudah baris ini.
   Future<void> insertMark({
     required int dayKey,
     required DateTime markedAt,
     required String timezone,
     required bool viaClockCorrection,
+    String? buangAntrean,
   });
 
   /// Baris apa adanya — dipakai `markToday()`/`unmarkToday()` untuk memutuskan
@@ -46,13 +51,38 @@ abstract class StreakLocalDatasource {
   Future<bool> hasMark(int dayKey);
 
   /// Baris yang belum pernah sampai ke Firestore DAN layak dikirim (D-6).
-  /// Diurutkan `dayKey` MENAIK: yang paling tua paling dekat dengan TTL
-  /// 7 hari `SyncQueue`, jadi ia yang harus lolos batas `kMaxPushPerSession`
-  /// lebih dulu (D-18).
+  /// Diurutkan `dayKey` MENAIK: yang paling lama tertahan harus lolos batas
+  /// `kMaxPushPerSession` lebih dulu (D-18).
   Future<List<StreakDayMark>> readUnsyncedMarks();
 
   Future<void> deleteMark(int dayKey);
-  Future<void> markSynced(int dayKey);
+
+  /// Batalkan hari itu: hapus baris, buang antrean [path], antrekan delete —
+  /// satu transaksi.
+  Future<void> unmarkAndQueueDelete({
+    required int dayKey,
+    required String path,
+    required void Function() ensureCurrent,
+  });
+
+  /// Antrekan `create` dari baris yang tersimpan. `false` bila barisnya sudah
+  /// tiada atau [markedAt]-nya berbeda: hari itu dibatalkan (mungkin ditandai
+  /// ulang) selagi kiriman langsungnya menunggu.
+  Future<bool> queueMark({
+    required int dayKey,
+    required DateTime markedAt,
+    required String path,
+    required void Function() ensureCurrent,
+  });
+
+  /// Tandai terkirim HANYA bila isinya masih yang dikirim ([markedAt], per
+  /// detik). Mengembalikan jumlah baris yang kena; bila satu, `create` lama
+  /// untuk path [buangCreate] ikut dibuang dalam transaksi yang sama.
+  Future<int> markSynced(
+    int dayKey, {
+    required DateTime markedAt,
+    String? buangCreate,
+  });
 
   /// Semua baris kembali "belum terkirim", supaya [applyRemoteMarks] tidak
   /// membuangnya saat cloud sudah kosong karena hapus akun yang setengah jadi.
@@ -63,14 +93,10 @@ abstract class StreakLocalDatasource {
   ///
   /// [hanyaOperasi] (TEMUAN R3) — kalau diisi, HANYA item dengan operasi itu
   /// yang disaring & dibuang; item lain untuk path yang sama TIDAK
-  /// tersentuh. `null` (default) mempertahankan perilaku lama: buang semua
-  /// operasi untuk path itu. Pemanggil yang purge-lalu-langsung-menulis
-  /// ulang (`markToday()`/`unmarkToday()`) aman memakai default — baris
-  /// penggantinya selalu ditulis tepat sesudahnya (self-healing). Pemanggil
-  /// yang purge-dan-selesai TANPA tulis pengganti (`pushPendingMarks()`)
-  /// WAJIB memakai filter, supaya tidak ikut memakan operasi lain (mis.
-  /// `delete` sah dari `unmarkToday()`) yang kebetulan menunggu untuk path
-  /// yang sama.
+  /// tersentuh. `null` (default) membuang semua operasi untuk path itu;
+  /// hanya aman bila penggantinya ditulis dalam transaksi yang sama. Tanpa
+  /// pengganti ([markSynced]) WAJIB memakai filter, supaya `delete` sah dari
+  /// `unmarkToday()` tidak ikut termakan.
   Future<int> purgePendingSyncFor(
     String collectionPath, {
     SyncOperation? hanyaOperasi,
@@ -232,17 +258,21 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
     required DateTime markedAt,
     required String timezone,
     required bool viaClockCorrection,
-  }) => _db
-      .into(_db.streakDayMarks)
-      .insert(
-        StreakDayMarksCompanion.insert(
-          dayKey: Value(dayKey),
-          markedAt: markedAt,
-          timezone: timezone,
-          viaClockCorrection: Value(viaClockCorrection),
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
+    String? buangAntrean,
+  }) => _db.transaction(() async {
+    if (buangAntrean != null) await purgePendingSyncFor(buangAntrean);
+    await _db
+        .into(_db.streakDayMarks)
+        .insert(
+          StreakDayMarksCompanion.insert(
+            dayKey: Value(dayKey),
+            markedAt: markedAt,
+            timezone: timezone,
+            viaClockCorrection: Value(viaClockCorrection),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+  });
 
   @override
   Future<StreakDayMark?> findMark(int dayKey) => (_db.select(
@@ -270,9 +300,70 @@ class StreakLocalDatasourceImpl implements StreakLocalDatasource {
   )..where((t) => t.dayKey.equals(dayKey))).go();
 
   @override
-  Future<void> markSynced(int dayKey) =>
-      (_db.update(_db.streakDayMarks)..where((t) => t.dayKey.equals(dayKey)))
-          .write(const StreakDayMarksCompanion(isSynced: Value(true)));
+  Future<void> unmarkAndQueueDelete({
+    required int dayKey,
+    required String path,
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    await deleteMark(dayKey);
+    await purgePendingSyncFor(path);
+    await addToSyncQueue(
+      itemId: '$dayKey',
+      collectionPath: path,
+      data: const {},
+      operation: SyncOperation.delete,
+    );
+    ensureCurrent();
+  });
+
+  @override
+  Future<bool> queueMark({
+    required int dayKey,
+    required DateTime markedAt,
+    required String path,
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    final row =
+        await (_db.select(_db.streakDayMarks)..where(
+              (t) => t.dayKey.equals(dayKey) & t.markedAt.equals(markedAt),
+            ))
+            .getSingleOrNull();
+    if (row != null) {
+      await purgePendingSyncFor(path);
+      await addToSyncQueue(
+        itemId: '$dayKey',
+        collectionPath: path,
+        data: StreakMarkModel(
+          dayKey: row.dayKey,
+          markedAt: row.markedAt,
+          timezone: row.timezone,
+        ).toFirestore(updatedAtMs: DateTime.now().millisecondsSinceEpoch),
+        operation: SyncOperation.create,
+      );
+    }
+    ensureCurrent();
+    return row != null;
+  });
+
+  @override
+  Future<int> markSynced(
+    int dayKey, {
+    required DateTime markedAt,
+    String? buangCreate,
+  }) => _db.transaction(() async {
+    final n =
+        await (_db.update(_db.streakDayMarks)..where(
+              (t) => t.dayKey.equals(dayKey) & t.markedAt.equals(markedAt),
+            ))
+            .write(const StreakDayMarksCompanion(isSynced: Value(true)));
+    if (n > 0 && buangCreate != null) {
+      await purgePendingSyncFor(
+        buangCreate,
+        hanyaOperasi: SyncOperation.create,
+      );
+    }
+    return n;
+  });
 
   @override
   Future<void> markAllUnsynced() => _db

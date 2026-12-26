@@ -306,7 +306,10 @@ void main() {
       'U117 · markResultSeen TIDAK menggeser updatedAt maupun isSynced',
       () async {
         await ds.upsert(baris(status: ChallengeStatus.achieved));
-        await ds.markSynced(_mingguIni);
+        await ds.markSynced(
+          _mingguIni,
+          updatedAt: (await ds.findWeek(_mingguIni))!.updatedAt,
+        );
         final sebelum = await ds.findWeek(_mingguIni);
 
         await ds.markResultSeen(weekKey: _mingguIni, at: DateTime(2026, 9, 14));
@@ -343,7 +346,10 @@ void main() {
     test('U117 · markSynced tidak menggeser updatedAt', () async {
       await ds.upsert(baris());
       final sebelum = await ds.findWeek(_mingguIni);
-      await ds.markSynced(_mingguIni);
+      await ds.markSynced(
+        _mingguIni,
+        updatedAt: (await ds.findWeek(_mingguIni))!.updatedAt,
+      );
       expect((await ds.findWeek(_mingguIni))!.updatedAt, sebelum!.updatedAt);
     });
   });

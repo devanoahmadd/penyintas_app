@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/sync/pending_docs.dart';
@@ -57,7 +59,19 @@ abstract class ChallengeLocalDatasource {
     required String uid,
     required void Function() ensureCurrent,
   });
-  Future<void> markSynced(int weekKey);
+
+  /// Antrekan isi baris SEKARANG, menggantikan antrean lama path itu, dalam
+  /// satu transaksi. `false` bila barisnya tiada. Membaca ulang di sini membuat
+  /// kiriman lama yang gagal tidak mengantrekan isi yang sudah kedaluwarsa.
+  Future<bool> queueRow({
+    required int weekKey,
+    required String path,
+    required void Function() ensureCurrent,
+  });
+
+  /// Tandai terkirim HANYA bila isinya masih yang dikirim ([updatedAt], per
+  /// detik). Mengembalikan jumlah baris yang kena.
+  Future<int> markSynced(int weekKey, {required DateTime updatedAt});
   Future<void> markResultSeen({required int weekKey, required DateTime at});
   Future<int> markOlderResultsSeen({
     required int keepWeekKey,
@@ -271,9 +285,30 @@ class ChallengeLocalDatasourceImpl implements ChallengeLocalDatasource {
   // ─── Penanda lokal — TIDAK menggeser updatedAt maupun isSynced (D23) ───────
 
   @override
-  Future<void> markSynced(int weekKey) =>
-      (_db.update(_db.weeklyChallenges)
-            ..where((t) => t.weekKey.equals(weekKey)))
+  Future<bool> queueRow({
+    required int weekKey,
+    required String path,
+    required void Function() ensureCurrent,
+  }) => _db.transaction(() async {
+    final row = await findWeek(weekKey);
+    if (row != null) {
+      await purgePendingSyncFor(path);
+      await addToSyncQueue(
+        itemId: '$weekKey',
+        collectionPath: path, // uid NYATA + doc path penuh — #252 dan S-A
+        data: jsonEncode(ChallengeModel.fromRow(row).toFirestore()),
+        operation: SyncOperation.create,
+      );
+    }
+    ensureCurrent();
+    return row != null;
+  });
+
+  @override
+  Future<int> markSynced(int weekKey, {required DateTime updatedAt}) =>
+      (_db.update(_db.weeklyChallenges)..where(
+            (t) => t.weekKey.equals(weekKey) & t.updatedAt.equals(updatedAt),
+          ))
           .write(const WeeklyChallengesCompanion(isSynced: Value(true)));
 
   @override

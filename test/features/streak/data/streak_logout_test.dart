@@ -160,13 +160,12 @@ void main() {
       when(() => auth.currentUser).thenReturn(null); // belum login
       when(() => network.isConnected).thenAnswer((_) async => true);
       when(() => remote.saveMark(any())).thenAnswer((_) async {});
-      when(() => remote.deleteMark(any())).thenAnswer((_) async {});
       clock = FixedClock(DateTime(2026, 9, 5, 10));
       repo = StreakRepositoryImpl(
+        requestFlush: () async {},
         local: ds,
         remote: remote,
         network: network,
-        auth: auth,
         session: SessionGuard(db: db, auth: auth),
         clock: clock,
         epochDay: 20260901,
@@ -208,7 +207,6 @@ void main() {
         expect(hasil.isRight(), isTrue);
         expect(await ds.hasMark(20260905), isFalse);
         expect(await db.select(db.syncQueue).get(), isEmpty);
-        verifyNever(() => remote.deleteMark(any()));
         verifyNever(() => network.isConnected);
       },
     );
@@ -244,10 +242,10 @@ void main() {
     when(() => remote.saveMark(any())).thenAnswer((_) async {});
     final clock = FixedClock(DateTime(2026, 9, 5, 10));
     final repo = StreakRepositoryImpl(
+      requestFlush: () async {},
       local: ds,
       remote: remote,
       network: network,
-      auth: auth,
       session: SessionGuard(db: db, auth: auth),
       clock: clock,
       epochDay: 20260901,

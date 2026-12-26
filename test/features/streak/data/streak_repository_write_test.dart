@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
@@ -56,11 +57,20 @@ class _LocalDenganRaceMarkSynced extends StreakLocalDatasourceImpl {
   Future<void> Function()? saatSesudahMarkSynced;
 
   @override
-  Future<void> markSynced(int dayKey) async {
-    await super.markSynced(dayKey);
+  Future<int> markSynced(
+    int dayKey, {
+    required DateTime markedAt,
+    String? buangCreate,
+  }) async {
+    final n = await super.markSynced(
+      dayKey,
+      markedAt: markedAt,
+      buangCreate: buangCreate,
+    );
     final hook = saatSesudahMarkSynced;
     saatSesudahMarkSynced = null; // sekali pakai
     if (hook != null) await hook();
+    return n;
   }
 }
 
@@ -73,7 +83,9 @@ void main() {
   late _MockNetwork network;
   late _MockAuth auth;
   late StreakRepositoryImpl repo;
+  late StreakRepositoryImpl repoLambat; // batas bawaan 5 detik
   late FixedClock clock;
+  late int flush;
 
   const path = 'users/u1/streak_marks/20260905';
 
@@ -88,13 +100,23 @@ void main() {
     when(() => auth.currentUser).thenReturn(user);
     when(() => network.isConnected).thenAnswer((_) async => true);
     when(() => remote.saveMark(any())).thenAnswer((_) async {});
-    when(() => remote.deleteMark(any())).thenAnswer((_) async {});
     clock = FixedClock(DateTime(2026, 9, 5, 10));
+    flush = 0;
     repo = StreakRepositoryImpl(
+      writeTimeout: const Duration(milliseconds: 20),
+      requestFlush: () async => flush++,
       local: local,
       remote: remote,
       network: network,
-      auth: auth,
+      session: SessionGuard(db: db, auth: auth),
+      clock: clock,
+      epochDay: 20260901,
+    );
+    repoLambat = StreakRepositoryImpl(
+      requestFlush: () async => flush++,
+      local: local,
+      remote: remote,
+      network: network,
       session: SessionGuard(db: db, auth: auth),
       clock: clock,
       epochDay: 20260901,
@@ -102,10 +124,14 @@ void main() {
   });
   tearDown(() async {
     repo.dispose();
+    repoLambat.dispose();
     await db.close();
   });
 
   Future<List<SyncQueueData>> antrean() => db.select(db.syncQueue).get();
+  Future<void> macet() => Completer<void>().future;
+  void offline() =>
+      when(() => network.isConnected).thenAnswer((_) async => false);
   Future<StreakDayMark?> baris(int dayKey) => (db.select(
     db.streakDayMarks,
   )..where((t) => t.dayKey.equals(dayKey))).getSingleOrNull();
@@ -280,16 +306,16 @@ void main() {
     );
 
     test(
-      'undo atas penanda yang BELUM pernah terkirim tidak mengantre apa pun',
+      'undo penanda offline yang belum terkirim → delete tetap antre',
       () async {
-        when(() => network.isConnected).thenAnswer((_) async => false);
-        await repo.markToday(); // create menunggu di antrean
+        // Kiriman yang timeout bisa sampai belakangan, jadi `create` yang masih
+        // antre bukan bukti dokumennya tidak ada di server.
+        offline();
+        await repo.markToday();
         await repo.unmarkToday();
-        expect(
-          await antrean(),
-          isEmpty,
-          reason: 'dokumen remote memang belum pernah ada',
-        );
+        expect((await antrean()).map((q) => q.operation), [
+          SyncOperation.delete,
+        ]);
       },
     );
 
@@ -336,7 +362,6 @@ void main() {
               'baris bertanda tak pernah punya dokumen remote — mengantre '
               'delete justru menghapus penanda sah milik device lain',
         );
-        verifyNever(() => remote.deleteMark(any()));
       },
     );
 
@@ -355,7 +380,6 @@ void main() {
               'tidak boleh mengantre delete untuk hari yang tak pernah '
               'diurungkan siapa pun',
         );
-        verifyNever(() => remote.deleteMark(any()));
       },
     );
   });
@@ -367,10 +391,10 @@ void main() {
       // 7 hari) — persis kandidat yang pushPendingMarks() bangun untuk itu.
       final racing = _LocalDenganRace(db);
       final repoRace = StreakRepositoryImpl(
+        requestFlush: () async {},
         local: racing,
         remote: remote,
         network: network,
-        auth: auth,
         session: SessionGuard(db: db, auth: auth),
         clock: clock,
         epochDay: 20260901,
@@ -476,7 +500,10 @@ void main() {
           timezone: 'WIB',
           viaClockCorrection: false,
         );
-        await local.markSynced(20260905);
+        await local.markSynced(
+          20260905,
+          markedAt: (await local.findMark(20260905))!.markedAt,
+        );
         await local.addToSyncQueue(
           itemId: '20260905',
           collectionPath: path,
@@ -574,10 +601,10 @@ void main() {
         'tidak jadi didorong', () async {
       final racing = _LocalDenganRace(db);
       final repoRace = StreakRepositoryImpl(
+        requestFlush: () async {},
         local: racing,
         remote: remote,
         network: network,
-        auth: auth,
         session: SessionGuard(db: db, auth: auth),
         clock: clock,
         epochDay: 20260901,
@@ -610,10 +637,10 @@ void main() {
         'harus SELAMAT, bukan ikut termakan', () async {
       final racing = _LocalDenganRaceMarkSynced(db);
       final repoRace = StreakRepositoryImpl(
+        requestFlush: () async {},
         local: racing,
         remote: remote,
         network: network,
-        auth: auth,
         session: SessionGuard(db: db, auth: auth),
         clock: clock,
         epochDay: 20260901,
@@ -645,6 +672,192 @@ void main() {
       );
       expect(q.single.operation, SyncOperation.delete);
       expect(q.single.collectionPath, path);
+    });
+  });
+
+  group('kiriman langsung berbatas waktu', () {
+    Future<void> duaBarisBelumTerkirim() async {
+      for (final hari in [20260904, 20260905]) {
+        await local.insertMark(
+          dayKey: hari,
+          markedAt: DateTime.utc(2026, 9, 4, 3),
+          timezone: 'WIB',
+          viaClockCorrection: false,
+        );
+      }
+    }
+
+    test('markToday: remote macet → create antre, isSynced false, flush '
+        'diminta', () async {
+      when(() => remote.saveMark(any())).thenAnswer((_) => macet());
+      expect((await repo.markToday()).isRight(), isTrue);
+      expect((await antrean()).single.operation, SyncOperation.create);
+      expect((await baris(20260905))!.isSynced, isFalse);
+      expect(flush, 1);
+    });
+
+    test(
+      'dibatalkan selagi markToday menunggu → antrean hanya delete',
+      () async {
+        when(() => remote.saveMark(any())).thenAnswer((_) => macet());
+        final f = repo.markToday();
+        await untilCalled(() => remote.saveMark(any()));
+        await repo.unmarkToday();
+        await f;
+        expect((await antrean()).map((q) => q.operation), [
+          SyncOperation.delete,
+        ]);
+        expect(await baris(20260905), isNull);
+      },
+    );
+
+    test(
+      'markToday timeout lalu dibatalkan → tepat satu item: delete',
+      () async {
+        when(() => remote.saveMark(any())).thenAnswer((_) => macet());
+        await repo.markToday();
+        await repo.unmarkToday();
+        expect((await antrean()).map((q) => q.operation), [
+          SyncOperation.delete,
+        ]);
+      },
+    );
+
+    test('undo saat online → delete antre dan flush diminta', () async {
+      await repo.markToday();
+      await repo.unmarkToday();
+      expect((await antrean()).single.operation, SyncOperation.delete);
+      expect(flush, 1);
+    });
+
+    test(
+      'tandai ulang saat online → delete lama dibuang sebelum dikirim',
+      () async {
+        await repo.markToday();
+        await repo.unmarkToday();
+        var antreSaatKirim = -1;
+        when(() => remote.saveMark(any())).thenAnswer((_) async {
+          antreSaatKirim = (await antrean()).length;
+        });
+        await repo.markToday();
+        expect(antreSaatKirim, 0);
+        expect(await antrean(), isEmpty);
+      },
+    );
+
+    test('markSynced hanya membuang create, bukan delete', () async {
+      await duaBarisBelumTerkirim();
+      for (final op in [SyncOperation.create, SyncOperation.delete]) {
+        await local.addToSyncQueue(
+          itemId: '20260905',
+          collectionPath: path,
+          data: const {},
+          operation: op,
+        );
+      }
+      await local.markSynced(
+        20260905,
+        markedAt: DateTime.utc(2026, 9, 4, 3),
+        buangCreate: path,
+      );
+      expect((await antrean()).map((q) => q.operation), [SyncOperation.delete]);
+    });
+
+    test('permintaan kirim melempar → simpan tetap berhasil', () async {
+      final r = StreakRepositoryImpl(
+        local: local,
+        remote: remote,
+        network: network,
+        session: SessionGuard(db: db, auth: auth),
+        clock: clock,
+        epochDay: 20260901,
+        requestFlush: () => throw StateError('uji'),
+      );
+      addTearDown(r.dispose);
+      offline();
+      expect((await r.markToday()).isRight(), isTrue);
+      expect(await antrean(), hasLength(1));
+    });
+
+    test('isi antrean memakai markedAt baris yang tersimpan', () async {
+      clock.at = DateTime(2026, 9, 5, 10, 0, 0, 789);
+      offline();
+      await repo.markToday();
+      final data = jsonDecode((await antrean()).single.data) as Map;
+      expect(
+        data['markedAt'],
+        (await baris(20260905))!.markedAt.millisecondsSinceEpoch,
+      );
+    });
+
+    test(
+      'unmarkAndQueueDelete: sesi berganti → baris dan antrean utuh',
+      () async {
+        offline();
+        await repo.markToday();
+        await expectLater(
+          local.unmarkAndQueueDelete(
+            dayKey: 20260905,
+            path: path,
+            ensureCurrent: () => throw const SessionChangedException(),
+          ),
+          throwsA(isA<SessionChangedException>()),
+        );
+        expect(await baris(20260905), isNotNull);
+        expect((await antrean()).single.operation, SyncOperation.create);
+      },
+    );
+
+    test('queueMark: sesi berganti → tidak ada yang antre', () async {
+      await duaBarisBelumTerkirim();
+      await expectLater(
+        local.queueMark(
+          dayKey: 20260905,
+          markedAt: DateTime.utc(2026, 9, 4, 3),
+          path: path,
+          ensureCurrent: () => throw const SessionChangedException(),
+        ),
+        throwsA(isA<SessionChangedException>()),
+      );
+      expect(await antrean(), isEmpty);
+    });
+
+    test('pushPendingMarks: dibatalkan lalu ditandai ulang selagi mengirim → '
+        'tanda baru tidak hilang', () async {
+      offline();
+      await repo.markToday();
+      final kirim = Completer<void>();
+      when(() => network.isConnected).thenAnswer((_) async => true);
+      when(() => remote.saveMark(any())).thenAnswer((_) => kirim.future);
+      final f = repoLambat.pushPendingMarks();
+      await untilCalled(() => remote.saveMark(any()));
+      offline();
+      await repo.unmarkToday();
+      clock.at = DateTime(2026, 9, 5, 11);
+      await repo.markToday();
+      kirim.complete();
+      await f;
+      expect((await baris(20260905))!.isSynced, isFalse);
+      expect((await antrean()).last.operation, SyncOperation.create);
+    });
+
+    test('pushPendingMarks: timeout pertama → baris berikutnya tidak '
+        'dikirim', () async {
+      await duaBarisBelumTerkirim();
+      when(() => remote.saveMark(any())).thenAnswer((_) => macet());
+      expect(await repo.pushPendingMarks(), 0);
+      verify(() => remote.saveMark(any())).called(1);
+    });
+
+    test('pushPendingMarks: galat biasa → baris berikutnya tetap '
+        'dikirim', () async {
+      await duaBarisBelumTerkirim();
+      var n = 0;
+      when(() => remote.saveMark(any())).thenAnswer((_) async {
+        if (n++ == 0) throw Exception('x');
+      });
+      expect(await repo.pushPendingMarks(), 1);
+      verify(() => remote.saveMark(any())).called(2);
     });
   });
 }

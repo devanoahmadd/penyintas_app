@@ -136,7 +136,10 @@ void main() {
         timezone: 'WIB',
         viaClockCorrection: false,
       );
-      await ds.markSynced(20260902);
+      await ds.markSynced(
+        20260902,
+        markedAt: (await ds.findMark(20260902))!.markedAt,
+      );
 
       // Persis kasus RTC reset di spec §4.7: jam mundur ke hari yang KEBETULAN
       // sudah pernah ditandai jujur, lalu user menekan CTA lagi.
@@ -260,7 +263,10 @@ void main() {
         timezone: 'WIB',
         viaClockCorrection: false,
       );
-      await ds.markSynced(20260903);
+      await ds.markSynced(
+        20260903,
+        markedAt: (await ds.findMark(20260903))!.markedAt,
+      );
       await ds.insertMark(
         dayKey: 20260904,
         markedAt: DateTime.utc(2026, 9, 4),
@@ -322,7 +328,7 @@ void main() {
         timezone: 'WIB',
         viaClockCorrection: false,
       );
-      await ds.markSynced(hari);
+      await ds.markSynced(hari, markedAt: (await ds.findMark(hari))!.markedAt);
     }
 
     await ds.markAllUnsynced();
@@ -348,7 +354,10 @@ void main() {
         timezone: 'WIB',
         viaClockCorrection: false,
       );
-      await ds.markSynced(20260902);
+      await ds.markSynced(
+        20260902,
+        markedAt: (await ds.findMark(20260902))!.markedAt,
+      );
 
       await ds.applyRemoteMarks(
         const [],
@@ -393,7 +402,10 @@ void main() {
         timezone: 'WIB',
         viaClockCorrection: true,
       );
-      await ds.markSynced(20260904); // seharusnya tak pernah terjadi, tapi
+      await ds.markSynced(
+        20260904,
+        markedAt: (await ds.findMark(20260904))!.markedAt,
+      ); // seharusnya tak pernah terjadi, tapi
       // aturan ini tetap wajib tahan kasusnya.
 
       await ds.applyRemoteMarks(
@@ -414,7 +426,10 @@ void main() {
         timezone: 'WIB',
         viaClockCorrection: false,
       );
-      await ds.markSynced(20260905);
+      await ds.markSynced(
+        20260905,
+        markedAt: (await ds.findMark(20260905))!.markedAt,
+      );
 
       await ds.applyRemoteMarks(
         [

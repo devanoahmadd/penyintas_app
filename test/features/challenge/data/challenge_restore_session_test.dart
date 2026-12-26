@@ -63,10 +63,10 @@ void main() {
     sesi = SessionGuard(db: db, auth: auth);
     when(() => network.isConnected).thenAnswer((_) async => true);
     repo = ChallengeRepositoryImpl(
+      requestFlush: () async {},
       local: local,
       remote: remote,
       network: network,
-      auth: auth,
       clock: FixedClock(DateTime(2026, 9, 7, 9)),
       getLimitable: _GetLimitable(),
       settings: ChallengeSettingsDatasourceImpl(db),

@@ -159,39 +159,6 @@ void main() {
     });
   });
 
-  group('deleteMark', () {
-    test('menghapus tepat dokumen dayKey yang dimaksud, dayKey lain di '
-        'koleksi sama tidak tersentuh', () async {
-      final col = firestore
-          .collection('users')
-          .doc(tUid)
-          .collection('streak_marks');
-      await col.doc('20260902').set(rawDoc(20260902));
-      await col.doc('20260903').set(rawDoc(20260903));
-
-      await datasource.deleteMark(20260902);
-
-      final dihapus = await col.doc('20260902').get();
-      final sisa = await col.doc('20260903').get();
-      expect(dihapus.exists, isFalse);
-      expect(
-        sisa.exists,
-        isTrue,
-        reason:
-            'dayKey lain dalam koleksi yang sama tidak boleh ikut '
-            'terhapus',
-      );
-    });
-
-    test('throws AuthException jika belum login', () async {
-      when(() => auth.currentUser).thenReturn(null);
-      expect(
-        () => datasource.deleteMark(20260902),
-        throwsA(isA<AuthException>()),
-      );
-    });
-  });
-
   // Query di-mock: fake_cloud_firestore mengabaikan `Source`.
   group('tarikan dijawab server', () {
     test('get dipanggil dengan Source.server', () async {

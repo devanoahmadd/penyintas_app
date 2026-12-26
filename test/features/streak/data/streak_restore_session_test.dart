@@ -59,12 +59,11 @@ void main() {
     when(() => auth.currentUser).thenReturn(user);
     sesi = SessionGuard(db: db, auth: auth);
     when(() => network.isConnected).thenAnswer((_) async => true);
-    when(() => remote.deleteMark(any())).thenAnswer((_) async {});
     repo = StreakRepositoryImpl(
+      requestFlush: () async {},
       local: local,
       remote: remote,
       network: network,
-      auth: auth,
       clock: FixedClock(DateTime(2026, 9, 5, 10)),
       epochDay: 20260901,
       session: sesi,
@@ -93,7 +92,10 @@ void main() {
 
   test('sesi berganti → tulis DAN hapus dibatalkan bersama', () async {
     await tandaiLokal(20260902);
-    await local.markSynced(20260902); // absen dari tarikan → calon dihapus
+    await local.markSynced(
+      20260902,
+      markedAt: (await local.findMark(20260902))!.markedAt,
+    ); // absen dari tarikan → calon dihapus
 
     await expectLater(
       local.applyRemoteMarks(
@@ -146,7 +148,7 @@ void main() {
   });
 
   test(
-    'sapuan selagi kiriman di udara → dokumen cloud tidak dihapus',
+    'sapuan selagi kiriman di udara → tidak ada delete yang diantrekan',
     () async {
       // Baris yang hilang karena SAPUAN bukan undo: menghapus dokumennya di
       // cloud berarti menghilangkan penanda akun yang baru logout.
@@ -157,7 +159,7 @@ void main() {
 
       await repo.pushPendingMarks();
 
-      verifyNever(() => remote.deleteMark(any()));
+      expect(await db.select(db.syncQueue).get(), isEmpty);
     },
   );
 

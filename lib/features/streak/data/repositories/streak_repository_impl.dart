@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:dartz/dartz.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:penyintas_app/core/constants/streak_constants.dart';
 import 'package:penyintas_app/core/database/app_database.dart'
-    show SyncOperation;
+    show StreakDayMark;
 import 'package:penyintas_app/core/error/exceptions.dart';
 import 'package:penyintas_app/core/error/failures.dart';
+import 'package:penyintas_app/core/error/tanpa_isi.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/session/session_guard.dart';
 import 'package:penyintas_app/core/utils/app_clock.dart';
@@ -32,25 +32,44 @@ class StreakRepositoryImpl implements StreakRepository {
     required StreakLocalDatasource local,
     required StreakMarkRemoteDatasource remote,
     required NetworkInfo network,
-    required FirebaseAuth auth,
     required AppClock clock,
     required SessionGuard session,
+    required Future<void> Function() requestFlush,
+    Duration writeTimeout = const Duration(seconds: 5),
     int epochDay = kStreakEpochDay,
   }) : _local = local,
        _remote = remote,
        _network = network,
-       _auth = auth,
        _clock = clock,
        _session = session,
+       _requestFlush = requestFlush,
+       _writeTimeout = writeTimeout,
        _epochDay = epochDay;
 
   final StreakLocalDatasource _local;
   final StreakMarkRemoteDatasource _remote;
   final NetworkInfo _network;
-  final FirebaseAuth _auth;
   final AppClock _clock;
   final SessionGuard _session;
+  final Future<void> Function() _requestFlush;
+
+  /// Batas satu kiriman langsung. Dipasang di sini, bukan di datasource, supaya
+  /// `TimeoutException` tetap terbedakan dari galat server.
+  final Duration _writeTimeout;
   final int _epochDay;
+
+  static String _path(String uid, int dayKey) =>
+      'users/$uid/streak_marks/$dayKey';
+
+  /// Item yang baru diantrekan diam sampai ada pemicu; ini pemicunya. Tidak
+  /// ditunggu, dan lemparannya (sinkron maupun tidak) ditelan.
+  void _flushNanti() {
+    unawaited(
+      Future.sync(
+        _requestFlush,
+      ).catchError((Object e, StackTrace s) => _logError(e, s, 'requestFlush')),
+    );
+  }
 
   /// Pemicu hitung-ulang dari luar (timer tengah malam, app resume).
   final _pemicu = StreamController<void>.broadcast();
@@ -201,6 +220,7 @@ class StreakRepositoryImpl implements StreakRepository {
   @override
   Future<Either<Failure, void>> markToday() async {
     try {
+      final token = _session.capture();
       final now = _clock.now();
       final today = localDayKey(now);
 
@@ -257,6 +277,10 @@ class StreakRepositoryImpl implements StreakRepository {
         markedAt: now.toUtc(),
         timezone: zonaAudit(now.timeZoneName, now.timeZoneOffset),
         viaClockCorrection: viaClockCorrection,
+        // Delete dari pembatalan sebelumnya tidak boleh menyusul tanda baru.
+        buangAntrean: token == null || viaClockCorrection
+            ? null
+            : _path(token.uid, today),
       );
       requestRecompute();
 
@@ -267,38 +291,32 @@ class StreakRepositoryImpl implements StreakRepository {
       // tanpa peringatan apa pun ke user.
       if (viaClockCorrection) return const Right(null);
 
-      final uid = _auth.currentUser?.uid;
-      if (uid == null) return const Right(null); // data tetap aman di lokal
+      if (token == null) return const Right(null); // data tetap aman di lokal
 
-      final path = 'users/$uid/streak_marks/$today';
-      // Aturan anti-race (berlaku dua arah): buang dulu item tertunda untuk
-      // path yang sama persis. Kebenaran lokal saat ini selalu menang atas
-      // apa pun yang masih menunggu terkirim.
-      await _local.purgePendingSyncFor(path);
-
-      final model = StreakMarkModel(
-        dayKey: today,
-        markedAt: now.toUtc(),
-        timezone: zonaAudit(now.timeZoneName, now.timeZoneOffset),
-      );
-      final data = model.toFirestore(updatedAtMs: now.millisecondsSinceEpoch);
-
+      // Dikirim dari baris yang TERSIMPAN, bukan dari `now`: `insertMark` tidak
+      // menimpa baris yang sudah ada, dan `markedAt` inilah pencocok tandanya.
+      final row = await _local.findMark(today);
+      if (row == null) return const Right(null); // sudah dibatalkan
       if (await _network.isConnected) {
         try {
-          await _remote.saveMark(model);
-          await _local.markSynced(today);
+          await _kirimLangsung(row);
+          await _local.markSynced(today, markedAt: row.markedAt);
           return const Right(null);
         } catch (e, s) {
+          // Termasuk timeout: BUKAN bukti "tidak sampai", jadi tetap diantre.
           _logError(e, s, 'markToday.push');
         }
       }
-      await _local.addToSyncQueue(
-        itemId: '$today',
-        collectionPath: path,
-        data: data,
-        operation: SyncOperation.create,
+      final antre = await _local.queueMark(
+        dayKey: today,
+        markedAt: row.markedAt,
+        path: _path(token.uid, today),
+        ensureCurrent: () => _session.ensureCurrent(token),
       );
+      if (antre) _flushNanti();
       return const Right(null);
+    } on SessionChangedException {
+      return const Right(null); // pengguna sedang keluar; tanpa galat
     } catch (e, s) {
       _logError(e, s, 'markToday');
       return Left(CacheFailure('Gagal menyimpan penanda hari ini.'));
@@ -308,6 +326,7 @@ class StreakRepositoryImpl implements StreakRepository {
   @override
   Future<Either<Failure, void>> unmarkToday() async {
     try {
+      final token = _session.capture();
       final today = localDayKey(_clock.now());
 
       // SATU pembacaan menutup dua lubang sekaligus:
@@ -325,44 +344,26 @@ class StreakRepositoryImpl implements StreakRepository {
       if (row == null) return const Right(null);
 
       // Undo adalah PENGHAPUSAN BARIS, bukan penandaan-terbalik.
-      await _local.deleteMark(today);
-      requestRecompute();
-
-      if (row.viaClockCorrection) return const Right(null);
-
-      final uid = _auth.currentUser?.uid;
-      if (uid == null) return const Right(null);
-
-      final path = 'users/$uid/streak_marks/$today';
-      final createDibuang = await _local.purgePendingSyncFor(path);
-      // TEMUAN C1 — `createDibuang > 0` SENDIRIAN tidak cukup. Ada DUA jalur
-      // unggah yang tidak saling tahu: `markToday()` offline mengantre
-      // `create` ke `SyncQueue`, TAPI `pushPendingMarks()` (bootstrap login
-      // berikutnya) mendorong baris itu lewat `_remote.saveMark()`
-      // LANGSUNG lalu `markSynced()` — ia tidak pernah menyentuh
-      // `SyncQueue`. Kalau itu yang terjadi, dokumen remote SUDAH ADA
-      // (`row.isSynced == true`) sekalipun `create` basi masih kebetulan
-      // nangkring di antrean (mis. belum sempat diproses `SyncService`).
-      // Purge di atas membuangnya, tapi itu tak berarti "dokumen remote
-      // belum pernah ada" — jadi wajib periksa `row.isSynced` juga sebelum
-      // memutuskan delete tidak perlu diantre.
-      if (createDibuang > 0 && !row.isSynced) {
-        // Purge baru saja membuang satu-satunya `create` yang belum pernah
-        // terkirim — dokumen remote memang belum pernah ada.
+      if (row.viaClockCorrection || token == null) {
+        await _local.deleteMark(today);
+        requestRecompute();
         return const Right(null);
       }
 
-      // Sisanya: barisnya bersih dan dokumen remote memang pernah (atau
-      // mungkin pernah) tersinkron. Mengantre delete aman & idempoten —
-      // menghapus dokumen yang tak ada adalah no-op di Firestore, dan rules
-      // mengizinkannya.
-      await _local.addToSyncQueue(
-        itemId: '$today',
-        collectionPath: path,
-        data: const <String, dynamic>{},
-        operation: SyncOperation.delete,
+      // Delete SELALU diantrekan, juga saat `create`-nya masih antre atau baris
+      // belum bertanda terkirim: kiriman yang timeout bisa sampai belakangan
+      // dan menghidupkan lagi hari yang sudah dibatalkan. Menghapus dokumen
+      // yang tak ada adalah no-op di Firestore, dan rules mengizinkannya.
+      await _local.unmarkAndQueueDelete(
+        dayKey: today,
+        path: _path(token.uid, today),
+        ensureCurrent: () => _session.ensureCurrent(token),
       );
+      requestRecompute();
+      _flushNanti();
       return const Right(null);
+    } on SessionChangedException {
+      return const Right(null); // pengguna sedang keluar; tanpa galat
     } catch (e, s) {
       _logError(e, s, 'unmarkToday');
       return Left(CacheFailure('Gagal membatalkan penanda hari ini.'));
@@ -451,19 +452,25 @@ class StreakRepositoryImpl implements StreakRepository {
   /// login berikutnya; ia tidak boleh menyandera bootstrap bermenit-menit.
   static const kMaxPushPerSession = 100;
 
+  Future<void> _kirimLangsung(StreakDayMark row) => _remote
+      .saveMark(
+        StreakMarkModel(
+          dayKey: row.dayKey,
+          markedAt: row.markedAt,
+          timezone: row.timezone,
+        ),
+      )
+      .timeout(_writeTimeout);
+
   @override
   Future<int> pushPendingMarks() async {
     try {
       final token = _session.capture();
       if (token == null) return 0;
       if (!await _network.isConnected) return 0;
-      final uid = token.uid;
 
-      // `SyncQueue` membuang itemnya sendiri sesudah 7 hari
-      // (`sync_service.dart:61-77`) dan TIDAK ADA yang pernah mengantre
-      // ulang. Tanpa jalur ini, penanda yang dibuat saat offline lebih dari
-      // sepekan hilang PERMANEN begitu user logout — janji T15 hanya berlaku
-      // di test.
+      // Jaring kedua di luar `SyncQueue`: baris yang kirimannya gagal sebelum
+      // sempat diantrekan (mis. app dimatikan) hanya terjemput di sini.
       final belumNaik = await _local.readUnsyncedMarks();
       var naik = 0;
       for (final row in belumNaik.take(kMaxPushPerSession)) {
@@ -477,56 +484,25 @@ class StreakRepositoryImpl implements StreakRepository {
           if (sebelum == null || sebelum.viaClockCorrection) continue;
           if (!_session.isCurrent(token)) return naik;
 
-          await _remote.saveMark(
-            StreakMarkModel(
-              dayKey: row.dayKey,
-              markedAt: row.markedAt,
-              timezone: row.timezone,
-            ),
-          );
+          await _kirimLangsung(sebelum);
 
-          // Sapuan logout juga melenyapkan baris. Tanpa cek ini ia terbaca
-          // sebagai undo, dan dokumen akun yang baru keluar ikut dihapus.
+          // Sapuan logout juga melenyapkan baris; jangan sentuh akun lain.
           if (!_session.isCurrent(token)) return naik;
 
-          // Baca ULANG lagi sesudah unggah berhasil: undo bisa menang tepat
-          // di jendela network round-trip di atas. Tanpa ini, penanda yang
-          // baru saja diurungkan user terunggah ulang tanpa jejak apa pun
-          // yang memerintahkan penghapusannya — undo dibatalkan diam-diam.
-          final sesudah = await _local.findMark(row.dayKey);
-          if (!_session.isCurrent(token)) return naik;
-          if (sesudah == null) {
-            await _remote.deleteMark(row.dayKey);
-            continue;
-          }
-          await _local.markSynced(row.dayKey);
-
-          // TEMUAN C1 (menyeluruh) — jalur ini naik LANGSUNG lewat
-          // `_remote.saveMark()`, bukan lewat `SyncQueue`, jadi purge-
-          // sebelum-enqueue yang dipakai `markToday()`/`unmarkToday()` tidak
-          // pernah menyentuhnya. Kalau baris ini SEBELUMNYA dibuat offline,
-          // item `create` untuk path yang sama masih bisa nangkring di
-          // antrean sekarang jadi basi (dokumen remote sudah ada lewat
-          // baris di atas). Purge di sini menutup jalur kedua: tanpanya,
-          // undo berikutnya yang menemukan antrean sudah kosong (mis.
-          // `SyncService` sempat memprosesnya duluan) tidak salah kira —
-          // tapi kalau BELUM diproses, `create` basi itu tetap tak berguna
-          // menunggu di antrean sampai TTL 7 hari.
-          //
-          // TEMUAN R3 — `hanyaOperasi: SyncOperation.create` WAJIB. Purge
-          // di sini TIDAK diikuti penulisan pengganti (beda dari
-          // `markToday()`/`unmarkToday()` yang purge-lalu-langsung-menulis,
-          // self-healing). Tanpa filter, purge ini bisa memakan `delete`
-          // SAH yang baru saja diantre `unmarkToday()` — user menekan Undo
-          // TEPAT selagi `await markSynced()` di atas masih di udara (dua
-          // operasi DB terpisah, bukan satu transaksi) — dan menghapus
-          // jejak penghapusan itu: dokumen remote jadi yatim, kelas bug
-          // yang sama dengan C1, hanya lebih jarang.
-          await _local.purgePendingSyncFor(
-            'users/$uid/streak_marks/${row.dayKey}',
-            hanyaOperasi: SyncOperation.create,
+          // Nol baris = dibatalkan atau ditandai ulang selagi kiriman di udara.
+          // Pembatalannya sudah mengantrekan delete sendiri; delete kedua dari
+          // sini justru bisa menghapus tanda yang dibuat ulang.
+          final kena = await _local.markSynced(
+            row.dayKey,
+            markedAt: sebelum.markedAt,
+            buangCreate: _path(token.uid, row.dayKey),
           );
+          if (kena == 0) continue;
           naik++;
+        } on TimeoutException catch (e, s) {
+          // Baris berikutnya akan menunggu selama ini juga; sisanya menyusul.
+          _logError(e, s, 'pushPendingMarks');
+          return naik;
         } catch (e, s) {
           // Satu baris gagal tidak boleh menggagalkan sisanya. Ia tetap
           // `isSynced = false` dan dicoba lagi sesi berikutnya — itulah
@@ -543,7 +519,11 @@ class StreakRepositoryImpl implements StreakRepository {
 
   static void _logError(Object e, StackTrace stack, String konteks) {
     try {
-      FirebaseCrashlytics.instance.recordError(e, stack, reason: konteks);
+      FirebaseCrashlytics.instance.recordError(
+        tanpaIsi(e),
+        stack,
+        reason: konteks,
+      );
     } catch (_) {}
   }
 }

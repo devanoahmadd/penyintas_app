@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:drift/drift.dart' hide isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +78,7 @@ void main() {
   late _MockNetwork network;
   late _MockRemote remote;
   late ChallengeRepositoryImpl repo;
+  late int flush;
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
@@ -87,11 +91,13 @@ void main() {
     when(() => user.uid).thenReturn('uid-nyata-123');
     when(() => auth.currentUser).thenReturn(user);
 
+    flush = 0;
     repo = ChallengeRepositoryImpl(
+      requestFlush: () async => flush++,
+      writeTimeout: const Duration(milliseconds: 20),
       local: local,
       remote: remote,
       network: network,
-      auth: auth,
       session: SessionGuard(db: db, auth: auth),
       clock: FixedClock(DateTime(2026, 9, 7, 9)),
       getLimitable: _MockGetLimitable(),
@@ -353,5 +359,103 @@ void main() {
       terkirim.single.toFirestore()['updatedAt'],
       diubah.millisecondsSinceEpoch,
     );
+  });
+
+  group('kiriman langsung berbatas waktu', () {
+    Future<void> macet() => Completer<void>().future;
+    Future<List<SyncQueueData>> antrean() => db.select(db.syncQueue).get();
+    Future<bool> buat() async => (await repo.createChallenge(
+      weekKey: 20260907,
+      category: 'food',
+      targetAmount: 115000,
+      baselineAmount: 140000,
+    )).isRight();
+    setUp(() => when(() => network.isConnected).thenAnswer((_) async => true));
+
+    test('remote macet → item antre dan flush diminta', () async {
+      when(
+        () => remote.upsertChallenge(any(), any()),
+      ).thenAnswer((_) => macet());
+      expect(await buat(), isTrue);
+      expect(await antrean(), hasLength(1));
+      expect(flush, 1);
+    });
+
+    test('diubah selagi kiriman pertama menunggu → antrean berisi versi '
+        'terakhir', () async {
+      when(
+        () => remote.upsertChallenge(any(), any()),
+      ).thenAnswer((_) => macet());
+      final f = buat();
+      await untilCalled(() => remote.upsertChallenge(any(), any()));
+      // Offline: perubahan kedua antre SEBELUM kiriman pertama habis waktu.
+      when(() => network.isConnected).thenAnswer((_) async => false);
+      await repo.changeCategory(
+        weekKey: 20260907,
+        category: 'transport',
+        targetAmount: 90000,
+        baselineAmount: 120000,
+      );
+      await f;
+      final q = await antrean();
+      expect((jsonDecode(q.single.data) as Map)['category'], 'transport');
+    });
+
+    test(
+      'berubah selagi kiriman sukses di udara → tetap belum terkirim',
+      () async {
+        final kirim = Completer<void>();
+        when(
+          () => remote.upsertChallenge(any(), any()),
+        ).thenAnswer((_) => kirim.future);
+        await _tulisBarisActive(db, 20260907);
+        final f = repo.pushPendingChallenges();
+        await untilCalled(() => remote.upsertChallenge(any(), any()));
+        await db
+            .update(db.weeklyChallenges)
+            .write(
+              WeeklyChallengesCompanion(
+                updatedAt: Value(DateTime.utc(2026, 8, 25)),
+              ),
+            );
+        kirim.complete();
+        await f;
+        expect((await local.findWeek(20260907))!.isSynced, isFalse);
+      },
+    );
+
+    test('queueRow: sesi berganti → tidak ada yang antre', () async {
+      await _tulisBarisActive(db, 20260907);
+      await expectLater(
+        local.queueRow(
+          weekKey: 20260907,
+          path: 'users/u1/challenges/20260907',
+          ensureCurrent: () => throw const SessionChangedException(),
+        ),
+        throwsA(isA<SessionChangedException>()),
+      );
+      expect(await antrean(), isEmpty);
+    });
+
+    test('pushPendingChallenges: timeout pertama → berhenti', () async {
+      await _tulisBarisActive(db, 20260824);
+      await _tulisBarisActive(db, 20260831);
+      when(
+        () => remote.upsertChallenge(any(), any()),
+      ).thenAnswer((_) => macet());
+      await repo.pushPendingChallenges();
+      verify(() => remote.upsertChallenge(any(), any())).called(1);
+    });
+
+    test('pushPendingChallenges: galat biasa → tetap lanjut', () async {
+      await _tulisBarisActive(db, 20260824);
+      await _tulisBarisActive(db, 20260831);
+      var n = 0;
+      when(() => remote.upsertChallenge(any(), any())).thenAnswer((_) async {
+        if (n++ == 0) throw Exception('x');
+      });
+      await repo.pushPendingChallenges();
+      expect((await local.pendingRows()).map((r) => r.weekKey), [20260824]);
+    });
   });
 }

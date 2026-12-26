@@ -9,7 +9,6 @@ abstract class StreakMarkRemoteDatasource {
   /// GoalRemoteDatasource — read tak melempar auth).
   Future<List<StreakMarkModel>> getMarks({int sinceDayKey});
   Future<void> saveMark(StreakMarkModel mark);
-  Future<void> deleteMark(int dayKey);
 }
 
 class StreakMarkRemoteDatasourceImpl implements StreakMarkRemoteDatasource {
@@ -70,17 +69,6 @@ class StreakMarkRemoteDatasourceImpl implements StreakMarkRemoteDatasource {
               updatedAtMs: DateTime.now().millisecondsSinceEpoch,
             ),
           );
-    } catch (e, stack) {
-      _logError(e, stack);
-      throw ServerException(e.toString());
-    }
-  }
-
-  @override
-  Future<void> deleteMark(int dayKey) async {
-    final uid = _uid;
-    try {
-      await _col(uid).doc(dayKey.toString()).delete();
     } catch (e, stack) {
       _logError(e, stack);
       throw ServerException(e.toString());
