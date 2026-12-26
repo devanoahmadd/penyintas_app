@@ -11,6 +11,7 @@ import 'package:penyintas_app/core/database/app_database.dart';
 import 'package:penyintas_app/core/network/network_info.dart';
 import 'package:penyintas_app/core/sync/sync_dispatcher.dart';
 import 'package:penyintas_app/core/sync/sync_service.dart';
+import 'package:penyintas_app/features/challenge/domain/entities/challenge_status.dart';
 
 class _Net extends Mock implements NetworkInfo {}
 
@@ -42,6 +43,7 @@ void main() {
     Future<void> Function(SyncQueueData, FirebaseFirestore) dispatch, {
     FirebaseFirestore? fs,
     bool Function(String uid)? isHeld,
+    Duration? batas,
   }) => SyncService(
     db: db,
     networkInfo: net,
@@ -49,6 +51,7 @@ void main() {
     firestore: fs ?? _Fs(),
     dispatchFn: dispatch,
     recordError: (e, _) => dicatat.add(e),
+    dispatchTimeout: batas ?? const Duration(seconds: 30),
     isHeld: isHeld,
   );
 
@@ -57,13 +60,14 @@ void main() {
     String path, {
     SyncOperation op = SyncOperation.create,
     DateTime? createdAt,
+    String? data,
   }) => db
       .into(db.syncQueue)
       .insert(
         SyncQueueCompanion.insert(
           itemId: itemId,
           collectionPath: path,
-          data: '{"id":"$itemId"}',
+          data: data ?? '{"id":"$itemId"}',
           operation: op,
           createdAt: createdAt ?? DateTime.now(),
         ),
@@ -207,35 +211,7 @@ void main() {
     );
   });
 
-  group('K2c — umur & galat permanen', () {
-    test(
-      'T8.8 · item path split berumur 8 hari TIDAK dibuang; path lain tetap ber-TTL',
-      () async {
-        final tua = DateTime.now().subtract(const Duration(days: 8));
-        await antre('s', 'users/u1/splits/s', createdAt: tua);
-        await antre('t', 'users/u1/transactions/split_s', createdAt: tua);
-        await antre('g', 'users/u1/goals/g', createdAt: tua);
-        await svc((_, _) async => throw Exception('putus')).requestFlush();
-        expect((await sisa()).map((e) => e.itemId).toSet(), {'s', 't'});
-      },
-    );
-
-    test(
-      'T8.9 · invalid-argument di path split → dibuang + dicatat; di path lain → tetap',
-      () async {
-        await antre('s', 'users/u1/splits/s');
-        await antre('g', 'users/u1/goals/g');
-        await svc(
-          (_, _) async => throw FirebaseException(
-            plugin: 'cloud_firestore',
-            code: 'invalid-argument',
-          ),
-        ).requestFlush();
-        expect((await sisa()).map((e) => e.itemId), ['g']);
-        expect(dicatat, hasLength(2)); // pembuangan s + galat pertama g
-      },
-    );
-
+  group('K2c — galat path split', () {
     test(
       'T8.10 · permission-denied (App Check) & galat jaringan di path split → TETAP (Rev 11, E32)',
       () async {
@@ -344,69 +320,26 @@ void main() {
     expect(await s.hasPendingItems(), isTrue);
   });
 
-  test(
-    'T8.17 · V16: dispatch menggantung → habis waktu = transien; requestFlush SELESAI; path lain tetap jalan',
-    () async {
-      final terkirim = <String>[];
-      final s = SyncService(
-        db: db,
-        networkInfo: net,
-        auth: auth,
-        firestore: _Fs(),
-        // Jaringan "tersambung" tapi paket dibuang: Future set() tak pernah selesai.
-        dispatchFn: (item, _) => item.itemId == 'macet'
-            ? Completer<void>().future
-            : Future(() => terkirim.add(item.itemId)),
-        recordError: (e, _) => dicatat.add(e),
-        dispatchTimeout: const Duration(milliseconds: 50),
-      );
-      await antre('macet', 'users/u1/splits/macet');
-      await antre('macet', 'users/u1/splits/macet', op: SyncOperation.delete);
-      await antre('lain', 'users/u1/goals/lain');
-      await s.requestFlush(); // tanpa timeout V16 baris ini tak pernah selesai
-      expect(terkirim, ['lain']);
-      expect((await sisa()).map((e) => e.operation), [
-        SyncOperation.create,
-        SyncOperation.delete,
-      ]); // K2a menahan delete
-      expect(
-        dicatat.single.toString(),
-        'Bad state: galat tanpa isi: TimeoutException',
-      );
-    },
-  );
-
   // Penjaga irisan: tiap cabang di bawah tak terkunci test plan T8.1–T8.18
   // (sabotase cermin-nya tetap hijau tanpa test ini).
   group('Irisan — penjaga sabotase cermin', () {
-    test(
-      'T8.19 · K2a×K2c: item yang DIBUANG (invalid-argument split, ArgumentError) '
-      'TIDAK menahan path-nya — item berikut ber-path sama tetap terkirim',
-      () async {
-        final percobaan = <String>[];
-        await antre('X', 'users/u1/splits/X');
-        await antre('X', 'users/u1/splits/X', op: SyncOperation.delete);
-        await antre('M', 'users/u1/goals/M');
-        await antre('M', 'users/u1/goals/M', op: SyncOperation.update);
-        await svc((item, _) async {
-          percobaan.add('${item.operation.name}:${item.itemId}');
-          if (item.operation != SyncOperation.create) return;
-          if (item.itemId == 'X') {
-            throw FirebaseException(
-              plugin: 'cloud_firestore',
-              code: 'invalid-argument',
-            );
-          }
+    test('T8.19 · item yang DIBUANG (ArgumentError) TIDAK menahan path-nya — '
+        'item berikut ber-path sama tetap terkirim', () async {
+      final percobaan = <String>[];
+      await antre('M', 'users/u1/goals/M');
+      await antre('M', 'users/u1/goals/M', op: SyncOperation.update);
+      await svc((item, _) async {
+        percobaan.add('${item.operation.name}:${item.itemId}');
+        if (item.operation == SyncOperation.create) {
           throw ArgumentError('rusak');
-        }).requestFlush();
-        expect(percobaan, ['create:X', 'delete:X', 'create:M', 'update:M']);
-        expect(await sisa(), isEmpty);
-        expect(dicatat.map((e) => e.toString()), [
-          'Exception: SyncQueue item split ditolak permanen (invalid-argument), dibuang: X',
-          'Exception: SyncQueue item malformed, dibuang: M — rusak',
-        ]);
-      },
-    );
+        }
+      }).requestFlush();
+      expect(percobaan, ['create:M', 'update:M']);
+      expect(await sisa(), isEmpty);
+      expect(dicatat.map((e) => e.toString()), [
+        'Exception: SyncQueue item malformed, dibuang: M — rusak',
+      ]);
+    });
 
     test(
       'T8.20 · K2a×K2c: permission-denied di path split TETAP & MENAHAN item '
@@ -455,7 +388,8 @@ void main() {
       await antre('macet', 'users/u1/splits/macet', op: SyncOperation.delete);
       await s.requestFlush();
       await s.requestFlush();
-      expect(percobaan, ['create:macet', 'create:macet']);
+      // Kiriman yang sama ditunggu ulang, bukan dikirim sebagai salinan.
+      expect(percobaan, ['create:macet']);
       expect((await sisa()).map((e) => e.operation), [
         SyncOperation.create,
         SyncOperation.delete,
@@ -521,7 +455,9 @@ void main() {
         db.sessionSealed = true;
       }).requestFlush();
       expect(dikirim, ['a']);
-      expect((await sisa()).map((i) => i.itemId), ['b']);
+      // Database yang tersegel tidak ditulis sama sekali: 'a' ikut tersisa.
+      // Mengirimnya ulang aman, karena set dan delete idempoten.
+      expect((await sisa()).map((i) => i.itemId), ['a', 'b']);
     });
 
     test('akun berganti di tengah putaran → item berikutnya tidak '
@@ -544,6 +480,304 @@ void main() {
       ).requestFlush();
       expect(dikirim, isEmpty);
       expect(await sisa(), hasLength(2));
+    });
+  });
+
+  group('nasib item', () {
+    const sesaat = Duration(milliseconds: 20);
+    FirebaseException galat(String kode) =>
+        FirebaseException(plugin: 'cloud_firestore', code: kode);
+    Future<void> macet() => Completer<void>().future;
+    String pathTantangan(int minggu) => 'users/u1/challenges/$minggu';
+
+    test('item berumur 30 hari → tetap dikirim', () async {
+      await antre(
+        'a',
+        'users/u1/goals/a',
+        createdAt: DateTime.now().subtract(const Duration(days: 30)),
+      );
+      final kirim = <String>[];
+      await svc((i, _) async => kirim.add(i.itemId)).requestFlush();
+      expect(kirim, ['a']);
+      expect(await sisa(), isEmpty);
+    });
+
+    test('timeout di item pertama → item path lain tidak dikirim di putaran '
+        'itu', () async {
+      await antre('a', 'users/u1/goals/a');
+      await antre('b', 'users/u1/goals/b');
+      final kirim = <String>[];
+      await svc((i, _) {
+        kirim.add(i.itemId);
+        return macet();
+      }, batas: sesaat).requestFlush();
+      expect(kirim, ['a']);
+      expect(await sisa(), hasLength(2));
+      expect(
+        dicatat.single.toString(),
+        'Bad state: galat tanpa isi: TimeoutException',
+      );
+    });
+
+    for (final kode in [
+      'unavailable',
+      'deadline-exceeded',
+      'resource-exhausted',
+      'unauthenticated',
+    ]) {
+      test('$kode → putaran berhenti, semua item tetap ada', () async {
+        await antre('a', 'users/u1/goals/a');
+        await antre('b', 'users/u1/goals/b');
+        final kirim = <String>[];
+        await svc((i, _) async {
+          kirim.add(i.itemId);
+          throw galat(kode);
+        }).requestFlush();
+        expect(kirim, ['a']);
+        expect(await sisa(), hasLength(2));
+      });
+    }
+
+    for (final kode in ['permission-denied', 'invalid-argument', 'internal']) {
+      test('$kode → path sama tertahan, path lain terkirim, dicatat '
+          'sekali', () async {
+        await antre('a', 'users/u1/goals/a');
+        await antre('a', 'users/u1/goals/a', op: SyncOperation.update);
+        await antre('b', 'users/u1/goals/b');
+        final kirim = <String>[];
+        final s = svc((i, _) async {
+          kirim.add(i.itemId);
+          if (i.itemId == 'a') throw galat(kode);
+        });
+        await s.requestFlush();
+        expect(kirim, ['a', 'b']);
+        expect(await sisa(), hasLength(2));
+        await s.requestFlush();
+        expect(dicatat, hasLength(1));
+      });
+    }
+
+    test('split invalid-argument → disimpan', () async {
+      await antre('s1', 'users/u1/splits/s1');
+      await svc((_, _) async => throw galat('invalid-argument')).requestFlush();
+      expect(await sisa(), hasLength(1));
+    });
+
+    test('item milik uid lain → tidak dikirim, tidak dihapus', () async {
+      await antre('a', 'users/u2/goals/a');
+      await antre('b', 'users/u11/goals/b');
+      var n = 0;
+      await svc((_, _) async => n++).requestFlush();
+      expect(n, 0);
+      expect(await sisa(), hasLength(2));
+    });
+
+    test('timeout lalu putaran baru → dispatch dipanggil sekali untuk item '
+        'itu', () async {
+      await antre('a', 'users/u1/goals/a');
+      var n = 0;
+      final s = svc((_, _) {
+        n++;
+        return macet();
+      }, batas: sesaat);
+      await s.requestFlush();
+      await s.requestFlush();
+      expect(n, 1);
+    });
+
+    test('kiriman terlambat sukses → item terhapus dan transaksi bertanda '
+        'terkirim', () async {
+      await sisipTx('t1');
+      await antre('t1', 'users/u1/transactions/t1');
+      final c = Completer<void>();
+      await svc((_, _) => c.future, batas: sesaat).requestFlush();
+      expect((await tx('t1')).isSynced, isFalse);
+      c.complete();
+      await pumpEventQueue();
+      expect(await sisa(), isEmpty);
+      expect((await tx('t1')).isSynced, isTrue);
+    });
+
+    test('kiriman terlambat sukses → sisa antrean ikut dikirim', () async {
+      await antre('a', 'users/u1/goals/a');
+      await antre('b', 'users/u1/goals/b');
+      final c = Completer<void>();
+      await svc(
+        (i, _) => i.itemId == 'a' ? c.future : Future.value(),
+        batas: sesaat,
+      ).requestFlush();
+      c.complete();
+      await pumpEventQueue();
+      expect(await sisa(), isEmpty);
+    });
+
+    for (final cara in ['epoch', 'uid', 'ditahan']) {
+      test('kiriman terlambat sukses sesudah $cara berganti → tidak menulis '
+          'apa pun', () async {
+        await antre('a', 'users/u1/goals/a');
+        final lama = (await sisa()).single.id;
+        final c = Completer<void>();
+        var ditahan = false;
+        await svc(
+          (_, _) => c.future,
+          batas: sesaat,
+          isHeld: (_) => ditahan,
+        ).requestFlush();
+        switch (cara) {
+          case 'epoch': // akun yang sama masuk lagi: hanya epoch yang berbeda
+            await db.clearAllLocalData();
+            db.openSessionSeal();
+            await db
+                .into(db.syncQueue)
+                .insert(
+                  SyncQueueCompanion.insert(
+                    id: Value(lama),
+                    itemId: 'baru',
+                    collectionPath: 'users/u1/goals/a',
+                    data: '{}',
+                    operation: SyncOperation.create,
+                    createdAt: DateTime.now(),
+                  ),
+                );
+          case 'uid':
+            final u2 = _User();
+            when(() => u2.uid).thenReturn('u2');
+            when(() => auth.currentUser).thenReturn(u2);
+          case 'ditahan':
+            ditahan = true;
+        }
+        c.complete();
+        await pumpEventQueue();
+        expect(await sisa(), hasLength(1));
+      });
+    }
+
+    test('kiriman terlambat ditolak → dicatat, item disimpan, dikirim ulang di '
+        'putaran berikutnya', () async {
+      await antre('a', 'users/u1/goals/a');
+      final c = Completer<void>();
+      var n = 0;
+      final s = svc(
+        (_, _) => n++ == 0 ? c.future : Future.value(),
+        batas: sesaat,
+      );
+      await s.requestFlush();
+      dicatat.clear();
+      c.completeError(galat('permission-denied'));
+      await pumpEventQueue();
+      expect(n, 1);
+      expect(dicatat, hasLength(1));
+      expect(await sisa(), hasLength(1));
+      await s.requestFlush();
+      expect(n, 2);
+      expect(await sisa(), isEmpty);
+    });
+
+    test('diubah selagi dikirim → isSynced tetap false sampai item kedua '
+        'terkirim', () async {
+      await sisipTx('t1');
+      await antre('t1', 'users/u1/transactions/t1');
+      final tanda = <bool>[];
+      final s = svc((i, _) async {
+        tanda.add((await tx('t1')).isSynced);
+        if (tanda.length == 1) {
+          await antre(
+            't1',
+            'users/u1/transactions/t1',
+            op: SyncOperation.update,
+          );
+        }
+      });
+      await s.requestFlush();
+      await s.requestFlush();
+      expect(tanda, [false, false]);
+      expect((await tx('t1')).isSynced, isTrue);
+    });
+
+    test('createdAt mundur → urutan kirim menurut id', () async {
+      await antre('a', 'users/u1/goals/a', createdAt: DateTime(2026, 9, 2));
+      await antre('b', 'users/u1/goals/b', createdAt: DateTime(2026, 9, 1));
+      final kirim = <String>[];
+      await svc((i, _) async => kirim.add(i.itemId)).requestFlush();
+      expect(kirim, ['a', 'b']);
+    });
+
+    for (final (selisih, hasil) in [(0, true), (1, false)]) {
+      test('streak: markedAt berselisih $selisih detik → isSynced '
+          '$hasil', () async {
+        final kirim = DateTime.utc(2026, 9, 3, 10, 0, 0, 456); // ada milidetik
+        await db
+            .into(db.streakDayMarks)
+            .insert(
+              StreakDayMarksCompanion.insert(
+                dayKey: const Value(20260903),
+                markedAt: kirim.add(Duration(seconds: selisih)),
+                timezone: 'WIB',
+              ),
+            );
+        await antre(
+          '20260903',
+          'users/u1/streak_marks/20260903',
+          data: '{"markedAt":${kirim.millisecondsSinceEpoch}}',
+        );
+        await svc((_, _) async {}).requestFlush();
+        expect(
+          (await db.select(db.streakDayMarks).getSingle()).isSynced,
+          hasil,
+        );
+      });
+
+      test('tantangan: updatedAt berselisih $selisih detik → isSynced '
+          '$hasil', () async {
+        final kirim = DateTime.utc(2026, 9, 3, 10);
+        await db
+            .into(db.weeklyChallenges)
+            .insert(
+              WeeklyChallengesCompanion.insert(
+                weekKey: const Value(20260831),
+                status: ChallengeStatus.active,
+                timezone: 'WIB',
+                createdAt: kirim,
+                updatedAt: kirim.add(Duration(seconds: selisih)),
+              ),
+            );
+        await antre(
+          '20260831',
+          pathTantangan(20260831),
+          data: '{"updatedAt":${kirim.millisecondsSinceEpoch}}',
+        );
+        await svc((_, _) async {}).requestFlush();
+        expect(
+          (await db.select(db.weeklyChallenges).getSingle()).isSynced,
+          hasil,
+        );
+      });
+    }
+
+    test('item dibuang sebelum gilirannya → tidak dikirim', () async {
+      await antre('a', 'users/u1/goals/a');
+      await antre(
+        '20260903',
+        'users/u1/streak_marks/20260903',
+        op: SyncOperation.delete,
+      );
+      final kirim = <String>[];
+      await svc((i, _) async {
+        kirim.add(i.itemId);
+        await (db.delete(
+          db.syncQueue,
+        )..where((t) => t.itemId.equals('20260903'))).go();
+      }).requestFlush();
+      expect(kirim, ['a']);
+    });
+
+    test('item di-purge selagi dikirim → tidak menandai apa pun', () async {
+      await sisipTx('t1');
+      await antre('t1', 'users/u1/transactions/t1');
+      await svc((_, _) async {
+        await db.delete(db.syncQueue).go();
+      }).requestFlush();
+      expect((await tx('t1')).isSynced, isFalse);
     });
   });
 }

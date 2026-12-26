@@ -12,11 +12,8 @@ FirestoreOp toFirestoreOp(SyncQueueData item) {
   // Guard #252: wajib doc path penuh ter-resolve (users/<uid>/<koleksi>/<docId>).
   // Placeholder '{uid}', path collection (segmen ganjil), atau segmen kosong =
   // item salah bentuk — gagal-cepat agar terdeteksi saat development, lalu
-  // di-PURGE oleh SyncService (bukan diam-diam retry sampai TTL 7 hari).
-  final segments = path.split('/');
-  if (path.contains('{') ||
-      segments.length.isOdd ||
-      segments.any((s) => s.isEmpty)) {
+  // di-PURGE oleh SyncService.
+  if (isMalformedSyncPath(path)) {
     throw ArgumentError.value(
       path,
       'collectionPath',

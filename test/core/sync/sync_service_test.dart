@@ -148,7 +148,7 @@ void main() {
             .insert(
               SyncQueueCompanion.insert(
                 itemId: 'second',
-                collectionPath: 'p/second',
+                collectionPath: 'users/uid-test/goals/second',
                 data: '{}',
                 operation: SyncOperation.create,
                 createdAt: t2,
@@ -159,7 +159,7 @@ void main() {
             .insert(
               SyncQueueCompanion.insert(
                 itemId: 'first',
-                collectionPath: 'p/first',
+                collectionPath: 'users/uid-test/goals/first',
                 data: '{}',
                 operation: SyncOperation.create,
                 createdAt: t1,
