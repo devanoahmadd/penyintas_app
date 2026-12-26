@@ -128,6 +128,11 @@ class Transactions extends Table {
   // yang stabil — BERBEDA dari sourceBillId (PK int lokal): field ini ikut
   // ke Firestore (§6.5). Invarian: txId == 'split_' + sourceSplitId.
   TextColumn get sourceSplitId => text().nullable()();
+  // Identitas cloud goal dan tagihan yang tertaut (schemaVersion 18): doc ID
+  // Firestore-nya. IKUT ke Firestore, berbeda dari goalId dan sourceBillId yang
+  // hanya bermakna di HP ini. Diisi hanya lewat `withCloudLinks`.
+  TextColumn get goalCloudId => text().nullable()();
+  TextColumn get sourceBillCloudId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {txId};
@@ -391,7 +396,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -778,6 +783,27 @@ class AppDatabase extends _$AppDatabase {
           'CREATE INDEX IF NOT EXISTS idx_transactions_source_split_id '
           'ON transactions (source_split_id)',
         );
+      }
+      if (from < 18) {
+        // Identitas cloud goal dan tagihan di transaksi. Baris lama dibiarkan
+        // kosong. Drift tak membungkus onUpgrade dalam transaksi, jadi dibungkus
+        // di sini: app yang mati di tengahnya tidak meninggalkan skema setengah
+        // jadi. Pemeriksaan kolom membuatnya tetap aman diulang bila
+        // user_version belum sempat naik.
+        await transaction(() async {
+          final kolomTx = {
+            for (final r in await customSelect(
+              "PRAGMA table_info('transactions')",
+            ).get())
+              r.read<String>('name'),
+          };
+          for (final kolom in ['goal_cloud_id', 'source_bill_cloud_id']) {
+            if (kolomTx.contains(kolom)) continue;
+            await customStatement(
+              'ALTER TABLE transactions ADD COLUMN $kolom TEXT',
+            );
+          }
+        });
       }
     },
   );

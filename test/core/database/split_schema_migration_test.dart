@@ -133,7 +133,7 @@ void main() {
             .map((r) => r['name'] as String)
             .where((n) => n == 'source_split_id');
         expect(cols, hasLength(1));
-        expect(raw.select('PRAGMA user_version').first.values.first, 17);
+        expect(raw.select('PRAGMA user_version').first.values.first, 18);
       },
     );
 
@@ -152,8 +152,8 @@ void main() {
     setUp(() => db = AppDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
 
-    test('T1.5 · schemaVersion = 17', () {
-      expect(db.schemaVersion, 17);
+    test('T1.5 · schemaVersion = 18', () {
+      expect(db.schemaVersion, 18);
     });
 
     test('T1.6 · instal baru juga mendapat index source_split_id', () async {

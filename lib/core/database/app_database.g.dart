@@ -1893,6 +1893,29 @@ class $TransactionsTable extends Transactions
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _goalCloudIdMeta = const VerificationMeta(
+    'goalCloudId',
+  );
+  @override
+  late final GeneratedColumn<String> goalCloudId = GeneratedColumn<String>(
+    'goal_cloud_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceBillCloudIdMeta = const VerificationMeta(
+    'sourceBillCloudId',
+  );
+  @override
+  late final GeneratedColumn<String> sourceBillCloudId =
+      GeneratedColumn<String>(
+        'source_bill_cloud_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     txId,
@@ -1909,6 +1932,8 @@ class $TransactionsTable extends Transactions
     goalId,
     sourceBillId,
     sourceSplitId,
+    goalCloudId,
+    sourceBillCloudId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2026,6 +2051,24 @@ class $TransactionsTable extends Transactions
         ),
       );
     }
+    if (data.containsKey('goal_cloud_id')) {
+      context.handle(
+        _goalCloudIdMeta,
+        goalCloudId.isAcceptableOrUnknown(
+          data['goal_cloud_id']!,
+          _goalCloudIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('source_bill_cloud_id')) {
+      context.handle(
+        _sourceBillCloudIdMeta,
+        sourceBillCloudId.isAcceptableOrUnknown(
+          data['source_bill_cloud_id']!,
+          _sourceBillCloudIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2091,6 +2134,14 @@ class $TransactionsTable extends Transactions
         DriftSqlType.string,
         data['${effectivePrefix}source_split_id'],
       ),
+      goalCloudId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}goal_cloud_id'],
+      ),
+      sourceBillCloudId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_bill_cloud_id'],
+      ),
     );
   }
 
@@ -2115,6 +2166,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
   final int? goalId;
   final int? sourceBillId;
   final String? sourceSplitId;
+  final String? goalCloudId;
+  final String? sourceBillCloudId;
   const Transaction({
     required this.txId,
     required this.amount,
@@ -2130,6 +2183,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     this.goalId,
     this.sourceBillId,
     this.sourceSplitId,
+    this.goalCloudId,
+    this.sourceBillCloudId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2158,6 +2213,12 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     if (!nullToAbsent || sourceSplitId != null) {
       map['source_split_id'] = Variable<String>(sourceSplitId);
     }
+    if (!nullToAbsent || goalCloudId != null) {
+      map['goal_cloud_id'] = Variable<String>(goalCloudId);
+    }
+    if (!nullToAbsent || sourceBillCloudId != null) {
+      map['source_bill_cloud_id'] = Variable<String>(sourceBillCloudId);
+    }
     return map;
   }
 
@@ -2185,6 +2246,12 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       sourceSplitId: sourceSplitId == null && nullToAbsent
           ? const Value.absent()
           : Value(sourceSplitId),
+      goalCloudId: goalCloudId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(goalCloudId),
+      sourceBillCloudId: sourceBillCloudId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceBillCloudId),
     );
   }
 
@@ -2208,6 +2275,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       goalId: serializer.fromJson<int?>(json['goalId']),
       sourceBillId: serializer.fromJson<int?>(json['sourceBillId']),
       sourceSplitId: serializer.fromJson<String?>(json['sourceSplitId']),
+      goalCloudId: serializer.fromJson<String?>(json['goalCloudId']),
+      sourceBillCloudId: serializer.fromJson<String?>(
+        json['sourceBillCloudId'],
+      ),
     );
   }
   @override
@@ -2228,6 +2299,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'goalId': serializer.toJson<int?>(goalId),
       'sourceBillId': serializer.toJson<int?>(sourceBillId),
       'sourceSplitId': serializer.toJson<String?>(sourceSplitId),
+      'goalCloudId': serializer.toJson<String?>(goalCloudId),
+      'sourceBillCloudId': serializer.toJson<String?>(sourceBillCloudId),
     };
   }
 
@@ -2246,6 +2319,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     Value<int?> goalId = const Value.absent(),
     Value<int?> sourceBillId = const Value.absent(),
     Value<String?> sourceSplitId = const Value.absent(),
+    Value<String?> goalCloudId = const Value.absent(),
+    Value<String?> sourceBillCloudId = const Value.absent(),
   }) => Transaction(
     txId: txId ?? this.txId,
     amount: amount ?? this.amount,
@@ -2263,6 +2338,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     sourceSplitId: sourceSplitId.present
         ? sourceSplitId.value
         : this.sourceSplitId,
+    goalCloudId: goalCloudId.present ? goalCloudId.value : this.goalCloudId,
+    sourceBillCloudId: sourceBillCloudId.present
+        ? sourceBillCloudId.value
+        : this.sourceBillCloudId,
   );
   Transaction copyWithCompanion(TransactionsCompanion data) {
     return Transaction(
@@ -2284,6 +2363,12 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       sourceSplitId: data.sourceSplitId.present
           ? data.sourceSplitId.value
           : this.sourceSplitId,
+      goalCloudId: data.goalCloudId.present
+          ? data.goalCloudId.value
+          : this.goalCloudId,
+      sourceBillCloudId: data.sourceBillCloudId.present
+          ? data.sourceBillCloudId.value
+          : this.sourceBillCloudId,
     );
   }
 
@@ -2303,7 +2388,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('updatedAt: $updatedAt, ')
           ..write('goalId: $goalId, ')
           ..write('sourceBillId: $sourceBillId, ')
-          ..write('sourceSplitId: $sourceSplitId')
+          ..write('sourceSplitId: $sourceSplitId, ')
+          ..write('goalCloudId: $goalCloudId, ')
+          ..write('sourceBillCloudId: $sourceBillCloudId')
           ..write(')'))
         .toString();
   }
@@ -2324,6 +2411,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     goalId,
     sourceBillId,
     sourceSplitId,
+    goalCloudId,
+    sourceBillCloudId,
   );
   @override
   bool operator ==(Object other) =>
@@ -2342,7 +2431,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.updatedAt == this.updatedAt &&
           other.goalId == this.goalId &&
           other.sourceBillId == this.sourceBillId &&
-          other.sourceSplitId == this.sourceSplitId);
+          other.sourceSplitId == this.sourceSplitId &&
+          other.goalCloudId == this.goalCloudId &&
+          other.sourceBillCloudId == this.sourceBillCloudId);
 }
 
 class TransactionsCompanion extends UpdateCompanion<Transaction> {
@@ -2360,6 +2451,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<int?> goalId;
   final Value<int?> sourceBillId;
   final Value<String?> sourceSplitId;
+  final Value<String?> goalCloudId;
+  final Value<String?> sourceBillCloudId;
   final Value<int> rowid;
   const TransactionsCompanion({
     this.txId = const Value.absent(),
@@ -2376,6 +2469,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.goalId = const Value.absent(),
     this.sourceBillId = const Value.absent(),
     this.sourceSplitId = const Value.absent(),
+    this.goalCloudId = const Value.absent(),
+    this.sourceBillCloudId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TransactionsCompanion.insert({
@@ -2393,6 +2488,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.goalId = const Value.absent(),
     this.sourceBillId = const Value.absent(),
     this.sourceSplitId = const Value.absent(),
+    this.goalCloudId = const Value.absent(),
+    this.sourceBillCloudId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : txId = Value(txId),
        amount = Value(amount),
@@ -2416,6 +2513,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<int>? goalId,
     Expression<int>? sourceBillId,
     Expression<String>? sourceSplitId,
+    Expression<String>? goalCloudId,
+    Expression<String>? sourceBillCloudId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2433,6 +2532,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (goalId != null) 'goal_id': goalId,
       if (sourceBillId != null) 'source_bill_id': sourceBillId,
       if (sourceSplitId != null) 'source_split_id': sourceSplitId,
+      if (goalCloudId != null) 'goal_cloud_id': goalCloudId,
+      if (sourceBillCloudId != null) 'source_bill_cloud_id': sourceBillCloudId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2452,6 +2553,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<int?>? goalId,
     Value<int?>? sourceBillId,
     Value<String?>? sourceSplitId,
+    Value<String?>? goalCloudId,
+    Value<String?>? sourceBillCloudId,
     Value<int>? rowid,
   }) {
     return TransactionsCompanion(
@@ -2469,6 +2572,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       goalId: goalId ?? this.goalId,
       sourceBillId: sourceBillId ?? this.sourceBillId,
       sourceSplitId: sourceSplitId ?? this.sourceSplitId,
+      goalCloudId: goalCloudId ?? this.goalCloudId,
+      sourceBillCloudId: sourceBillCloudId ?? this.sourceBillCloudId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2518,6 +2623,12 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     if (sourceSplitId.present) {
       map['source_split_id'] = Variable<String>(sourceSplitId.value);
     }
+    if (goalCloudId.present) {
+      map['goal_cloud_id'] = Variable<String>(goalCloudId.value);
+    }
+    if (sourceBillCloudId.present) {
+      map['source_bill_cloud_id'] = Variable<String>(sourceBillCloudId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2541,6 +2652,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('goalId: $goalId, ')
           ..write('sourceBillId: $sourceBillId, ')
           ..write('sourceSplitId: $sourceSplitId, ')
+          ..write('goalCloudId: $goalCloudId, ')
+          ..write('sourceBillCloudId: $sourceBillCloudId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -9196,6 +9309,8 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<int?> goalId,
       Value<int?> sourceBillId,
       Value<String?> sourceSplitId,
+      Value<String?> goalCloudId,
+      Value<String?> sourceBillCloudId,
       Value<int> rowid,
     });
 typedef $$TransactionsTableUpdateCompanionBuilder =
@@ -9214,6 +9329,8 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<int?> goalId,
       Value<int?> sourceBillId,
       Value<String?> sourceSplitId,
+      Value<String?> goalCloudId,
+      Value<String?> sourceBillCloudId,
       Value<int> rowid,
     });
 
@@ -9293,6 +9410,16 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<String> get sourceSplitId => $composableBuilder(
     column: $table.sourceSplitId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get goalCloudId => $composableBuilder(
+    column: $table.goalCloudId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceBillCloudId => $composableBuilder(
+    column: $table.sourceBillCloudId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -9375,6 +9502,16 @@ class $$TransactionsTableOrderingComposer
     column: $table.sourceSplitId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get goalCloudId => $composableBuilder(
+    column: $table.goalCloudId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceBillCloudId => $composableBuilder(
+    column: $table.sourceBillCloudId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TransactionsTableAnnotationComposer
@@ -9431,6 +9568,16 @@ class $$TransactionsTableAnnotationComposer
     column: $table.sourceSplitId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get goalCloudId => $composableBuilder(
+    column: $table.goalCloudId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sourceBillCloudId => $composableBuilder(
+    column: $table.sourceBillCloudId,
+    builder: (column) => column,
+  );
 }
 
 class $$TransactionsTableTableManager
@@ -9478,6 +9625,8 @@ class $$TransactionsTableTableManager
                 Value<int?> goalId = const Value.absent(),
                 Value<int?> sourceBillId = const Value.absent(),
                 Value<String?> sourceSplitId = const Value.absent(),
+                Value<String?> goalCloudId = const Value.absent(),
+                Value<String?> sourceBillCloudId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion(
                 txId: txId,
@@ -9494,6 +9643,8 @@ class $$TransactionsTableTableManager
                 goalId: goalId,
                 sourceBillId: sourceBillId,
                 sourceSplitId: sourceSplitId,
+                goalCloudId: goalCloudId,
+                sourceBillCloudId: sourceBillCloudId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -9512,6 +9663,8 @@ class $$TransactionsTableTableManager
                 Value<int?> goalId = const Value.absent(),
                 Value<int?> sourceBillId = const Value.absent(),
                 Value<String?> sourceSplitId = const Value.absent(),
+                Value<String?> goalCloudId = const Value.absent(),
+                Value<String?> sourceBillCloudId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion.insert(
                 txId: txId,
@@ -9528,6 +9681,8 @@ class $$TransactionsTableTableManager
                 goalId: goalId,
                 sourceBillId: sourceBillId,
                 sourceSplitId: sourceSplitId,
+                goalCloudId: goalCloudId,
+                sourceBillCloudId: sourceBillCloudId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
