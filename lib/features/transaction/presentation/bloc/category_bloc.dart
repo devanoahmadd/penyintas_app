@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:penyintas_app/core/error/failures.dart';
 import 'package:penyintas_app/core/usecases/usecase.dart';
 import 'package:penyintas_app/features/transaction/domain/entities/category_entity.dart';
 import 'package:penyintas_app/features/transaction/domain/usecases/create_category_usecase.dart';
@@ -70,7 +71,7 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
 
     final result = await _createCategory(entityWithSort);
     await result.fold(
-      (f) async => emit(CategoryError(f.message)),
+      (f) async => emit(_gagal(f, current)),
       (_) async => _reloadWith(emit, successType: CategorySuccessType.created),
     );
   }
@@ -84,7 +85,7 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
 
     final result = await _updateCategory(event.category);
     await result.fold(
-      (f) async => emit(CategoryError(f.message)),
+      (f) async => emit(_gagal(f, current)),
       (_) async => _reloadWith(emit, successType: CategorySuccessType.updated),
     );
   }
@@ -103,10 +104,17 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
       DeleteCategoryParams(slug: event.slug, isBuiltIn: category.isBuiltIn),
     );
     await result.fold(
-      (f) async => emit(CategoryError(f.message)),
+      (f) async => emit(_gagal(f, current)),
       (_) async => _reloadWith(emit, successType: CategorySuccessType.deleted),
     );
   }
+
+  /// Sesi berganti bukan galat: pengguna sedang keluar, jadi daftarnya cukup
+  /// kembali seperti semula.
+  CategoryState _gagal(Failure f, List<CategoryEntity> current) =>
+      f is SessionChangedFailure
+      ? CategoryLoaded(categories: current, actionCancelled: true)
+      : CategoryError(f.message);
 
   Future<void> _reloadWith(
     Emitter<CategoryState> emit, {

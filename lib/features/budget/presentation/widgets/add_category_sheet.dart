@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:penyintas_app/core/l10n/app_localizations.dart';
 import 'package:penyintas_app/core/theme/app_colors.dart';
@@ -19,6 +20,8 @@ class AddCategorySheet extends StatefulWidget {
 }
 
 class _AddCategorySheetState extends State<AddCategorySheet> {
+  static const _panjangNama = 40;
+
   late final TextEditingController _nameController;
   String? _selectedIconSlug;
   bool _isLimitable = true;
@@ -103,7 +106,13 @@ class _AddCategorySheetState extends State<AddCategorySheet> {
       listener: (context, state) {
         if (!_isSaving) return;
         if (state is CategoryLoaded) {
-          Navigator.of(context).pop();
+          if (state.successType != null) {
+            Navigator.of(context).pop();
+          } else if (state.actionCancelled) {
+            setState(() => _isSaving = false);
+          }
+          // Selain itu daftar dimuat ulang karena sebab lain; simpanan ini
+          // belum ada jawabannya.
         } else if (state is CategoryError) {
           setState(() => _isSaving = false);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -169,6 +178,9 @@ class _AddCategorySheetState extends State<AddCategorySheet> {
                       style: AppTextStyles.body.copyWith(color: textColor),
                       textCapitalization: TextCapitalization.sentences,
                       enabled: !_isSaving,
+                      inputFormatters: [
+                        LengthLimitingTextInputFormatter(_panjangNama),
+                      ],
                       decoration: InputDecoration(
                         hintText: l10n.addCategoryNameHint,
                         hintStyle: AppTextStyles.body.copyWith(
@@ -258,27 +270,32 @@ class _AddCategorySheetState extends State<AddCategorySheet> {
                       },
                     ),
                     const SizedBox(height: AppSpacing.lg),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        l10n.addCategoryLimitableLabel,
-                        style: AppTextStyles.body.copyWith(color: textColor),
-                      ),
-                      subtitle: Text(
-                        l10n.addCategoryLimitableSub,
-                        style: AppTextStyles.bodySmall.copyWith(
-                          color: isDark
-                              ? AppColors.mutedDark
-                              : AppColors.mutedLight,
+                    // Latar sheet dilukis Container, jadi tanpa ini riak ListTile
+                    // tertutup.
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          l10n.addCategoryLimitableLabel,
+                          style: AppTextStyles.body.copyWith(color: textColor),
                         ),
-                      ),
-                      value: _isLimitable,
-                      onChanged: _isSaving
-                          ? null
-                          : (v) => setState(() => _isLimitable = v),
-                      activeThumbColor: AppColors.primary,
-                      activeTrackColor: AppColors.primary.withValues(
-                        alpha: 0.4,
+                        subtitle: Text(
+                          l10n.addCategoryLimitableSub,
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: isDark
+                                ? AppColors.mutedDark
+                                : AppColors.mutedLight,
+                          ),
+                        ),
+                        value: _isLimitable,
+                        onChanged: _isSaving
+                            ? null
+                            : (v) => setState(() => _isLimitable = v),
+                        activeThumbColor: AppColors.primary,
+                        activeTrackColor: AppColors.primary.withValues(
+                          alpha: 0.4,
+                        ),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xl),

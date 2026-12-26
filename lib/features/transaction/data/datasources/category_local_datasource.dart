@@ -10,7 +10,12 @@ abstract class CategoryLocalDatasource {
   Future<List<CategoryModel>> getLimitableCategories();
   // BARU Fase 3C:
   Future<CategoryModel> createCategory(CategoryEntity category);
-  Future<void> updateCategory(CategoryEntity category);
+
+  /// Jumlah baris yang berubah; 0 = kategorinya sudah tidak ada.
+  Future<int> updateCategory(CategoryEntity category);
+
+  /// `null` bila tidak ada.
+  Future<CategoryModel?> findCategory(String slug);
   Future<void> deleteCategory(String slug); // cascade hapus budget_limits juga
 }
 
@@ -66,16 +71,23 @@ class CategoryLocalDatasourceImpl implements CategoryLocalDatasource {
   }
 
   @override
-  Future<void> updateCategory(CategoryEntity category) async {
-    await (_db.update(
+  Future<int> updateCategory(CategoryEntity category) =>
+      (_db.update(
+        _db.categories,
+      )..where((c) => c.id.equals(category.id))).write(
+        CategoriesCompanion(
+          labelOverride: Value(category.labelOverride),
+          isLimitable: Value(category.isLimitable),
+          iconSlug: Value(category.iconSlug),
+        ),
+      );
+
+  @override
+  Future<CategoryModel?> findCategory(String slug) async {
+    final row = await (_db.select(
       _db.categories,
-    )..where((c) => c.id.equals(category.id))).write(
-      CategoriesCompanion(
-        labelOverride: Value(category.labelOverride),
-        isLimitable: Value(category.isLimitable),
-        iconSlug: Value(category.iconSlug),
-      ),
-    );
+    )..where((c) => c.slug.equals(slug))).getSingleOrNull();
+    return row == null ? null : CategoryModel.fromRow(row);
   }
 
   @override

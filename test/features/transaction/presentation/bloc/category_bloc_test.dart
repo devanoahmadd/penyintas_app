@@ -248,4 +248,41 @@ void main() {
       ],
     );
   });
+
+  group('SessionChangedFailure → daftar semula tanpa galat', () {
+    final kursus = _makeCustom(slug: 'kursus');
+    for (final (nama, aksi) in <(String, CategoryEvent)>[
+      ('buat', CreateCategory(_makeCustom(slug: 'hobi'))),
+      ('ubah', UpdateCategory(kursus)),
+      ('hapus', const DeleteCategory('kursus')),
+    ]) {
+      blocTest<CategoryBloc, CategoryState>(
+        nama,
+        setUp: () {
+          const batal = SessionChangedFailure();
+          when(
+            () => mockCreate(any()),
+          ).thenAnswer((_) async => const Left(batal));
+          when(
+            () => mockUpdate(any()),
+          ).thenAnswer((_) async => const Left(batal));
+          when(
+            () => mockDelete(any()),
+          ).thenAnswer((_) async => const Left(batal));
+        },
+        build: () => _makeBloc(
+          getCategories: mockGet,
+          createCategory: mockCreate,
+          updateCategory: mockUpdate,
+          deleteCategory: mockDelete,
+        ),
+        seed: () => CategoryLoaded(categories: [kursus]),
+        act: (bloc) => bloc.add(aksi),
+        expect: () => [
+          CategoryActionLoading(categories: [kursus]),
+          CategoryLoaded(categories: [kursus], actionCancelled: true),
+        ],
+      );
+    }
+  });
 }

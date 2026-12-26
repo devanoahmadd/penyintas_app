@@ -25,4 +25,15 @@ class CategoryModel extends CategoryEntity {
     sortOrder: row.sortOrder,
     iconSlug: row.iconSlug,
   );
+
+  /// Isi dokumen `categories/{slug}`. Hanya untuk kategori custom.
+  Map<String, dynamic> toFirestore({required DateTime now}) => {
+    'slug': slug,
+    'label': labelOverride,
+    'iconSlug': iconSlug,
+    'type': type,
+    'isLimitable': isLimitable,
+    'sortOrder': sortOrder,
+    'updatedAt': now.millisecondsSinceEpoch,
+  };
 }

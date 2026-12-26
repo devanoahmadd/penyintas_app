@@ -19,12 +19,21 @@ class CategoryLoading extends CategoryState {
 /// State stabil setelah load/mutasi berhasil.
 /// [successType] non-null → BlocListener tampilkan snackbar, lalu state tetap ini.
 class CategoryLoaded extends CategoryState {
-  const CategoryLoaded({required this.categories, this.successType});
+  const CategoryLoaded({
+    required this.categories,
+    this.successType,
+    this.actionCancelled = false,
+  });
   final List<CategoryEntity> categories;
   final CategorySuccessType? successType;
 
+  /// Aksi dibatalkan karena sesi berganti: tidak ada yang tersimpan, dan tidak
+  /// ada galat untuk ditampilkan. Dibedakan dari muat ulang biasa supaya form
+  /// yang sedang menyimpan tahu bahwa giliran itu miliknya.
+  final bool actionCancelled;
+
   @override
-  List<Object?> get props => [categories, successType];
+  List<Object?> get props => [categories, successType, actionCancelled];
 }
 
 /// State transisi selama operasi CRUD berjalan.

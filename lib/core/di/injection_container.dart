@@ -613,7 +613,7 @@ void _initCategory() {
   );
 
   sl.registerLazySingleton<CategoryRepository>(
-    () => CategoryRepositoryImpl(sl()),
+    () => CategoryRepositoryImpl(local: sl(), outbox: sl()),
   );
   sl.registerLazySingleton<CategoryLocalDatasource>(
     () => CategoryLocalDatasourceImpl(sl()),
